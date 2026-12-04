@@ -29,21 +29,12 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import type { Cam } from "../lib/types.js";
 import { cameraPreviews } from "../lib/cam-preview.js";
-import { fetchPagedRest, readTextCapped } from "./rest-helpers.mjs";
+import { fetchPagedRest, loadEnv, readTextCapped, supabaseHeaders } from "./rest-helpers.mjs";
 
 const exec = promisify(execFile);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // ─── env ─────────────────────────────────────────────────────────────────
-function loadEnv(file: string) {
-  if (!fs.existsSync(file)) return;
-  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
-    const t = line.trim(); if (!t || t.startsWith("#")) continue;
-    const eq = t.indexOf("="); if (eq === -1) continue;
-    const key = t.slice(0, eq).trim(); const val = t.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (key && !(key in process.env)) process.env[key] = val;
-  }
-}
 loadEnv(path.join(ROOT, ".env.local")); loadEnv(path.join(ROOT, ".env"));
 
 const args = process.argv.slice(2);
@@ -96,7 +87,7 @@ async function dbFacts(): Promise<DbFacts> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return { ...empty, error: "missing NEXT_PUBLIC_SUPABASE_URL / key in .env.local" };
-  const H = { apikey: key, Authorization: `Bearer ${key}` };
+  const H = supabaseHeaders(key);
   try {
     const resorts = await fetchPagedRest<{ id: string; slug: string }>(
       url,

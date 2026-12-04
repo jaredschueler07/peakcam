@@ -33,7 +33,6 @@
  * pages count in.
  */
 
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -46,26 +45,13 @@ import { blendRuns } from "../lib/forecast/blend.js";
 import { assembleStoredRuns, type ForecastDailyRow, type ForecastRunRow, type StoredRun } from "../lib/forecast/store.js";
 import { addDays } from "../lib/snow-history.js";
 import { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN } from "../lib/resort-copy.js";
-import { fetchPagedRest } from "./rest-helpers.mjs";
+import { fetchPagedRest, loadEnv, sleep, supabaseHeaders } from "./rest-helpers.mjs";
 
 // ─── Load .env.local manually ────────────────────────────────────────────
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
-function loadEnv(filePath: string): void {
-  if (!fs.existsSync(filePath)) return;
-  const lines = fs.readFileSync(filePath, "utf-8").split("\n");
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq === -1) continue;
-    const key = trimmed.slice(0, eq).trim();
-    const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (key && !(key in process.env)) process.env[key] = val;
-  }
-}
 
 loadEnv(path.join(ROOT, ".env.local"));
 loadEnv(path.join(ROOT, ".env"));
@@ -89,11 +75,7 @@ if (!SUPABASE_URL || !KEY) {
   process.exit(1);
 }
 
-const supaHeaders = {
-  apikey: KEY,
-  Authorization: `Bearer ${KEY}`,
-  "Content-Type": "application/json",
-};
+const supaHeaders = supabaseHeaders(KEY, { json: true });
 
 /** Pause between resorts so a 148-resort run does not starve the burstable database. */
 const PACE_MS = 150;
@@ -112,9 +94,6 @@ function mountainDay(instant: Date | string): string {
   return MT_DAY.format(d);
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
 
 // ─── Types ────────────────────────────────────────────────────────────────
 

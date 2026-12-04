@@ -16,7 +16,6 @@
  * Writes: snowpack_daily, snow_reports, resorts.cond_rating
  */
 
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,27 +24,15 @@ import { countFailure, emptyTally, formatFailureLine, formatRunWindow, formatTal
 import {
   computeConditions,
   type ConditionsInput,
-  type UserConditionReport,
 } from "../lib/conditions-engine.js";
+import { createSnowReportWriter } from "../lib/snow-report-writer.js";
+import { loadEnv, sleep, supabaseHeaders } from "./rest-helpers.mjs";
 
 // ─── Load .env.local manually ────────────────────────────────────────────
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
-function loadEnv(filePath: string): void {
-  if (!fs.existsSync(filePath)) return;
-  const lines = fs.readFileSync(filePath, "utf-8").split("\n");
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq === -1) continue;
-    const key = trimmed.slice(0, eq).trim();
-    const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (key && !(key in process.env)) process.env[key] = val;
-  }
-}
 
 loadEnv(path.join(ROOT, ".env.local"));
 loadEnv(path.join(ROOT, ".env"));
@@ -60,11 +47,8 @@ if (!SUPABASE_URL || !SERVICE_KEY) {
   process.exit(1);
 }
 
-const supaHeaders = {
-  apikey: SERVICE_KEY,
-  Authorization: `Bearer ${SERVICE_KEY}`,
-  "Content-Type": "application/json",
-};
+const supaHeaders = supabaseHeaders(SERVICE_KEY, { json: true });
+const writer = createSnowReportWriter({ supabaseUrl: SUPABASE_URL, headers: supaHeaders });
 
 const STATION_ID = "open-meteo"; // synthetic station_id for snowpack_daily.station_id (not null)
 
@@ -79,9 +63,6 @@ function fmtDate(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
 
 // ─── Types ────────────────────────────────────────────────────────────────
 
@@ -125,95 +106,8 @@ async function fetchDepthHistory(resortId: string): Promise<(number | null)[]> {
   return rows.map((r) => r.snow_depth_in).reverse(); // oldest-first
 }
 
-// ─── Step 3: Recent user reports ──────────────────────────────────────────
-
-async function fetchUserReports(resortId: string): Promise<UserConditionReport[]> {
-  const cutoff = new Date(Date.now() - 24 * 3600_000).toISOString();
-  const url =
-    `${SUPABASE_URL}/rest/v1/user_conditions?resort_id=eq.${resortId}&is_flagged=eq.false&created_at=gte.${cutoff}` +
-    `&select=snow_quality,visibility,wind,trail_conditions`;
-  const resp = await fetch(url, { headers: supaHeaders });
-  if (!resp.ok) return [];
-  return await resp.json();
-}
-
-// ─── Step 4: Write helpers ─────────────────────────────────────────────────
-
-async function upsertSnowpackDaily(
-  resortId: string,
-  date: string,
-  snowDepthIn: number | null,
-): Promise<void> {
-  const body = {
-    resort_id: resortId,
-    station_id: STATION_ID,
-    date,
-    snow_depth_in: snowDepthIn != null ? Math.round(snowDepthIn) : null,
-    swe_in: null,
-  };
-
-  const resp = await fetch(`${SUPABASE_URL}/rest/v1/snowpack_daily`, {
-    method: "POST",
-    headers: { ...supaHeaders, Prefer: "resolution=merge-duplicates" },
-    body: JSON.stringify(body),
-  });
-
-  if (!resp.ok) {
-    const text = await resp.text();
-    throw new Error(`snowpack_daily upsert failed (${resp.status}): ${text}`);
-  }
-}
-
-async function insertSnowReport(
-  resortId: string,
-  snowDepthIn: number | null,
-  newSnow24hIn: number,
-  newSnow48hIn: number,
-  conditions: ReturnType<typeof computeConditions>,
-  snowingNow: boolean,
-): Promise<void> {
-  const conditionsString = `${conditions.tags.join(",")}||${conditions.narrative}`;
-
-  const body = {
-    resort_id: resortId,
-    base_depth: snowDepthIn != null ? Math.round(snowDepthIn) : null,
-    new_snow_24h: Math.round(newSnow24hIn),
-    new_snow_48h: Math.round(newSnow48hIn),
-    swe_in: null,
-    pct_of_normal: null, // no climatology for model-sync resorts
-    trend_7d: conditions.trend7d,
-    outlook: conditions.outlook,
-    auto_cond_rating: conditions.condRating,
-    conditions: conditionsString,
-    snowing_now: snowingNow,
-    source: "open_meteo",
-    updated_at: new Date().toISOString(),
-  };
-
-  const resp = await fetch(`${SUPABASE_URL}/rest/v1/snow_reports`, {
-    method: "POST",
-    headers: supaHeaders,
-    body: JSON.stringify(body),
-  });
-
-  if (!resp.ok) {
-    const text = await resp.text();
-    throw new Error(`snow_reports insert failed (${resp.status}): ${text}`);
-  }
-}
-
-async function updateResortRating(resortId: string, condRating: string): Promise<void> {
-  const resp = await fetch(`${SUPABASE_URL}/rest/v1/resorts?id=eq.${resortId}`, {
-    method: "PATCH",
-    headers: supaHeaders,
-    body: JSON.stringify({ cond_rating: condRating }),
-  });
-
-  if (!resp.ok) {
-    const text = await resp.text();
-    throw new Error(`resorts.cond_rating update failed (${resp.status}): ${text}`);
-  }
-}
+// ─── Steps 3–4: user reports and the report writes ────────────────────────
+// Shared with scripts/snotel-sync.ts: lib/snow-report-writer.ts.
 
 // ─── Main ─────────────────────────────────────────────────────────────────
 
@@ -254,12 +148,18 @@ async function main(): Promise<void> {
       const today = fmtDate(new Date());
 
       if (!dryRun) {
-        await upsertSnowpackDaily(resort.id, today, snapshot.snowDepthIn);
+        await writer.upsertSnowpackDaily({
+          resort_id: resort.id,
+          station_id: STATION_ID,
+          date: today,
+          snow_depth_in: snapshot.snowDepthIn != null ? Math.round(snapshot.snowDepthIn) : null,
+          swe_in: null,
+        });
       }
 
       const [depthHistory, userReports] = await Promise.all([
         fetchDepthHistory(resort.id),
-        fetchUserReports(resort.id),
+        writer.fetchUserReports(resort.id),
       ]);
 
       const conditionsInput: ConditionsInput = {
@@ -304,15 +204,18 @@ async function main(): Promise<void> {
       const conditions = computeConditions(conditionsInput);
 
       if (!dryRun) {
-        await insertSnowReport(
-          resort.id,
-          snapshot.snowDepthIn,
-          snapshot.newSnow24hIn,
-          snapshot.newSnow48hIn,
+        await writer.insertSnowReport({
+          resortId: resort.id,
+          source: "open_meteo",
+          baseDepthIn: snapshot.snowDepthIn,
+          newSnow24hIn: Math.round(snapshot.newSnow24hIn),
+          newSnow48hIn: Math.round(snapshot.newSnow48hIn),
+          sweIn: null,
+          pctOfNormal: null, // no climatology for model-sync resorts
           conditions,
-          snapshot.snowingNow,
-        );
-        await updateResortRating(resort.id, conditions.condRating);
+          snowingNow: snapshot.snowingNow,
+        });
+        await writer.updateResortRating(resort.id, conditions.condRating);
       }
 
       console.log(

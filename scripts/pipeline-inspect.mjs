@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { supabaseHeaders } from "./rest-helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -48,7 +49,7 @@ for (const { name, selectCol, orderCol } of TABLES) {
   const count = countResp.headers.get("content-range")?.split("/")[1] ?? "?";
   const latest = await fetch(
     `${URL}/rest/v1/${name}?select=*&order=${orderCol}.desc.nullslast&limit=1`,
-    { headers: { apikey: KEY, Authorization: `Bearer ${KEY}` } },
+    { headers: supabaseHeaders(KEY) },
   )
     .then((x) => x.json())
     .catch(() => null);

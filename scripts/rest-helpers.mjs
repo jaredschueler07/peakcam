@@ -1,8 +1,56 @@
 /**
- * Shared read-only pagination, batching, and bounded-response helpers for
- * Node/tsx operational scripts. Zero third-party dependencies so both plain
- * `.mjs` and `tsx` `.ts` scripts can import it.
+ * Shared runtime for the Node/tsx operational scripts: the `.env` loader, the
+ * Supabase REST header builder, `sleep`, and the read-only pagination,
+ * batching and bounded-response helpers. Zero third-party dependencies so
+ * both plain `.mjs` and `tsx` `.ts` scripts can import it.
  */
+
+import fs from "node:fs";
+
+/**
+ * Parse a `KEY=value` file into `env`. A missing file is not an error, `#`
+ * lines and lines without `=` are skipped, one pair of surrounding quotes is
+ * stripped, and a key already present in `env` is never overwritten — so the
+ * shell (or launchd) wins over the file, and the first file loaded wins over
+ * the next.
+ * @param {string} filePath
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {void}
+ */
+export function loadEnv(filePath, env = process.env) {
+  if (!fs.existsSync(filePath)) return;
+  for (const line of fs.readFileSync(filePath, "utf-8").split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const eq = trimmed.indexOf("=");
+    if (eq === -1) continue;
+    const key = trimmed.slice(0, eq).trim();
+    const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
+    if (key && !(key in env)) env[key] = val;
+  }
+}
+
+/**
+ * Headers for a Supabase REST (PostgREST / Storage) request made with `key`
+ * (anon or service-role). `json: true` adds the JSON content type a write needs.
+ * @param {string} key
+ * @param {{ json?: boolean }} [options]
+ * @returns {Record<string, string>}
+ */
+export function supabaseHeaders(key, { json = false } = {}) {
+  /** @type {Record<string, string>} */
+  const headers = { apikey: key, Authorization: `Bearer ${key}` };
+  if (json) headers["Content-Type"] = "application/json";
+  return headers;
+}
+
+/**
+ * @param {number} ms
+ * @returns {Promise<void>}
+ */
+export function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export const POSTGREST_PAGE_SIZE = 1000;
 
