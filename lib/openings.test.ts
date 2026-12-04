@@ -414,7 +414,7 @@ test("isOpeningToday is the confirmed-date path only (feed openings mail through
 });
 
 test("the opening-day cron mails confirmed dates; only the feed-openings route mails feed days, and only behind the cron secret", () => {
-  const cron = readFileSync(new URL("../app/api/alerts/trigger/route.ts", import.meta.url), "utf-8");
+  const cron = readFileSync(new URL("./alerts/trigger.ts", import.meta.url), "utf-8");
   assert.match(cron, /resort_openings\?confirmed_open=eq\./);
   assert.match(cron, /cronOpeningsToMail\(/, "a season the feed started earlier is skipped");
   const feed = readFileSync(new URL("../app/api/alerts/feed-openings/route.ts", import.meta.url), "utf-8");

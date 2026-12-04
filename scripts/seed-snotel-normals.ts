@@ -30,7 +30,6 @@
  * About three minutes end to end.
  */
 
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { dayOfWaterYear, waterYear } from "../lib/snow-quality.js";
@@ -43,25 +42,13 @@ import {
   type DailyRow,
   type NormalWindow,
 } from "../lib/snow-history.js";
+import { loadEnv, sleep, supabaseHeaders } from "./rest-helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
 // ─── Load .env.local manually (same pattern as snotel-sync) ────────────────
 
-function loadEnv(filePath: string): void {
-  if (!fs.existsSync(filePath)) return;
-  const lines = fs.readFileSync(filePath, "utf-8").split("\n");
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq === -1) continue;
-    const key = trimmed.slice(0, eq).trim();
-    const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (key && !(key in process.env)) process.env[key] = val;
-  }
-}
 
 loadEnv(path.join(ROOT, ".env.local"));
 loadEnv(path.join(ROOT, ".env"));
@@ -84,11 +71,7 @@ const WMO_NORMAL_END = "2020-09-30";
 /** How far back the record is read: enough for the 30-winter window plus the WMO period. */
 const RECORD_BEGIN = "1991-10-01";
 
-const supaHeaders: Record<string, string> = {
-  apikey: SERVICE_KEY,
-  Authorization: `Bearer ${SERVICE_KEY}`,
-  "Content-Type": "application/json",
-};
+const supaHeaders: Record<string, string> = supabaseHeaders(SERVICE_KEY, { json: true });
 
 // ─── Stats Helpers ─────────────────────────────────────────────────────────
 
@@ -110,9 +93,6 @@ function percentile(arr: number[], p: number): number {
   return sorted[lower] * (1 - frac) + sorted[upper] * frac;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
 
 // ─── Step 1: Fetch resorts with snotel_station_id ──────────────────────────
 

@@ -25,30 +25,17 @@
  * ~3,650 rows ≈ 650 requests). About five minutes end to end.
  */
 
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { waterYear } from "../lib/snow-quality.js";
 import { qcSeries, type QcDay, type RawDay } from "../lib/snow-history.js";
+import { loadEnv, sleep, supabaseHeaders } from "./rest-helpers.mjs";
 
 // ─── Load .env.local manually (same pattern as snotel-sync) ────────────────
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
-function loadEnv(filePath: string): void {
-  if (!fs.existsSync(filePath)) return;
-  const lines = fs.readFileSync(filePath, "utf-8").split("\n");
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq === -1) continue;
-    const key = trimmed.slice(0, eq).trim();
-    const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (key && !(key in process.env)) process.env[key] = val;
-  }
-}
 
 loadEnv(path.join(ROOT, ".env.local"));
 loadEnv(path.join(ROOT, ".env"));
@@ -67,18 +54,11 @@ const years = Math.max(1, Math.min(40, Number(argValue("--years") ?? 10)));
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
 
-const supaHeaders = {
-  apikey: SERVICE_KEY,
-  Authorization: `Bearer ${SERVICE_KEY}`,
-  "Content-Type": "application/json",
-};
+const supaHeaders = supabaseHeaders(SERVICE_KEY, { json: true });
 
 const SNOTEL_BASE = "https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1";
 const UPSERT_BATCH = 500;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
 
 function fmtDate(d: Date): string {
   return d.toISOString().slice(0, 10);

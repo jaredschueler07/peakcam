@@ -39,23 +39,11 @@ import {
   type ResortForMatching,
   type RoadCam,
 } from "../lib/stations/road-cams.js";
-import { chunkArray, fetchPagedRest } from "./rest-helpers.mjs";
+import { chunkArray, fetchPagedRest, loadEnv, supabaseHeaders } from "./rest-helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
-function loadEnv(filePath: string): void {
-  if (!fs.existsSync(filePath)) return;
-  for (const line of fs.readFileSync(filePath, "utf-8").split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq === -1) continue;
-    const key = trimmed.slice(0, eq).trim();
-    const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (key && !(key in process.env)) process.env[key] = val;
-  }
-}
 loadEnv(path.join(ROOT, ".env.local"));
 loadEnv(path.join(ROOT, ".env"));
 
@@ -72,7 +60,7 @@ if (!DRY_RUN && (!SUPABASE_URL || !SERVICE_KEY)) {
   console.error("Missing env vars. Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env.local (or pass --dry-run).");
   process.exit(1);
 }
-const writeHeaders = { apikey: SERVICE_KEY ?? "", Authorization: `Bearer ${SERVICE_KEY ?? ""}`, "Content-Type": "application/json" };
+const writeHeaders = supabaseHeaders(SERVICE_KEY ?? "", { json: true });
 
 interface ResortRow extends ResortForMatching {
   state: string;
@@ -84,7 +72,7 @@ async function fetchResorts(): Promise<ResortRow[]> {
   if (SUPABASE_URL && key) {
     let q = "resorts?select=id,slug,name,state,country,lat,lng&is_active=eq.true&order=slug";
     if (ONLY_SLUG) q += `&slug=eq.${encodeURIComponent(ONLY_SLUG)}`;
-    return fetchPagedRest<ResortRow>(SUPABASE_URL, q, { apikey: key, Authorization: `Bearer ${key}` });
+    return fetchPagedRest<ResortRow>(SUPABASE_URL, q, supabaseHeaders(key));
   }
   const rows = parseCsv(fs.readFileSync(path.join(ROOT, "data", "resorts.csv"), "utf-8"), { columns: true, skip_empty_lines: true, relax_column_count: true }) as Record<string, string>[];
   return rows

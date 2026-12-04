@@ -43,25 +43,13 @@ import { fetchNwsLatestObservation, fetchNwsStationsByState, fetchNwsStationsFor
 import { GHCND_INVENTORY_URL, GHCND_STATIONS_URL, fetchGhcnObservation, nearestGhcnStations, parseGhcndInventory, parseGhcndStations, type GhcnStation } from "../lib/stations/ghcn.js";
 import { bcAswsObservation, fetchBcAswsElements, fetchBcAswsStations, nearestBcAswsStations, type AswsElementMaps, type BcAswsStation } from "../lib/stations/bc-asws.js";
 import { fetchEcccObservations } from "../lib/stations/eccc.js";
-import { fetchPagedRest } from "./rest-helpers.mjs";
+import { fetchPagedRest, loadEnv, sleep, supabaseHeaders } from "./rest-helpers.mjs";
 
 // ─── Env ──────────────────────────────────────────────────────────────────
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
-function loadEnv(filePath: string): void {
-  if (!fs.existsSync(filePath)) return;
-  for (const line of fs.readFileSync(filePath, "utf-8").split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq === -1) continue;
-    const key = trimmed.slice(0, eq).trim();
-    const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (key && !(key in process.env)) process.env[key] = val;
-  }
-}
 loadEnv(path.join(ROOT, ".env.local"));
 loadEnv(path.join(ROOT, ".env"));
 
@@ -80,15 +68,10 @@ if (!DRY_RUN && (!SUPABASE_URL || !SERVICE_KEY)) {
   process.exit(1);
 }
 
-const writeHeaders = {
-  apikey: SERVICE_KEY ?? "",
-  Authorization: `Bearer ${SERVICE_KEY ?? ""}`,
-  "Content-Type": "application/json",
-};
+const writeHeaders = supabaseHeaders(SERVICE_KEY ?? "", { json: true });
 
 const CACHE_DIR = path.join(ROOT, "data", "cache");
 const GHCN_CACHE_MAX_AGE_MS = 7 * 24 * 3600_000;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // ─── Resorts ──────────────────────────────────────────────────────────────
 
@@ -108,7 +91,7 @@ interface ResortRow {
 async function fetchResorts(): Promise<ResortRow[]> {
   const key = SERVICE_KEY ?? ANON_KEY;
   if (SUPABASE_URL && key) {
-    const headers = { apikey: key, Authorization: `Bearer ${key}` };
+    const headers = supabaseHeaders(key);
     const select = "id,slug,name,state,country,lat,lng,snotel_station_id,elevation_base_ft,elevation_summit_ft";
     let q = `resorts?select=${select}&is_active=eq.true&order=slug`;
     if (ONLY_SLUG) q += `&slug=eq.${encodeURIComponent(ONLY_SLUG)}`;

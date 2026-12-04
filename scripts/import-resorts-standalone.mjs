@@ -19,26 +19,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parse } from "csv-parse/sync";
-import { fetchPagedRest } from "./rest-helpers.mjs";
+import { fetchPagedRest, loadEnv, supabaseHeaders } from "./rest-helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
 // ─── Load .env.local manually (no dotenv package) ────────────────────────────
 
-function loadEnv(filePath) {
-  if (!fs.existsSync(filePath)) return;
-  const lines = fs.readFileSync(filePath, "utf-8").split("\n");
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq === -1) continue;
-    const key = trimmed.slice(0, eq).trim();
-    const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (key && !(key in process.env)) process.env[key] = val;
-  }
-}
 
 loadEnv(path.join(ROOT, ".env.local"));
 loadEnv(path.join(ROOT, ".env"));
@@ -106,7 +93,7 @@ async function fetchExistingCams() {
   return fetchPagedRest(
     SUPABASE_URL,
     "cams?select=resort_id,name,embed_url,youtube_id&order=id",
-    { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` },
+    supabaseHeaders(SERVICE_KEY),
   );
 }
 
@@ -115,7 +102,7 @@ async function fetchSlugToId() {
   const data = await fetchPagedRest(
     SUPABASE_URL,
     "resorts?select=id,slug&order=id",
-    { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` },
+    supabaseHeaders(SERVICE_KEY),
   );
   return new Map(data.map((d) => [d.slug, d.id]));
 }
