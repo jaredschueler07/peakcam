@@ -205,7 +205,7 @@ export function buildResortSchemaDescription(resort: ResortWithData): string {
   const lead = parts.length
     ? `${resort.name} — ${asSentence(parts.join(", "))}`
     : `${resort.name} snow report and webcams.`;
-  const cams = camCount > 0 ? ` ${plural(camCount, "live webcam")} available.` : "";
+  const cams = camCount > 0 ? ` ${plural(camCount, "webcam")} available.` : "";
   return `${lead}${cams}`;
 }
 

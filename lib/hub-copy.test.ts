@@ -371,7 +371,7 @@ test("meta description: every catalogue hub fits the SERP budget in every season
 
 test("paragraphs: a state hub in season covers regions, cams, provenance and the live numbers", () => {
   const [p1, p2, p3] = buildHubParagraphs(COLORADO, coloradoResorts(), WINTER);
-  assert.equal(p1, "PeakCam tracks 5 ski resorts in Colorado across 4 regions: Summit County (2), Colorado Rockies (1), Front Range (1) and San Juan Mountains (1). 4 of them have live webcams on PeakCam — 6 cams in all.");
+  assert.equal(p1, "PeakCam tracks 5 ski resorts in Colorado across 4 regions: Summit County (2), Colorado Rockies (1), Front Range (1) and San Juan Mountains (1). 4 of them have webcams on PeakCam — 6 cams in all.");
   assert.equal(p2, "4 of the 5 have an assigned NRCS SNOTEL or SCAN station, so their base depth and new snow are sensor readings synced every six hours; the other 1 has no station nearby and uses weather-model estimates (Open-Meteo) instead — each resort page says which.");
   // Eldora is the fixture's model-fed resort: its number says so.
   assert.equal(p3, "Right now the deepest base in Colorado is 62 inches at Wolf Creek Ski Area; the shallowest with snow on the ground is Eldora Mountain Resort at 14 inches (model estimate). Wolf Creek Ski Area also picked up 9 inches in the last 24 hours, the most in Colorado. Conditions rate great at 1 resort and good at 2 resorts.");
@@ -390,7 +390,7 @@ test("paragraphs: provenance branches for all-sensor, all-model and outside-US h
     makeResort({ slug: "corralco", name: "Corralco", state: "Chile", country: "CL", region: "Araucanía Andes", lat: -38.4, snotel_station_id: null, cams: [] }),
   ];
   const [p1, p2] = buildHubParagraphs(CHILE, andes, SUMMER);
-  assert.match(p1, /^PeakCam tracks 2 ski resorts in Chile across 2 regions: Araucanía Andes \(1\) and Central Andes \(1\)\. 1 of them has a live webcam on PeakCam\.$/);
+  assert.match(p1, /^PeakCam tracks 2 ski resorts in Chile across 2 regions: Araucanía Andes \(1\) and Central Andes \(1\)\. 1 of them has a webcam on PeakCam\.$/);
   assert.match(p2, /^None of the 2 Chile ski resorts has an NRCS telemetry station — the network only covers the United States, so every snow figure on this page is a weather-model estimate \(Open-Meteo\)/);
   assert.doesNotMatch(p2, /SNOTEL/);
 
@@ -404,7 +404,7 @@ test("paragraphs: region hubs name the states they span; single-state and single
     makeResort({ name: "Palisades Tahoe", state: "CA", region: "Lake Tahoe" }),
     makeResort({ name: "Mt. Rose", state: "NV", region: "Lake Tahoe" }),
   ];
-  assert.match(buildHubParagraphs(TAHOE, tahoe, WINTER)[0], /^PeakCam tracks 3 ski resorts around Lake Tahoe, spanning 2 in California and 1 in Nevada\. Every one of them has live webcams on PeakCam — 3 cams in all\./);
+  assert.match(buildHubParagraphs(TAHOE, tahoe, WINTER)[0], /^PeakCam tracks 3 ski resorts around Lake Tahoe, spanning 2 in California and 1 in Nevada\. Every one of them has webcams on PeakCam — 3 cams in all\./);
 
   const summit = coloradoResorts().filter((resort) => resort.region === "Summit County");
   assert.match(buildHubParagraphs(SUMMIT, summit, WINTER)[0], /^PeakCam tracks 2 ski resorts in Summit County, Colorado\./);
@@ -414,7 +414,7 @@ test("paragraphs: region hubs name the states they span; single-state and single
 
   const only = [makeResort({ name: "Snowshoe Mountain Resort", state: "WV", region: "Appalachians", cams: [makeCam(), makeCam()] })];
   const [p1, p2] = buildHubParagraphs(WEST_VIRGINIA, only, WINTER);
-  assert.equal(p1, "PeakCam tracks one ski resort in West Virginia: Snowshoe Mountain Resort, in the Appalachians. It has 2 live webcams on PeakCam.");
+  assert.equal(p1, "PeakCam tracks one ski resort in West Virginia: Snowshoe Mountain Resort, in the Appalachians. It has 2 webcams on PeakCam.");
   assert.match(p2, /^It has an assigned NRCS/);
   // Places keep their bare name; only ranges and features take "the".
   const wisconsin = [makeResort({ name: "Granite Peak Ski Area", state: "WI", region: "Rib Mountain" })];
@@ -496,7 +496,7 @@ test("faq: three questions, answered from the data in season", () => {
   );
   assert.equal(
     faq[1].answer,
-    "4 of the 5 Colorado ski resorts on PeakCam have live webcams — 6 cams in total, a mix of live video and refreshing stills. All of them are free to watch and need no account.",
+    "4 of the 5 Colorado ski resorts on PeakCam have webcams — 6 cams in total, a mix of live video and refreshing stills. All of them are free to watch and need no account.",
   );
   assert.match(faq[2].answer, /^Colorado resorts usually open between mid-October and late November/);
   assert.match(faq[2].answer, /opening dates page.*opening-day alert/);
@@ -587,19 +587,42 @@ test("faq: webcam counts skip inactive cams and cover the no-cam and one-resort 
   ];
   assert.match(
     buildHubFaq(COLORADO, stills, WINTER)[1].answer,
-    /^1 of the 2 Colorado ski resorts on PeakCam has a live webcam — 1 cam in total, regularly refreshing stills\./,
+    /^1 of the 2 Colorado ski resorts on PeakCam has a webcam — 1 cam in total, regularly refreshing stills\./,
   );
 
   const video = coloradoResorts().filter((resort) => resort.slug === "wolf-creek" || resort.slug === "breckenridge");
-  assert.match(buildHubFaq(COLORADO, video, WINTER)[1].answer, /2 of the 2 Colorado ski resorts on PeakCam have live webcams — 3 cams in total, all live video/);
+  assert.match(buildHubFaq(COLORADO, video, WINTER)[1].answer, /2 of the 2 Colorado ski resorts on PeakCam have webcams — 3 cams in total, all live video/);
 
   const none = [makeResort({ cams: [] }), makeResort({ cams: [] })];
   assert.equal(buildHubFaq(COLORADO, none, WINTER)[1].answer, "None of the 2 Colorado ski resorts on PeakCam has a working webcam feed right now; their snow reports still update every six hours.");
 
   const only = [makeResort({ name: "Snowshoe Mountain Resort", state: "WV", cams: [makeCam()] })];
-  assert.equal(buildHubFaq(WEST_VIRGINIA, only, WINTER)[1].answer, "Snowshoe Mountain Resort, the one West Virginia ski resort on PeakCam, has 1 live webcam (all live video). It is free to watch and needs no account.");
+  assert.equal(buildHubFaq(WEST_VIRGINIA, only, WINTER)[1].answer, "Snowshoe Mountain Resort, the one West Virginia ski resort on PeakCam, has 1 webcam (all live video). It is free to watch and needs no account.");
   const pair = [makeResort({ name: "Snowshoe Mountain Resort", state: "WV", cams: [makeCam(), makeCam()] })];
-  assert.match(buildHubFaq(WEST_VIRGINIA, pair, WINTER)[1].answer, /has 2 live webcams \(all live video\)\. They are free to watch and need no account\.$/);
+  assert.match(buildHubFaq(WEST_VIRGINIA, pair, WINTER)[1].answer, /has 2 webcams \(all live video\)\. They are free to watch and need no account\.$/);
+});
+
+test("cam counts are active catalogue rows, so no count sentence calls them live (audit #7)", () => {
+  // A cam on its second failed probe is still an active row: it is counted,
+  // and it is not "live" by any health rule. The number must not say it is.
+  const failing = makeCam({ consecutive_failures: 2, last_checked_at: "2026-01-15T12:00:00Z" });
+  const cases: Array<[Hub, ResortWithData[]]> = [
+    [COLORADO, [makeResort({ cams: [makeCam(), failing] }), makeResort({ cams: [] })]],
+    [COLORADO, [makeResort({ cams: [failing] }), makeResort({ cams: [] })]],
+    [COLORADO, [makeResort({ cams: [makeCam(), failing] }), makeResort({ cams: [makeCam()] })]],
+    [WEST_VIRGINIA, [makeResort({ name: "Snowshoe Mountain Resort", state: "WV", cams: [makeCam(), failing] })]],
+    [WEST_VIRGINIA, [makeResort({ name: "Snowshoe Mountain Resort", state: "WV", cams: [failing] })]],
+  ];
+  for (const [hub, resorts] of cases) {
+    assert.ok(hubCamStats(resorts).total > 0);
+    const texts = [...buildHubParagraphs(hub, resorts, WINTER), ...buildHubFaq(hub, resorts, WINTER).map((item) => item.answer)];
+    for (const text of texts) {
+      assert.doesNotMatch(text, /\d+ live (web)?cams?\b/, text);
+      assert.doesNotMatch(text, /\b(has|have) (a )?live webcams?\b/, text);
+    }
+  }
+  // The question keeps the category phrase people search for; it carries no number.
+  assert.match(buildHubFaq(COLORADO, cases[0][1], WINTER)[1].question, /have live webcams\?$/);
 });
 
 test("faq: no measurable base in season says so instead of inventing a leader", () => {

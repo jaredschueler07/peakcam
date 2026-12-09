@@ -208,7 +208,7 @@ export function snowHubMarkdown(page: SnowHubPage, baseUrl: string = SITE_URL): 
     "",
     page.sentence.text,
     "",
-    "| # | Resort | Base | New 24 h | New 48 h | % of normal | Source | Dated | Live cams | Lifts open (operator feed) |",
+    "| # | Resort | Base | New 24 h | New 48 h | % of normal | Source | Dated | Cams | Lifts open (operator feed) |",
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   page.rows.forEach((r, i) => {

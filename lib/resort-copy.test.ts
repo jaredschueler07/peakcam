@@ -291,13 +291,13 @@ test("schema description uses the narrative half of conditions with one period",
   });
   assert.equal(
     buildResortSchemaDescription(resort),
-    "Testline Peak — 62″ base depth, Expect clear bluebird skies today. 2 live webcams available.",
+    "Testline Peak — 62″ base depth, Expect clear bluebird skies today. 2 webcams available.",
   );
   const tagOnly = buildResortSchemaDescription(
     makeResort({ snow_report: makeSnow({ conditions: "powder,fresh" }) }),
   );
   assert.doesNotMatch(tagOnly, /\|\||powder,fresh/);
-  assert.equal(tagOnly, "Testline Peak — 62″ base depth. 2 live webcams available.");
+  assert.equal(tagOnly, "Testline Peak — 62″ base depth. 2 webcams available.");
   assert.equal(
     buildResortSchemaDescription(makeResort({ snow_report: null })),
     "Live webcams and snow conditions at Testline Peak, Colorado.",
@@ -309,7 +309,7 @@ test("schema description labels a weather-model base depth and leaves a station 
     snotel_station_id: null,
     snow_report: makeSnow({ source: "open_meteo", conditions: "powder,fresh" }),
   });
-  assert.equal(buildResortSchemaDescription(model), "Testline Peak — 62″ base depth (model estimate). 2 live webcams available.");
+  assert.equal(buildResortSchemaDescription(model), "Testline Peak — 62″ base depth (model estimate). 2 webcams available.");
   assert.doesNotMatch(buildResortSchemaDescription(makeResort()), /model estimate/);
 });
 

@@ -397,7 +397,7 @@ test("webcamsMarkdown: counts by health, one line per cam, frames on tape only w
       },
     },
   });
-  assert.match(md, /^# Breckenridge webcams: 3 live cams$/m);
+  assert.match(md, /^# Breckenridge webcams: 3 cams$/m);
   assert.match(md, /^3 webcams at Breckenridge: 1 live, 1 offline, 1 not yet checked as of the last health check at 4:00 AM MT on Dec 20, 2026\.$/m);
   assert.match(md, /^- Summit \(11,000 ft\): live, provider still, capture time unknown; watch at https:\/\/www\.peakcam\.io\/resorts\/breckenridge$/m);
   assert.match(md, /^  - Last 24 h on tape \(1 frame\):$/m);
@@ -407,6 +407,21 @@ test("webcamsMarkdown: counts by health, one line per cam, frames on tape only w
   // Only cam-1 has frames; the others get just their line.
   assert.equal((md.match(/Last 24 h on tape/g) ?? []).length, 1);
   const none = webcamsMarkdown(resort({ cams: [] }), { now: new Date(AT), timelines: {} });
-  assert.match(none, /^# Breckenridge webcams: 0 live cams$/m);
+  assert.match(none, /^# Breckenridge webcams: 0 cams$/m);
   assert.match(none, /PeakCam lists no active webcams for Breckenridge\./);
+});
+
+test("webcamsMarkdown: the heading counts listed cams and never calls the count live (audit #7)", () => {
+  // Every cam failed its last probe (Big White on 2026-12-08): the heading
+  // used to read "2 live cams" one line above "0 live, 2 offline".
+  const md = webcamsMarkdown(
+    resort({ cams: [cam({ live: false }), cam({ id: "cam-2", name: "Peak 8 Base", live: false })] }),
+    { now: new Date(AT), timelines: {} },
+  );
+  const heading = md.split("\n")[0];
+  assert.equal(heading, "# Breckenridge webcams: 2 cams");
+  assert.doesNotMatch(heading, /live/i);
+  assert.match(md, /^2 webcams at Breckenridge: 0 live, 2 offline, 0 not yet checked/m);
+  const one = webcamsMarkdown(resort({ cams: [cam({ live: false })] }), { now: new Date(AT), timelines: {} });
+  assert.equal(one.split("\n")[0], "# Breckenridge webcams: 1 cam");
 });

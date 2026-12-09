@@ -72,4 +72,7 @@ test("pass markdown lists the rows with state, source and the operator link", ()
   assert.match(md, /^# Ikon Pass snow report, 2 resorts on PeakCam/);
   assert.match(md, /Pass operator: https:\/\/www\.ikonpass\.com/);
   assert.match(md, /\| 1 \| \[Alta Ski Area\]\(https:\/\/www\.peakcam\.io\/resorts\/alta\) \| Utah \| 60 in\. \| 8 in\. \| – \| SNOTEL \(Snowbird\)/);
+  // The cam column counts listed cams, not probe-passing ones: no "Live" on it (audit #7).
+  assert.match(md, /\| Dated \| Cams \| Lifts open/);
+  assert.doesNotMatch(md, /Live cams/);
 });

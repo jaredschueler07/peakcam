@@ -70,10 +70,15 @@ export function snowForecastTitle(resortName: string): string {
   return `${resortName} Snow Forecast — 14-Day Multi-Model Blend | PeakCam`;
 }
 
-/** "{Resort} Webcams — 4 Live Cams | PeakCam" (singular when there is one). */
+/**
+ * "{Resort} Live Webcams — 4 Cams | PeakCam" (singular when there is one).
+ * "Live Webcams" is the category phrase; the number is the active catalogue
+ * count, not the cams that passed their last health check, so "Live" never
+ * sits on it.
+ */
 export function webcamsTitle(resortName: string, camCount: number): string {
-  const cams = camCount === 1 ? "1 Live Cam" : `${camCount} Live Cams`;
-  return `${resortName} Webcams — ${cams} | PeakCam`;
+  const cams = camCount === 1 ? "1 Cam" : `${camCount} Cams`;
+  return `${resortName} Live Webcams — ${cams} | PeakCam`;
 }
 
 // ── Breadcrumbs ──────────────────────────────────────────────

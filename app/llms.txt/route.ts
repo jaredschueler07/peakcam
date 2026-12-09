@@ -38,7 +38,7 @@ export async function GET(): Promise<Response> {
   const hubLines = [...stateHubs, ...regionHubs]
     .map((group) => {
       const cams = group.resorts.reduce((sum, r) => sum + r.cams.filter((c) => c.is_active).length, 0);
-      const detail = `${group.count} resort${group.count === 1 ? "" : "s"}${cams > 0 ? `, ${cams} live webcam${cams === 1 ? "" : "s"}` : ""}`;
+      const detail = `${group.count} resort${group.count === 1 ? "" : "s"}${cams > 0 ? `, ${cams} webcam${cams === 1 ? "" : "s"}` : ""}`;
       return `- [${group.hub.label} ski webcams](${SITE_URL}${hubPath(group.hub)}): ${detail}`;
     })
     .join("\n");
@@ -84,7 +84,7 @@ often quote their upper mountain). Full details: ${SITE_URL}/methodology
 
 Hub pages for every state, province, country and mountain region PeakCam covers: a current
 summary (resorts tracked, deepest base, most new snow in 24h, best conditions rating, last data sync),
-every resort ranked by base depth with its cam count, featured live cams, a data-derived
+every resort ranked by base depth with its cam count, featured cams, a data-derived
 overview and an FAQ. Index: ${SITE_URL}${HUB_BASE_PATH}
 
 ${hubLines}

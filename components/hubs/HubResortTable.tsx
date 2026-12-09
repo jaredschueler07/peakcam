@@ -131,7 +131,7 @@ export function HubResortTable({ resorts, placeColumn, linkedRegionSlugs, now, l
                     <Link
                       href={`/resorts/${resort.slug}#cameras`}
                       className={`${num} whitespace-nowrap text-forest underline-offset-2 hover:underline`}
-                      aria-label={`${cams} live ${cams === 1 ? "cam" : "cams"} at ${resort.name}`}
+                      aria-label={`${cams} ${cams === 1 ? "cam" : "cams"} at ${resort.name}`}
                     >
                       {cams}
                     </Link>

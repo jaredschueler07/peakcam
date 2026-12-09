@@ -402,10 +402,10 @@ function camsSentence(resorts: readonly ResortWithData[]): string {
   const n = resorts.length;
   const { withCams, total } = hubCamStats(resorts);
   if (total === 0) return "None of them has a working webcam feed on PeakCam yet; the snow data is tracked all the same.";
-  if (n === 1) return `It has ${plural(total, "live webcam")} on PeakCam.`;
-  if (total === 1) return `${withCams} of them has a live webcam on PeakCam.`;
-  if (withCams === n) return `Every one of them has live webcams on PeakCam — ${plural(total, "cam")} in all.`;
-  return `${withCams} of them ${withCams === 1 ? "has" : "have"} live webcams on PeakCam — ${plural(total, "cam")} in all.`;
+  if (n === 1) return `It has ${plural(total, "webcam")} on PeakCam.`;
+  if (total === 1) return `${withCams} of them has a webcam on PeakCam.`;
+  if (withCams === n) return `Every one of them has webcams on PeakCam — ${plural(total, "cam")} in all.`;
+  return `${withCams} of them ${withCams === 1 ? "has" : "have"} webcams on PeakCam — ${plural(total, "cam")} in all.`;
 }
 
 /** Paragraph 2: where the numbers come from, counted, never blurred. */
@@ -669,11 +669,11 @@ export function buildHubFaq(hub: Hub, resorts: readonly ResortWithData[], now: D
   } else if (n === 1) {
     faq.push({
       question: q2,
-      answer: `${resorts[0].name}, the one ${noun} on PeakCam, has ${plural(total, "live webcam")} (${kind}). ${total === 1 ? "It is free to watch and needs" : "They are free to watch and need"} no account.`,
+      answer: `${resorts[0].name}, the one ${noun} on PeakCam, has ${plural(total, "webcam")} (${kind}). ${total === 1 ? "It is free to watch and needs" : "They are free to watch and need"} no account.`,
     });
   } else {
     const have = withCams === 1 ? "has" : "have";
-    const webcams = total === 1 ? "a live webcam" : "live webcams";
+    const webcams = total === 1 ? "a webcam" : "webcams";
     faq.push({
       question: q2,
       answer: `${withCams} of the ${plural(n, noun)} on PeakCam ${have} ${webcams} — ${plural(total, "cam")} in total, ${kind}. All of them are free to watch and need no account.`,

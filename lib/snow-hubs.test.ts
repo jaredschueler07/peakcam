@@ -102,6 +102,9 @@ test("title, description and markdown carry the count and the leader", () => {
   assert.match(md, /^# Colorado snow report, 4 resorts/);
   assert.match(md, /\| 1 \| \[Wolf Creek\]\(https:\/\/www\.peakcam\.io\/resorts\/wolf-creek\) \| 42 in\. \| 3 in\. \| – \| 120% \| SNOTEL \(Wolf Creek Summit\)/);
   assert.match(md, /\| 4 \| \[Eldora\]\(.*\) \| – \| – \| – \| – \| no report yet \| – \| 0 \|/);
+  // The cam column counts listed cams, not probe-passing ones: no "Live" on it (audit #7).
+  assert.match(md, /\| Dated \| Cams \| Lifts open/);
+  assert.doesNotMatch(md, /Live cams/i);
 });
 
 test("no hub slug in the catalogue shadows a static /snow-report child", () => {

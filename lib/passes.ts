@@ -113,7 +113,7 @@ export function passMarkdown(page: PassPage, baseUrl: string = SITE_URL): string
     "",
     `${page.info.blurb} Membership here comes from the operator's published resort list; PeakCam does not sell passes or know your pass tier.`,
     "",
-    "| # | Resort | State | Base | New 24 h | New 48 h | Source | Dated | Live cams | Lifts open (operator feed) |",
+    "| # | Resort | State | Base | New 24 h | New 48 h | Source | Dated | Cams | Lifts open (operator feed) |",
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   page.rows.forEach((r, i) => {

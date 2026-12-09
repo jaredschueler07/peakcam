@@ -516,7 +516,7 @@ export function webcamsMarkdown(resort: ResortPublic, extras: WebcamsMarkdownExt
   const unchecked = cams.length - live - offline;
   const checks = cams.map((c) => c.lastCheckedAt).filter((v): v is string => Boolean(v)).sort();
   const latestCheck = checks.length ? checks[checks.length - 1] : null;
-  const lines: string[] = [`# ${resort.name} webcams: ${cams.length} live cam${cams.length === 1 ? "" : "s"}`, ""];
+  const lines: string[] = [`# ${resort.name} webcams: ${cams.length} cam${cams.length === 1 ? "" : "s"}`, ""];
   if (cams.length === 0) {
     lines.push(`PeakCam lists no active webcams for ${resort.name}.`, "");
   } else {

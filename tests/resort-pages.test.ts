@@ -45,8 +45,8 @@ test("paths and titles are templated from the registry", () => {
   // A resort with no station: its numbers are weather-model estimates, and the title says so.
   assert.equal(snowReportTitle("Apex Mountain Resort", false), "Apex Mountain Resort Snow Report — Model-Estimated Conditions | PeakCam");
   assert.equal(snowForecastTitle("Alta Ski Area"), "Alta Ski Area Snow Forecast — 14-Day Multi-Model Blend | PeakCam");
-  assert.equal(webcamsTitle("Alta Ski Area", 4), "Alta Ski Area Webcams — 4 Live Cams | PeakCam");
-  assert.equal(webcamsTitle("Alta Ski Area", 1), "Alta Ski Area Webcams — 1 Live Cam | PeakCam");
+  assert.equal(webcamsTitle("Alta Ski Area", 4), "Alta Ski Area Live Webcams — 4 Cams | PeakCam");
+  assert.equal(webcamsTitle("Alta Ski Area", 1), "Alta Ski Area Live Webcams — 1 Cam | PeakCam");
 });
 
 test("breadcrumbs: Home › state hub › resort › tab, and the JSON-LD mirrors the trail", () => {

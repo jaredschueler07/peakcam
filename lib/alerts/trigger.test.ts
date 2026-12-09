@@ -350,7 +350,7 @@ test("opening day: one email per opted-in subscriber, logged as kind=opening, ne
 
     const ann = sent.find((m) => m.to === "ann@example.com")!;
     assert.equal(ann.subject, "2 of your resorts open today — PeakCam");
-    assert.match(ann.html, /Watch 3 live cams →/);
+    assert.match(ann.html, /Watch 3 cams →/);
     assert.match(ann.html, /Watch the cams →/, "Vail has no active cam");
     assert.ok(ann.html.includes("/alerts/manage?token=tok-ann"));
     const bob = sent.find((m) => m.to === "bob@example.com")!;
