@@ -144,6 +144,39 @@ test("rule prose, Poor: everything else, including sub-Great new snow on a base 
   assert.equal(computeSnotelRating(0, 0, 0, null), "poor");
 });
 
+test("rule prose, the order of the tests: a Great amount on a Good-sized base is Great", () => {
+  // "The tests run in this order and the first one that passes wins."
+  assert.equal(computeSnotelRating(6, 6, 30, null), "great");
+  assert.equal(computeSnotelRating(6, 0, 24, null), "great");
+  assert.equal(computeSnotelRating(0, 12, 24, null), "great");
+  // Good is tested before Fair: 2 in. on a 24 in. base passes both Fair routes too.
+  assert.equal(computeSnotelRating(2, 2, 24, 100), "good");
+});
+
+test("rule prose, the percent-of-normal veto reaches the base-only Fair and nothing else", () => {
+  // "Percent of normal enters the rating in that one place, as a veto."
+  assert.equal(computeSnotelRating(6, 6, 30, 10), "great");
+  assert.equal(computeSnotelRating(0, 12, 30, 10), "great");
+  assert.equal(computeSnotelRating(2, 2, 24, 10), "good");
+  assert.equal(computeSnotelRating(2, 2, null, 10), "fair");
+  assert.equal(computeSnotelRating(2, 2, 20, 10), "fair"); // new snow rates it; the base-only route is never reached
+  assert.equal(computeSnotelRating(1, 1, 30, 10), "poor"); // under 2 in. is no new-snow route: the veto applies
+});
+
+test("rule prose, tenths of an inch: the rating compares the values as given and rounds nothing", () => {
+  // "A model resort can therefore show 6 inches of new snow and not rate Great,
+  // because the model estimate was 5.5." scripts/model-sync.ts rates the
+  // model's 0.1 in values and stores whole inches; the first number in each
+  // comment is what the site would show.
+  assert.equal(computeSnotelRating(5.5, 5.5, 30, null), "good"); // 6 in. new: not Great
+  assert.equal(computeSnotelRating(5.9, 11.9, 30, null), "good"); // 6 and 12 in.: not Great
+  assert.equal(computeSnotelRating(1.5, 1.5, 24, null), "fair"); // 2 in. new: not Good
+  assert.equal(computeSnotelRating(2, 2, 23.5, null), "fair"); // 24 in. base: not Good
+  assert.equal(computeSnotelRating(2, 2, 11.5, null), "poor"); // 12 in. base: not Fair
+  assert.equal(computeSnotelRating(0, 0, 19.5, null), "poor"); // 20 in. base: not Fair
+  assert.equal(computeSnotelRating(0, 0, 20, 69.5), "poor"); // 70 %: still vetoed
+});
+
 test("the rule's boundaries sit on RATING_THRESHOLDS, the numbers the prose is built from", () => {
   const t = RATING_THRESHOLDS;
   const DEEP = 999;
