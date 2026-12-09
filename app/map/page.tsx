@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { getAllResorts } from "@/lib/supabase";
 import { getRadarFrames } from "@/lib/weather-radar";
 import { isOffSeason } from "@/lib/map-utils";
@@ -72,6 +73,17 @@ export default async function MapPage() {
           })}
         </ul>
       </nav>
+      {/* The map is client-only (MapLibre needs window and WebGL), so without
+          JavaScript the page below never gets past "Loading map…". This is
+          the one visible thing such a visitor gets; with scripts on it is
+          never rendered. */}
+      <noscript>
+        <p className="border-b-[1.5px] border-ink bg-cream-50 px-5 py-4 text-sm text-ink">
+          The interactive map needs JavaScript. Every resort on it is also in the{" "}
+          <Link href="/" className="font-bold underline">resort directory</Link> and the{" "}
+          <Link href="/snow-report" className="font-bold underline">snow report</Link>.
+        </p>
+      </noscript>
       <FullPageMap resorts={resorts} radarFrames={radarFrames} />
     </main>
   );

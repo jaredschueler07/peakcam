@@ -6,7 +6,8 @@ import { test, expect } from "@playwright/test";
  * /alerts and /auth read the query string with useSearchParams. On a static
  * route Next client-renders that subtree, so the prerendered HTML holds the
  * Suspense fallback: it must be the real form inside a disabled fieldset, and
- * the live form must replace it.
+ * the live form must replace it. /map needs a visible note for a visitor with
+ * no JavaScript.
  *
  * None of this exists under `next dev`, which renders every request: run it
  * against a production build (`npm run build`), with the default config:
@@ -78,4 +79,22 @@ test("/auth: the sign-in form is in the static HTML, disabled, under its own tit
   await expect(page.locator("fieldset[disabled]")).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Email address" })).toBeEnabled();
   await expect(page.getByRole("button", { name: "Sign up", exact: true })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("/map: the heading, the resort list and a no-JavaScript note are in the static HTML", async ({ request }) => {
+  const response = await request.get("/map");
+  expect(response.status()).toBe(200);
+  const html = await response.text();
+  expect(html).toMatch(/<h1[^>]*>Ski Resort Map — Live Snow Conditions (&amp;|&) Webcams<\/h1>/);
+  expect(html).toContain("<h2>Ski resorts on the map</h2>");
+
+  // Read from the HTML rather than a scripts-off browser context: Playwright's
+  // javaScriptEnabled: false stops scripts from running, but Chromium still
+  // parses <noscript> as inert text then, so the note never shows there.
+  const note = html.match(/<noscript><p[^>]*>([\s\S]*?)<\/p><\/noscript>/);
+  expect(note, "a <noscript> note").not.toBeNull();
+  const text = note![1].replace(/<!-- -->/g, "").replace(/<[^>]+>/g, "");
+  expect(text).toBe("The interactive map needs JavaScript. Every resort on it is also in the resort directory and the snow report.");
+  expect(note![1]).toMatch(/<a [^>]*href="\/"[^>]*>resort directory<\/a>/);
+  expect(note![1]).toMatch(/<a [^>]*href="\/snow-report"[^>]*>snow report<\/a>/);
 });

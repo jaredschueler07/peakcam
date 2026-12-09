@@ -1,8 +1,10 @@
-// What the prerendered HTML of /alerts and /auth holds before any script
-// runs. Both read the query string with useSearchParams, which Next
-// client-renders on a static route, so their HTML carries the Suspense
-// fallback; on 2026-12-09 that was an empty box on /alerts and the words
-// "Loading sign in…" on /auth, i.e. two form pages with no field in them.
+// What the prerendered HTML of /alerts, /auth and /map holds before any
+// script runs. /alerts and /auth read the query string with useSearchParams,
+// which Next client-renders on a static route, so their HTML carries the
+// Suspense fallback; on 2026-12-09 that was an empty box on /alerts and the
+// words "Loading sign in…" on /auth, i.e. two form pages with no field in
+// them. /map has a client-only canvas and showed nothing but "Loading map…"
+// to a visitor without JavaScript.
 //
 // The fallbacks are components, rendered here the way the prerender renders
 // them. That the built pages really serve them (the bailout only happens in a
@@ -108,4 +110,17 @@ test("/auth has its own title and stays out of the index", () => {
   assert.deepEqual(authMetadata.robots, { index: false, follow: false });
   // The root layout's template appends the brand; a title ending in it would print it twice.
   assert.match(readFileSync("app/layout.tsx", "utf8"), /template: "%s \| PeakCam"/);
+});
+
+test("/map says what to do without JavaScript, in the server HTML", () => {
+  const page = readFileSync("app/map/page.tsx", "utf8");
+  const note = page.match(/<noscript>([\s\S]*?)<\/noscript>/);
+  assert.ok(note, "a <noscript> block");
+  const text = note[1].replace(/\{" "\}/g, " ").replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  assert.equal(text, "The interactive map needs JavaScript. Every resort on it is also in the resort directory and the snow report.");
+  assert.match(note[1], /<Link href="\/"[^>]*>resort directory<\/Link>/);
+  assert.match(note[1], /<Link href="\/snow-report"[^>]*>snow report<\/Link>/);
+  assert.ok(page.indexOf("<noscript>") < page.indexOf("<FullPageMap"), "above the map, where it is seen first");
+  // Full-bleed on purpose: the page has its own back pill and no site header.
+  assert.doesNotMatch(page, /<Header\b/);
 });
