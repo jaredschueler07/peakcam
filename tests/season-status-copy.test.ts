@@ -8,7 +8,8 @@ import { StatusChip } from "../components/resort/StatusChip";
 import { OpeningDatesTable, type OpeningTableResort } from "../components/openings/OpeningDatesTable";
 import { OpeningDatesByState, stateSummaryLine } from "../components/openings/OpeningDatesByState";
 import { OpeningSummaryChips } from "../components/openings/OpeningSummaryChips";
-import { groupOpeningsByState, openingSummary, sortForTable, type ResortOpening } from "../lib/openings";
+import { CURRENT_SEASON, groupOpeningsByState, isOpeningToday, openingSummary, sortForTable, type ResortOpening } from "../lib/openings";
+import { cronOpeningsToMail, feedOpeningMailVerdict } from "../lib/alerts/feed-opening-email";
 import { serializeSeason } from "../lib/public-api/serialize";
 import { buildLlmsFull } from "../lib/public-api/llms-full";
 import { buildOpenApiDocument } from "../lib/public-api/openapi";
@@ -161,4 +162,36 @@ test("every legend that says what OPEN rests on names the in-season closing date
   // The row the get_opening_dates legend sits under, and the season schema, already said it.
   assert.match(api.components.schemas.Season.properties.status.description, /a Southern-hemisphere season is still inside its closing date/);
   assert.match(api.components.schemas.Season.properties.statusBasis.description, /`closing_date`: a published closing date \(in season: open; passed: closed\)/);
+});
+
+// review r4-5: /opening-dates said in three places that only a confirmed date triggers an opening-day email.
+// The email code has two paths: the morning cron mails on a confirmed date, and the lift-feed path mails the
+// same day a resort's feed first shows a sustained lift day, with only a projection on file. A projection by
+// itself never mails.
+test("/opening-dates says what triggers an opening-day email as the two email paths do", () => {
+  // What the code does, on a Colorado resort (Mountain time) the morning of Dec 8.
+  const morning = new Date("2026-12-08T17:30:00Z"); // 10:30 MST
+  const co = { name: "Wolf Creek", slug: "wolf-creek", state: "CO", country: "US", lat: 37.47, lng: -106.79 };
+  const row = (over: { confirmed_open?: string | null; feed_open?: string | null }) => ({ resort_id: "wolf-creek", season: CURRENT_SEASON, confirmed_open: null, feed_open: null, resorts: co, ...over });
+  // 1. A sustained lift-feed opening today, with only a projection on file: mailed the same day.
+  assert.deepEqual(feedOpeningMailVerdict(row({ feed_open: "2026-12-08" }), morning), { mail: true, timeZone: "America/Denver" });
+  // ...but not once the lift day is over, and not for a feed day that is no longer today.
+  assert.equal(feedOpeningMailVerdict(row({ feed_open: "2026-12-08" }), new Date("2026-12-08T23:30:00Z")).mail, false);
+  assert.equal(feedOpeningMailVerdict(row({ feed_open: "2026-12-07" }), morning).mail, false);
+  // 2. A confirmed date: the morning cron's rows are the ones whose confirmed date is today (and the feed path stands aside).
+  assert.equal(isOpeningToday({ confirmed_open: "2026-12-08" }, "2026-12-08"), true);
+  assert.equal(feedOpeningMailVerdict(row({ confirmed_open: "2026-12-08", feed_open: "2026-12-08" }), morning).mail, false);
+  assert.equal(cronOpeningsToMail([{ feed_open: null }, { feed_open: "2026-12-08" }, { feed_open: "2026-12-05" }], "2026-12-08").length, 2);
+  // 3. A projection alone: neither path.
+  assert.equal(isOpeningToday({ confirmed_open: null }, "2026-12-08"), false);
+  assert.deepEqual(feedOpeningMailVerdict(row({}), morning), { mail: false, reason: "no feed opening on file" });
+
+  // What the page says. It is an async Server Component over live reads, so the copy is pinned at the source.
+  const page = readFileSync(join(__dirname, "..", "app", "opening-dates", "page.tsx"), "utf8").replace(/\s+/g, " ");
+  assert.doesNotMatch(page, /are the only ones that trigger an opening-day email/);
+  assert.doesNotMatch(page, /only a confirmed date triggers an opening-day email/);
+  // The pre-season note, the table footnote and the FAQ each name both triggers and rule out a bare projection.
+  assert.match(page, /An opening-day email goes out the morning a confirmed date arrives, or the same day a resort&apos;s lift feed first shows a sustained day of lifts running; never on a projection alone\./);
+  assert.match(page, /a projection alone never triggers an opening-day email: a confirmed date does, and so does the first sustained day of lifts running on a resort&apos;s lift feed\./);
+  assert.match(page, /The morning a resort's confirmed opening date arrives, PeakCam sends one email with links to its live cams and snow report; if the resort's lift feed shows a sustained day of lifts running before any confirmed date, the email goes out that same day instead\. A projected date alone never sends one\./);
 });
