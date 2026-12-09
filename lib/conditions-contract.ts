@@ -623,6 +623,9 @@ export function recommendToday(input: RecommendInput): { value: boolean; reasons
 export function buildConditions(input: ConditionsInput): ConditionsContract {
   const { now, report, opening, operator, hasStation } = input;
   const reportSource = reportFieldSource(report?.source, hasStation);
+  // The sync's write time, i.e. when PeakCam last read the source: not the station's reading time. The tier,
+  // confidence and verdict of the report fields therefore measure "time since last checked". The reading's own
+  // day is served beside the contract as meta.snowReport.observedAt (lib/public-api/conditions.ts).
   const reportAt = report?.updated_at ?? null;
   const rf = <T>(value: T | null | undefined): Field<T> => field<T>(value, reportSource, reportAt, now);
 

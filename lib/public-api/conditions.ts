@@ -79,7 +79,7 @@ function sourcesUsed(contract: ConditionsContract): FieldSource[] {
 }
 
 /** The contract for one resort, without the envelope (the page and the markdown alternate use this). */
-export function buildResortConditions(resort: ResortWithData, options: ConditionsSerializeOptions = {}): { contract: ConditionsContract; measuredNow: MeasuredNowPublic[]; timeZone: string; localDate: string; now: Date } {
+export function buildResortConditions(resort: ResortWithData, options: ConditionsSerializeOptions = {}): { contract: ConditionsContract; measuredNow: MeasuredNowPublic[]; timeZone: string; localDate: string; now: Date; snow: ReturnType<typeof serializeSnow> } {
   const now = options.now ?? new Date();
   const timeZone = resortTimeZone(resort);
   const localDate = resortLocalDay(resort, now);
@@ -113,7 +113,7 @@ export function buildResortConditions(resort: ResortWithData, options: Condition
     measured: measuredNow.map((m) => ({ role: m.role, source: m.source, observedAt: m.observedAt, snowDepthIn: m.snowDepthIn, tempF: m.tempF, windMph: m.windMph })),
     forecast: blended ? { next48hCm: blended.blend.next48hCm, issuedAt: blended.issuedAt } : null,
   });
-  return { contract, measuredNow, timeZone, localDate, now };
+  return { contract, measuredNow, timeZone, localDate, now, snow };
 }
 
 /** The slice the resort pages and the markdown alternates render: the contract, its sentence and the resort's day. */
@@ -130,7 +130,7 @@ export function resortConditionsView(resort: ResortWithData, options: Conditions
 }
 
 export function serializeConditions(resort: ResortWithData, options: ConditionsSerializeOptions = {}): ResortConditionsPublic {
-  const { contract, measuredNow, timeZone, localDate, now } = buildResortConditions(resort, options);
+  const { contract, measuredNow, timeZone, localDate, now, snow } = buildResortConditions(resort, options);
   return {
     schemaVersion: CONDITIONS_SCHEMA_VERSION,
     schemaUrl: schemaUrl("ResortConditions", options.baseUrl),
@@ -147,6 +147,9 @@ export function serializeConditions(resort: ResortWithData, options: ConditionsS
       newestObservationAt: newestObservation(contract),
       freshness: freshnessMap(contract),
       sources: sourcesUsed(contract),
+      // The snow-report fields carry the sync's write time as observedAt (their tiers measure "time since last
+      // checked"); this block says which reading they rest on. Additive; schemaVersion stays 1.0.0.
+      snowReport: snow ? { source: snow.source, fetchedAt: snow.reportedAt, observedAt: snow.observedAt ?? null } : null,
     },
     data: contract,
     measuredNow,

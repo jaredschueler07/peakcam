@@ -547,6 +547,13 @@ was renamed or removed.
   cached index can be older than a report; that report's `observedAt` is then null rather than a day
   early. A stored `snow_reports.observed_date` (not migrated yet) would take precedence with no web
   change.
+- `/resorts/{slug}/conditions`: `meta.snowReport` (`source`, `fetchedAt`, `observedAt`; null without a
+  report) says which reading the snow-report fields rest on. Those fields' `observedAt`, tier,
+  `ageHours`, confidence and `recommendableToday` are unchanged and still measure the time since the
+  last sync, which the schema, OpenAPI text and agent guides now say outright; a quiet station therefore
+  still reads `recent` while the sync keeps re-reading it. Measuring freshness from the reading instead
+  is an open product decision (it needs a verified reading instant and a higher daily-station cut-off).
+  `CONDITIONS_SCHEMA_VERSION` stays `1.0.0`: it is a JSON-Schema `const`.
 
 Code: `lib/public-api/{schema,serialize,headers,openapi,data}.ts`, routes under
 `app/api/v1/` and `app/.well-known/api-catalog/`. `proxy.ts` excludes

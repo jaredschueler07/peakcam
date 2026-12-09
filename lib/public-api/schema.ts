@@ -1128,7 +1128,7 @@ export const ResortStatusSchema = z.enum(RESORT_STATUSES).register(publicApiRegi
 export const ConditionFreshnessSchema = z
   .object({
     tier: FreshnessTierSchema,
-    ageHours: z.number().nullable().describe("Hours between the observation and `generatedAt`, one decimal; null for static facts and empty fields."),
+    ageHours: z.number().nullable().describe("Hours between `observedAt` and `generatedAt`, one decimal; null for static facts and empty fields. For the snow-report fields that is the time since PeakCam last read the source, not the age of the station's reading."),
   })
   .register(publicApiRegistry, { id: "ConditionFreshness" });
 
@@ -1137,7 +1137,12 @@ function conditionField<T extends z.ZodTypeAny>(value: T, id: string, descriptio
     .object({
       value: value.nullable().describe("Null when PeakCam has nothing for this field."),
       source: ConditionSourceSchema,
-      observedAt: z.string().nullable().describe("ISO-8601 instant the value was observed or published; null for static facts and empty fields."),
+      observedAt: z
+        .string()
+        .nullable()
+        .describe(
+          "ISO-8601 instant the value was observed or published. For the fields taken from the snow report (`baseDepthIn`, `newSnow24hIn`, `newSnow48hIn`, `sweIn`, `percentOfNormal`, `snowQuality`) it is when PeakCam last read the source (`meta.snowReport.fetchedAt`), not the sensor's reading time; that is `meta.snowReport.observedAt`. Null for static facts and empty fields.",
+        ),
       confidence: z.number().min(0).max(1).describe("0–1: SNOTEL 0.9, other stations 0.8, operator 0.7, profile 0.6, derived 0.6, model 0.5; halved when stale, 0 when unknown."),
       freshness: ConditionFreshnessSchema,
     })
@@ -1220,6 +1225,17 @@ export const ResortConditionsSchema = z
       newestObservationAt: z.string().nullable().describe("The newest `observedAt` across the populated fields."),
       freshness: z.record(ConditionFieldNameSchema, FreshnessTierSchema).describe("Freshness tier per field."),
       sources: z.array(ConditionSourceSchema).describe("Distinct sources used, best first."),
+      snowReport: z
+        .object({
+          source: MeasurementSourceSchema.nullable().describe("The report's feed, the same value as `snow.source` on the resort document."),
+          fetchedAt: z.string().nullable().describe("ISO-8601 instant PeakCam last read the source. The snow-report fields in `data` carry this instant as their `observedAt`."),
+          observedAt: z.string().nullable().describe(OBSERVED_AT_DOC),
+        })
+        .nullable()
+        .optional()
+        .describe(
+          "Which reading the snow-report fields in `data` rest on. Their freshness tier and `ageHours` measure the time since `fetchedAt` (PeakCam's last read of the source); `observedAt` here is the station reading's own day, null for a model estimate. Null when the resort has no snow report.",
+        ),
     }),
     data: ConditionsContractSchema,
     measuredNow: z.array(MeasuredNowSchema).describe("The station layer's latest reading per station (P3), the same rows as `/resorts/{slug}.measuredNow`."),

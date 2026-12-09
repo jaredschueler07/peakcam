@@ -326,6 +326,9 @@ test("llms-full.txt documents every REST route, what the answer endpoint answers
   // audit #4: the guide says which time is the reading and which is PeakCam's last read.
   assert.match(text, /`observedAt` is the reading/);
   assert.match(text, /`fetchedAt` is when PeakCam last read the source; `measuredAt` and `snow\.reportedAt` are older names for that same instant/);
+  // audit #4c: the conditions contract's observedAt on snow fields is the last read; the reading day is in meta.
+  assert.match(text, /In the conditions contract the snow-report fields .* carry PeakCam's last read of the source as `observedAt`/);
+  assert.match(text, /`meta\.snowReport\.observedAt`/);
 });
 
 // The public MCP server was retired on 2026-11-21: nothing an agent reads may
@@ -362,4 +365,6 @@ test("gpt-instructions.md names the OpenAPI Action, the ask-first workflow, the 
   assert.match(text, /Give the reading day from `observedAt`/);
   assert.match(text, /`fetchedAt` \(older name `measuredAt`\)[^.]*never a measurement time/);
   assert.doesNotMatch(text, /Give the time from `measuredAt`/);
+  assert.match(text, /say "checked N hours ago", never "measured N hours ago"/);
+  assert.match(text, /`meta\.snowReport\.observedAt`/);
 });

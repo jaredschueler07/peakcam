@@ -183,6 +183,49 @@ test("Portillo: model-estimated fields, the resort's own day in Santiago, and th
   assert.equal(doc.meta.freshness.status, "recent");
 });
 
+// audit #4c (option A): the snow-report fields keep the sync's write time as
+// their observedAt, and their tier / confidence / verdict keep measuring
+// "time since last checked". meta.snowReport says which reading they rest on.
+test("meta.snowReport names the reading the snow fields rest on; tiers, confidence and the verdict are unchanged", () => {
+  const altaWithDay = { ...ALTA, snow_report: report({ base_depth: 60, swe_in: 14, observed_date: "2026-12-19" }) };
+  const doc = envelopeFor(altaWithDay);
+  assert.deepEqual(doc.meta.snowReport, { source: "snotel", fetchedAt: hoursAgo(5), observedAt: "2026-12-19T23:59:59.000Z" });
+  // The field itself is untouched: observedAt is still PeakCam's last read, the tier still its age.
+  assert.equal(doc.data.baseDepthIn.observedAt, hoursAgo(5));
+  assert.equal(doc.data.baseDepthIn.observedAt, doc.meta.snowReport!.fetchedAt);
+  assert.deepEqual(doc.data.baseDepthIn.freshness, { tier: "recent", ageHours: 5 });
+  assert.equal(doc.data.baseDepthIn.confidence, 0.9);
+  assert.deepEqual(doc.data, envelopeFor(ALTA).data, "knowing the reading day changes no field, tier, confidence, reason or verdict");
+
+  // A reading four days old that the sync re-read five hours ago still reads `recent` (today's behaviour, kept on purpose).
+  const quiet = envelopeFor({ ...ALTA, snow_report: report({ base_depth: 60, swe_in: 14, observed_date: "2026-12-16" }) });
+  assert.equal(quiet.meta.snowReport!.observedAt, "2026-12-16T23:59:59.000Z");
+  assert.equal(quiet.data.baseDepthIn.freshness.tier, "recent");
+  assert.equal(quiet.data.recommendableToday, true);
+
+  // Day not known: the block is there, the day is null. Model estimate: null by definition. No report: no block.
+  assert.deepEqual(envelopeFor(ALTA).meta.snowReport, { source: "snotel", fetchedAt: hoursAgo(5), observedAt: null });
+  assert.deepEqual(envelopeFor(PORTILLO).meta.snowReport, { source: "open_meteo", fetchedAt: hoursAgo(5), observedAt: null });
+  assert.equal(envelopeFor(BIG_SKY).meta.snowReport, null);
+
+  for (const d of [doc, quiet, envelopeFor(PORTILLO), envelopeFor(BIG_SKY)]) assert.doesNotThrow(() => ResortConditionsSchema.parse(d));
+  // A body cached at the edge before this field existed still validates: the block is optional.
+  const { snowReport: _dropped, ...oldMeta } = doc.meta;
+  void _dropped;
+  assert.doesNotThrow(() => ResortConditionsSchema.parse({ ...doc, meta: oldMeta }));
+});
+
+test("the published conditions schema documents the block, keeps it out of `required` and keeps its version const", () => {
+  const schema = buildJsonSchemas()["resort-conditions-v1"] as { properties: { schemaVersion: { const?: string }; meta: { required?: string[]; properties: Record<string, unknown> } } };
+  assert.equal(schema.properties.schemaVersion.const, "1.0.0");
+  assert.ok("snowReport" in schema.properties.meta.properties);
+  assert.ok(!schema.properties.meta.required?.includes("snowReport"));
+  const field = buildJsonSchemas()["condition-number-field"] as { properties: { observedAt: { description?: string } } };
+  assert.match(field.properties.observedAt.description ?? "", /when PeakCam last read the source \(`meta\.snowReport\.fetchedAt`\), not the sensor's reading time/);
+  const freshness = buildJsonSchemas()["condition-freshness"] as { properties: { ageHours: { description?: string } } };
+  assert.match(freshness.properties.ageHours.description ?? "", /time since PeakCam last read the source/);
+});
+
 test("Big Sky with nothing on file is UNKNOWN everywhere and still validates", () => {
   const doc = envelopeFor(BIG_SKY);
   assert.equal(doc.data.status.value, "UNKNOWN");
