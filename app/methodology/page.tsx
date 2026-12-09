@@ -237,8 +237,9 @@ export default function MethodologyPage() {
           reads <em>open</em> only when its operator&apos;s own lift-status page, read every half
           hour during the day with the open-source Liftie parsers, shows lifts open, or when
           its season has started: the resort confirmed an opening date that has passed on the
-          resort&apos;s own calendar day, or the feed itself showed a sustained day of lifts
-          running earlier this season. Lifts the feed only lists as scheduled open the day once
+          resort&apos;s own calendar day, the feed itself showed a sustained day of lifts
+          running earlier this season, or the only date on file is a published closing date
+          that is still ahead (the Southern-hemisphere resorts). Lifts the feed only lists as scheduled open the day once
           the season has started, not before. Every lift closed inside the season reads{" "}
           <em>closed today</em>; a confirmed or projected date still ahead reads{" "}
           <em>pre-season</em>; a closing date behind reads <em>off season</em>; a projected date

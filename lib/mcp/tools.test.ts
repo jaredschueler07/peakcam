@@ -881,7 +881,7 @@ test("get_opening_dates lists season status soonest first and filters by state",
   assert.match(md, /- \*\*Breckenridge\*\* \(`breckenridge`, CO\): open \(confirmed opening 2026-11-07; as of 2026-12-20\)/);
   assert.match(md, /- \*\*Alta\*\* \(`alta`, UT\): open \(per the operator lift feed; projected opening 2026-11-20; as of 2026-12-20\)/);
   assert.match(md, /- \*\*Big Sky\*\* \(`big-sky`, MT\): unknown \(no date on file; as of 2026-12-20\)/);
-  assert.match(md, /`open` without a confirmed date rests on the operator's lift feed; `unknown` = only a projection or nothing on file\./);
+  assert.match(md, /`open` without a confirmed date rests on the operator's lift feed, or on a published closing date still ahead where that is the only date on file; `unknown` = only a projection or nothing on file\./);
 
   // Without the feed Alta is back on its dates: a projection that has passed, said in so many words.
   const bare = buildTools(fixtureData({ catalog: async () => ({ ...catalog(), operatorStatus: {} }) }));
@@ -890,7 +890,7 @@ test("get_opening_dates lists season status soonest first and filters by state",
   const asOfDoc = (tool.outputSchema as unknown as { shape: { asOf: { description?: string } } }).shape.asOf.description ?? "";
   assert.match(asOfDoc, /the first row's resort-local day/);
   assert.doesNotMatch(`${asOfDoc} ${tool.description}`, /US Pacific/);
-  assert.match(bare.find((t) => t.name === "get_resort_conditions")!.description, /OPEN only on a fresh operator lift feed, a resort-confirmed opening date or a lift-feed opening recorded earlier this season, never by default/);
+  assert.match(bare.find((t) => t.name === "get_resort_conditions")!.description, /OPEN only on a fresh operator lift feed, a resort-confirmed opening date, a lift-feed opening recorded earlier this season or a published closing date still ahead, never by default/);
   const noFeed = await tool.handler(tool.inputSchema.parse({}) as never);
   const altaNoFeed = (noFeed.structuredContent as typeof doc).resorts.find((r) => r.slug === "alta")!;
   assert.deepEqual([altaNoFeed.season.status, altaNoFeed.season.operatingStatus, altaNoFeed.season.statusBasis, altaNoFeed.season.projectionPassed], ["unknown", "UNKNOWN", "projected_date", true]);

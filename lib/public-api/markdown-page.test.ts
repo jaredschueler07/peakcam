@@ -349,7 +349,7 @@ test("resortMarkdown adds the Status and freshness section when the P6 contract 
   assert.match(md, /Recommendable today: yes\. operator feed \(1 h old\): 7 of 11 lifts open; base 60 in/);
   assert.match(md, /schema https:\/\/www\.peakcam\.io\/\.well-known\/schemas\/resort-conditions-v1\.json/);
   // audit #10: the footer names all three things that can make a status OPEN (a stored feed opening since #172).
-  assert.match(md, /Status is OPEN only on a fresh operator lift feed, a resort-confirmed opening date, or a lift-feed opening recorded earlier this season\. Local day 2026-12-20 \(America\/Denver\)\./);
+  assert.match(md, /Status is OPEN only on a fresh operator lift feed, a resort-confirmed opening date, a lift-feed opening recorded earlier this season, or a published closing date still ahead where no opening date is on file\. Local day 2026-12-20 \(America\/Denver\)\./);
   assert.doesNotMatch(resortMarkdown(resort(), { now: new Date(AT) }), /Status and freshness/);
   // The section sits between the season line and the instruments block.
   assert.ok(md.indexOf("Season:") < md.indexOf("## Status and freshness"));

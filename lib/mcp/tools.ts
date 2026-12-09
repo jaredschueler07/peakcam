@@ -267,7 +267,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
     name: "get_resort_conditions",
     title: "Resort conditions",
     description:
-      "The latest snow report for one resort with provenance, inside the conditions contract v2 envelope: `data.status` is the derived operating status (OPEN, CLOSED_TODAY, PRE_SEASON, OFF_SEASON or UNKNOWN; OPEN only on a fresh operator lift feed, a resort-confirmed opening date or a lift-feed opening recorded earlier this season, never by default) with `reasons`; every field in `data` (base depth measured and operator-reported, new snow 24 h / 48 h, SWE, percent of normal, lifts and runs open / total, surface, snow quality, temperature, wind, blended 48-hour forecast, season dates) is `{value, source, observedAt, confidence, freshness: {tier, ageHours}}`; `depthDisagreement` is set when the station and the operator differ by more than 30 % (quote the measured value); `sentence` is a dated line to quote. The classic Resort document (`snow`, `season`, `cams`, `profile`, `measuredNow`) rides alongside for compatibility. Use it for \"is X open today\" as well as \"what are conditions at X\". " +
+      "The latest snow report for one resort with provenance, inside the conditions contract v2 envelope: `data.status` is the derived operating status (OPEN, CLOSED_TODAY, PRE_SEASON, OFF_SEASON or UNKNOWN; OPEN only on a fresh operator lift feed, a resort-confirmed opening date, a lift-feed opening recorded earlier this season or a published closing date still ahead, never by default) with `reasons`; every field in `data` (base depth measured and operator-reported, new snow 24 h / 48 h, SWE, percent of normal, lifts and runs open / total, surface, snow quality, temperature, wind, blended 48-hour forecast, season dates) is `{value, source, observedAt, confidence, freshness: {tier, ageHours}}`; `depthDisagreement` is set when the station and the operator differ by more than 30 % (quote the measured value); `sentence` is a dated line to quote. The classic Resort document (`snow`, `season`, `cams`, `profile`, `measuredNow`) rides alongside for compatibility. Use it for \"is X open today\" as well as \"what are conditions at X\". " +
       sourceNote,
     inputSchema: z.object({ slug: SlugInput }),
     outputSchema: ResortSchema.extend({
@@ -879,7 +879,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
           ? rows.map((r) => `- **${r.name}** (\`${r.slug}\`, ${r.state}): ${seasonSummary(r.season)}${r.season.sourceUrl ? ` · source ${r.season.sourceUrl}` : ""} · ${r.canonicalUrl}`)
           : [`No resorts${state ? ` in ${state}` : ""}.`]),
         "",
-        "`confirmed` = announced by the resort; `projected` = third-party estimate; `open` without a confirmed date rests on the operator's lift feed; `unknown` = only a projection or nothing on file.",
+        "`confirmed` = announced by the resort; `projected` = third-party estimate; `open` without a confirmed date rests on the operator's lift feed, or on a published closing date still ahead where that is the only date on file; `unknown` = only a projection or nothing on file.",
       ];
       return ok(lines.join("\n"), {
         asOf,

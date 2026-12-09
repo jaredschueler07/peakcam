@@ -503,7 +503,7 @@ test("the enums added or re-described on 2026-12-09 are published with their des
 test("published status wording: a lift-feed opening can start a season, the day is the resort's own, and nothing says US Pacific", () => {
   const llms = buildLlmsFull();
   assert.match(llms, /Season status \(`season\.status`, `seasonStatus` on list rows\) is read off the same derivation as the conditions status/);
-  assert.match(llms, /`data\.status` is OPEN only on a fresh operator feed, a confirmed opening date that has passed or a lift-feed opening recorded earlier this season/);
+  assert.match(llms, /`data\.status` is OPEN only on a fresh operator feed, a confirmed opening date that has passed, a lift-feed opening recorded earlier this season or a published closing date still ahead where no opening date is on file;/);
   assert.doesNotMatch(llms, /Season status comes from `resort_openings`: `open` once a resort-confirmed date has passed, `closed` before it/);
   assert.match(llms, /`season\.operatingStatus`, `season\.statusBasis`, `season\.openedOn` and `season\.projectionPassed`/);
 

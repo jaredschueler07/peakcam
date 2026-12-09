@@ -9,6 +9,12 @@ import { OpeningDatesTable, type OpeningTableResort } from "../components/openin
 import { OpeningDatesByState, stateSummaryLine } from "../components/openings/OpeningDatesByState";
 import { OpeningSummaryChips } from "../components/openings/OpeningSummaryChips";
 import { groupOpeningsByState, openingSummary, sortForTable, type ResortOpening } from "../lib/openings";
+import { serializeSeason } from "../lib/public-api/serialize";
+import { buildLlmsFull } from "../lib/public-api/llms-full";
+import { buildOpenApiDocument } from "../lib/public-api/openapi";
+import { ResortStatusSchema, publicApiRegistry } from "../lib/public-api/schema";
+import MethodologyPage from "../app/methodology/page";
+import type { ResortWithData } from "../lib/types";
 
 // audit #10: what the status surfaces print. The rules (deriveStatus, the
 // openings helpers, the score points) are pinned in lib/*.test.ts; these
@@ -119,4 +125,40 @@ test("the resort page's opening Event is guarded on the resort's own calendar da
   const page = readFileSync(join(__dirname, "..", "app", "resorts", "[slug]", "page.tsx"), "utf8");
   assert.match(page, /const openingDate = opening \? upcomingOpeningDay\(opening, conditions\.localDate\) : null;/);
   assert.doesNotMatch(page, /toPacificDay/, "nothing on the resort page is decided on US Pacific's day");
+});
+
+// review r4-3: a season known only by a published closing date that is still ahead reads OPEN (the Andes rows:
+// openingStatus, deriveStatus and deriveSeasonState all say so, `statusBasis: closing_date`). Seven published
+// legends listed what OPEN can rest on with the word "only" and left that basis out, one of them right under a
+// row that used it.
+test("every legend that says what OPEN rests on names the in-season closing date too", () => {
+  // The rule itself, on the reviewer's fixture: Ski Portillo in August, closing Oct 11, nothing else on file.
+  const portillo = {
+    id: "portillo", name: "Ski Portillo", slug: "ski-portillo", state: "Chile", country: "CL", region: "Andes", lat: -32.84, lng: -70.13,
+    snotel_station_id: null, snow_report: null, cams: [], cond_rating: "fair",
+  } as unknown as ResortWithData;
+  const season = serializeSeason(portillo, { now: new Date("2026-08-20T18:00:00Z"), opening: opening({ resort_id: "portillo", season: "2026", closing_date: "2026-10-11" }) });
+  assert.deepEqual([season.status, season.operatingStatus, season.statusBasis, season.openedOn], ["open", "OPEN", "closing_date", null]);
+
+  const read = (file: string) => readFileSync(join(__dirname, "..", ...file.split("/")), "utf8");
+  const api = buildOpenApiDocument() as unknown as { components: { schemas: { Season: { properties: Record<string, { description: string }> } } } };
+  const methodology = text(renderToStaticMarkup(createElement(MethodologyPage)).replace(/<script[\s\S]*?<\/script>/g, " "));
+  const llms = buildLlmsFull();
+  const legends: Record<string, string> = {
+    "get_resort_conditions description (lib/mcp/tools.ts)": read("lib/mcp/tools.ts").match(/OPEN only on [^;)]*never by default/)?.[0] ?? "",
+    "get_opening_dates legend (lib/mcp/tools.ts)": read("lib/mcp/tools.ts").match(/`open` without a confirmed date rests on [^;]*;/)?.[0] ?? "",
+    "Season.operatingStatus (OpenAPI)": api.components.schemas.Season.properties.operatingStatus.description.match(/`OPEN`:[^.]*\./)?.[0] ?? "",
+    "ResortStatus (registry)": (publicApiRegistry.get(ResortStatusSchema)?.description ?? "").match(/`OPEN`:[^.]*\./)?.[0] ?? "",
+    "llms-full.txt season status": llms.match(/`open` once a resort-confirmed date has passed[^;]*;/)?.[0] ?? "",
+    "llms-full.txt conditions status": llms.match(/`data\.status` is OPEN only on [^;]*;/)?.[0] ?? "",
+    "markdown Status and freshness footer": read("lib/public-api/markdown-page.ts").match(/Status is OPEN only on [^.]*\./)?.[0] ?? "",
+    "/methodology#status": methodology.match(/A resort reads open only when [^.]*\. /)?.[0] ?? "",
+  };
+  for (const [where, sentence] of Object.entries(legends)) {
+    assert.ok(sentence.length > 40, `${where}: the sentence was not found, update this test`);
+    assert.match(sentence, /published closing date (that is )?still ahead/, `${where} lists what OPEN rests on and leaves out an in-season closing date: "${sentence}"`);
+  }
+  // The row the get_opening_dates legend sits under, and the season schema, already said it.
+  assert.match(api.components.schemas.Season.properties.status.description, /a Southern-hemisphere season is still inside its closing date/);
+  assert.match(api.components.schemas.Season.properties.statusBasis.description, /`closing_date`: a published closing date \(in season: open; passed: closed\)/);
 });
