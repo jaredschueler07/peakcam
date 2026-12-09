@@ -6,6 +6,7 @@ import { Camera, ChevronLeft, ChevronRight, Mountain } from "lucide-react";
 import { availableCameras, cameraPreview, cameraPreviews } from "@/lib/cam-preview";
 import { camDisplayName } from "@/lib/cam-name";
 import { isOffSeason } from "@/lib/map-utils";
+import { CONDITIONS_LABEL, conditionsText } from "@/lib/rating-labels";
 import type { Cam, ConditionRating, ResolvedWidget, Resort, SnowReport, WidgetConfig } from "@/lib/types";
 
 const conditionColors: Record<ConditionRating, { bg: string; text: string; border: string; label: string }> = {
@@ -494,13 +495,20 @@ function ResortBody({
               </span>
             ) : (
               cond && (
-                <span
-                  className={`inline-flex items-center px-2 py-0.5 rounded-full border font-mono font-bold text-[10px] uppercase tracking-[0.14em] ${cond.bg} ${cond.text} ${cond.border}`}
-                  role="img"
-                  aria-label={`Conditions: ${cond.label}`}
-                >
-                  {cond.label}
-                </span>
+                /* Read like the stats beside it, value over name: without the
+                   name the word could be taken for the Snow Score's. */
+                <div className="flex flex-col items-end">
+                  <span
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full border font-mono font-bold text-[10px] uppercase tracking-[0.14em] ${cond.bg} ${cond.text} ${cond.border}`}
+                    role="img"
+                    aria-label={conditionsText(resort.cond_rating)}
+                  >
+                    {cond.label}
+                  </span>
+                  <span aria-hidden="true" className="font-mono font-bold text-[10px] uppercase tracking-[0.14em] text-bark">
+                    {CONDITIONS_LABEL}
+                  </span>
+                </div>
               )
             )}
             <div

@@ -22,6 +22,7 @@ import type { Quotable } from "@/lib/quotable";
 // Shared with the 404 page, so it can't live in this "use client" module.
 import { POPULAR_RANK } from "@/lib/popular-resorts";
 import { isOffSeason } from "@/lib/map-utils";
+import { CONDITIONS_LABEL, GOODS_FILTER_TITLE, SNOW_SCORE_LABEL, conditionFilterTitle, conditionsTitle, snowScoreTitle } from "@/lib/rating-labels";
 import { trackSearch, trackFilter } from "@/lib/posthog";
 
 // MapLibre map — dynamic import, no SSR (requires window)
@@ -179,13 +180,14 @@ function FilterSheet({
             <div className="w-10 h-1 bg-bark/40 rounded-full" />
           </div>
 
-          <div className="pc-eyebrow mb-2" style={{ color: "var(--pc-bark)" }}>Conditions</div>
+          <div className="pc-eyebrow mb-2" style={{ color: "var(--pc-bark)" }}>{CONDITIONS_LABEL}</div>
           <div className="flex flex-wrap gap-2 mb-5">
             <FilterChip
               label="The Goods"
               icon={<Snowflake size={14} />}
               active={condFilter === "goods"}
               onClick={() => setCondFilter(condFilter === "goods" ? "all" : "goods")}
+              title={GOODS_FILTER_TITLE}
             />
             {(["all", "great", "good", "fair", "poor"] as ConditionFilter[]).map((c) => (
               <FilterChip
@@ -193,6 +195,7 @@ function FilterSheet({
                 label={c === "all" ? "Any Condition" : c.charAt(0).toUpperCase() + c.slice(1)}
                 active={condFilter === c}
                 onClick={() => setCondFilter(condFilter === c ? "all" : c)}
+                title={c === "all" ? undefined : conditionFilterTitle(c)}
               />
             ))}
           </div>
@@ -286,7 +289,7 @@ function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; scores?: 
           .
         </p>
       ) : (
-        <p className="text-bark text-sm mb-5">Ranked by condition rating and recent snowfall.</p>
+        <p className="text-bark text-sm mb-5">Ranked by conditions rating and recent snowfall.</p>
       )}
       <div className="flex gap-4 overflow-x-auto pb-4 -mx-2 px-2 scrollbar-hide">
         {featured.map((resort) => {
@@ -313,10 +316,15 @@ function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; scores?: 
                     </h3>
                     <p className="text-bark text-xs mt-1">{resort.region}</p>
                   </div>
-                  <span className={`inline-flex items-center gap-1.5 rounded-full border-[1.5px] px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.08em] shrink-0 ${chip}`} title={byScore && score ? `PeakCam Snow Score ${score.score} of 100, ${score.rating}, as of ${score.date}` : undefined}>
-                    {byScore && score ? <span className="font-display text-[15px] leading-none tabular-nums">{score.score}</span> : null}
-                    {rating.toUpperCase()}
-                  </span>
+                  {/* The caption says which system the word belongs to: the Snow
+                      Score when this resort is scored, else the conditions rating. */}
+                  <div className="flex shrink-0 flex-col items-end gap-1" data-rating-system={byScore && score ? "score" : "conditions"}>
+                    <span className="pc-eyebrow whitespace-nowrap" style={{ fontSize: 9.5 }}>{byScore && score ? SNOW_SCORE_LABEL : CONDITIONS_LABEL}</span>
+                    <span className={`inline-flex items-center gap-1.5 rounded-full border-[1.5px] px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.08em] whitespace-nowrap ${chip}`} title={byScore && score ? snowScoreTitle(score.score, score.rating, score.date) : conditionsTitle(resort.cond_rating)}>
+                      {byScore && score ? <span className="font-display text-[15px] leading-none tabular-nums">{score.score}</span> : null}
+                      {rating.toUpperCase()}
+                    </span>
+                  </div>
                 </div>
 
                 {snow && (
@@ -699,20 +707,25 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
 
             {/* Condition filters — "The Goods" (great+good) is the headline
                 one-tap shortcut for the core user job, then the granular
-                rating chips. */}
-            <FilterChip
-              label="The Goods"
-              icon={<Snowflake size={14} />}
-              active={condFilter === "goods"}
-              onClick={() => setCondFilter(condFilter === "goods" ? "all" : "goods")}
-              title="Great or Good conditions only"
-            />
+                rating chips. They filter on the conditions rating, not the
+                Snow Score the strip below ranks on, so the row says so. */}
+            <span className="inline-flex items-center gap-2">
+              <span className="pc-eyebrow" style={{ fontSize: 10 }}>{CONDITIONS_LABEL}</span>
+              <FilterChip
+                label="The Goods"
+                icon={<Snowflake size={14} />}
+                active={condFilter === "goods"}
+                onClick={() => setCondFilter(condFilter === "goods" ? "all" : "goods")}
+                title={GOODS_FILTER_TITLE}
+              />
+            </span>
             {(["all", "great", "good", "fair", "poor"] as ConditionFilter[]).map((c) => (
               <FilterChip
                 key={c}
                 label={c === "all" ? "Any Condition" : c.charAt(0).toUpperCase() + c.slice(1)}
                 active={condFilter === c}
                 onClick={() => setCondFilter(condFilter === c ? "all" : c)}
+                title={c === "all" ? undefined : conditionFilterTitle(c)}
               />
             ))}
 

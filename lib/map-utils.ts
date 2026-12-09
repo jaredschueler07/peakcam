@@ -5,6 +5,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { ResortWithData, ConditionRating } from "@/lib/types";
+import { CONDITIONS_LABEL } from "@/lib/rating-labels";
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -159,7 +160,7 @@ export function metricLabel(metric: MapMetric): string {
     case "snow24h":
       return "24h Snow";
     case "conditions":
-      return "Condition";
+      return CONDITIONS_LABEL;
   }
 }
 

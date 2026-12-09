@@ -92,7 +92,7 @@ often quote their upper mountain). Full details: ${SITE_URL}/methodology
 ## Webcams by state and region
 
 Hub pages for every state, province, country and mountain region PeakCam covers: a live
-summary (resorts tracked, deepest base, most new snow in 24h, best rating, last data sync),
+summary (resorts tracked, deepest base, most new snow in 24h, best conditions rating, last data sync),
 every resort ranked by base depth with its cam count, featured live cams, a data-derived
 overview and an FAQ. Index: ${SITE_URL}${HUB_BASE_PATH}
 

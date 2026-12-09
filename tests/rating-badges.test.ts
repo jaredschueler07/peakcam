@@ -1,0 +1,305 @@
+// PeakCam has two snow-quality systems that use the same four words in the
+// same chip colours: the conditions rating and the Snow Score. They disagreed
+// for 87 of 318 resorts on 2026-12-09, so a bare "Fair" or "GREAT" chip reads
+// as a contradiction. Every rating word must render with its system's name:
+// inline ("Conditions: Fair"), under a caption, or under a column header or
+// <dt> that says so (lib/rating-labels.ts).
+//
+// The render tests pin the shared components. The source scan at the bottom
+// fails when a component paints a rating chip without naming its system.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, sep } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ConditionBadge } from "../components/ui/Badge";
+import { HubRatingPill } from "../components/hubs/HubRatingPill";
+import { HubResortTable } from "../components/hubs/HubResortTable";
+import { HubSummaryStrip } from "../components/hubs/HubSummaryStrip";
+import { NearbyResorts } from "../components/resort/NearbyResorts";
+import { ScoreCard } from "../components/resort/ScoreCard";
+import type { HubSummary } from "../lib/hubs";
+import type { NearbyResortSummary } from "../lib/geo";
+import type { ResortScoreHistoryPublic } from "../lib/public-api/schema";
+import type { ConditionRating, ResortWithData } from "../lib/types";
+
+/** Markup with the tags and attributes removed: what a reader sees. */
+function visibleText(html: string): string {
+  return html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+// ── ConditionBadge ───────────────────────────────────────────────────────────
+
+test("ConditionBadge names its system in front of the word and in the tooltip", () => {
+  const html = renderToStaticMarkup(createElement(ConditionBadge, { rating: "fair", label: "Fair" }));
+  assert.equal(visibleText(html), "Conditions: Fair");
+  assert.match(html, /title="Conditions rating: Fair\. /);
+  assert.match(html, /data-testid="condition-badge"/);
+  assert.match(html, /data-rating="fair"/);
+  // One line, always: the chip may move to the next row but never breaks in two.
+  assert.match(html, /whitespace-nowrap/);
+  // The dot is decoration.
+  assert.match(html, /<span aria-hidden="true" class="[^"]*rounded-full/);
+});
+
+test("ConditionBadge bare prints the word alone for a labelled column and keeps the tooltip", () => {
+  const html = renderToStaticMarkup(createElement(ConditionBadge, { rating: "fair", label: "Fair", bare: true }));
+  assert.equal(visibleText(html), "Fair");
+  assert.match(html, /title="Conditions rating: Fair\. /);
+});
+
+test("every tier is labelled at both sizes", () => {
+  for (const rating of ["great", "good", "fair", "poor"] as ConditionRating[]) {
+    for (const size of ["sm", "md"] as const) {
+      const label = rating.charAt(0).toUpperCase() + rating.slice(1);
+      const html = renderToStaticMarkup(createElement(ConditionBadge, { rating, label, size }));
+      assert.equal(visibleText(html), `Conditions: ${label}`);
+    }
+  }
+});
+
+// ── Hubs: bare pill under a header that names the system ─────────────────────
+
+test("HubRatingPill is bare, swaps to Off-season, and says which rating is missing", () => {
+  const rated = renderToStaticMarkup(createElement(HubRatingPill, { rating: "fair", offSeason: false }));
+  assert.equal(visibleText(rated), "Fair");
+  assert.match(rated, /title="Conditions rating: Fair\. /);
+
+  const off = renderToStaticMarkup(createElement(HubRatingPill, { rating: "poor", offSeason: true }));
+  assert.equal(visibleText(off), "Off-season");
+  assert.doesNotMatch(off, /condition-badge/);
+
+  for (const missing of [null, "epic" as unknown as ConditionRating]) {
+    const none = renderToStaticMarkup(createElement(HubRatingPill, { rating: missing, offSeason: false }));
+    assert.match(none, /aria-label="No conditions rating yet"/);
+    assert.equal(visibleText(none), "—");
+  }
+});
+
+function hubResort(over: Record<string, unknown> = {}): ResortWithData {
+  return {
+    id: "r1",
+    slug: "alta",
+    name: "Alta",
+    state: "UT",
+    region: "Little Cottonwood Canyon",
+    lat: 40.59,
+    cond_rating: "fair",
+    cams: [],
+    snow_report: { base_depth: 34, new_snow_24h: 0, updated_at: "2026-12-09T12:00:00Z" },
+    ...over,
+  } as unknown as ResortWithData;
+}
+
+test("the hub table's rating column is headed Conditions", () => {
+  const html = renderToStaticMarkup(
+    createElement(HubResortTable, {
+      resorts: [hubResort()],
+      placeColumn: "region",
+      linkedRegionSlugs: new Set<string>(),
+      now: new Date(2026, 11, 9, 12),
+    }),
+  );
+  const headers = [...html.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/g)].map((m) => visibleText(m[1]));
+  assert.deepEqual(headers, ["Resort", "Region", "Base", "24h", "Lifts", "Cams", "Conditions"]);
+  // The cell under it is the bare word.
+  const lastCell = [...html.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].at(-1)![1];
+  assert.equal(visibleText(lastCell), "Fair");
+});
+
+test("the hub summary's best-rating stat is labelled Best conditions", () => {
+  const summary: HubSummary = { count: 3, deepestBase: null, mostNewSnow24h: null, bestRating: "good", newestReportAt: null };
+  const html = renderToStaticMarkup(createElement(HubSummaryStrip, { summary, syncLabel: "Last data sync", offSeason: false }));
+  assert.match(html, /<dt class="pc-eyebrow">Best conditions<\/dt><dd class="mt-2"><span data-testid="condition-badge"/);
+  assert.doesNotMatch(html, /Best rating/);
+});
+
+// ── Nearby resorts: inline form ──────────────────────────────────────────────
+
+const neighbour = (over: Partial<NearbyResortSummary> = {}): NearbyResortSummary => ({
+  slug: "snowbird",
+  name: "Snowbird",
+  miles: 1.2,
+  baseDepth: 34,
+  newSnow24h: 0,
+  camCount: 4,
+  rating: "fair",
+  ...over,
+});
+
+test("a nearby card's chip reads Conditions: Fair, and Off-season carries no rating", () => {
+  const props = { resortName: "Alta", resortSlug: "alta", resorts: [neighbour()], stateHub: null, regionHub: null };
+  const inSeason = renderToStaticMarkup(createElement(NearbyResorts, { ...props, offSeason: false }));
+  assert.match(visibleText(inSeason), /Conditions: Fair Live cams/);
+
+  const offSeason = renderToStaticMarkup(createElement(NearbyResorts, { ...props, offSeason: true }));
+  assert.match(visibleText(offSeason), /Off-season Live cams/);
+  assert.doesNotMatch(visibleText(offSeason), /Fair|Conditions/);
+
+  const unrated = renderToStaticMarkup(createElement(NearbyResorts, { ...props, resorts: [neighbour({ rating: null })], offSeason: false }));
+  assert.doesNotMatch(unrated, /condition-badge/);
+});
+
+// ── Snow Score card ──────────────────────────────────────────────────────────
+
+function scoreDoc(rating: ConditionRating, score: number): ResortScoreHistoryPublic {
+  const component = { points: 10, max: 20, basis: "basis", source: "snotel" };
+  return {
+    slug: "snowbird",
+    name: "Snowbird",
+    canonicalUrl: "https://www.peakcam.io/resorts/snowbird",
+    apiUrl: "https://www.peakcam.io/api/v1/resorts/snowbird/score-components",
+    pageUrl: "https://www.peakcam.io/resorts/snowbird#snow-score",
+    available: true,
+    today: {
+      date: "2026-12-08",
+      score,
+      rating,
+      tagline: `On 2026-12-08, Snowbird's PeakCam Snow Score is ${score} of 100 (${rating}).`,
+      components: { depthVsNormal: component, recentSnow7d: component, forecast7d: component, snowQuality: component, operatingStatus: component },
+      scoredBy: "algorithmic",
+      version: "score-v1",
+    },
+    history: [],
+    days: 30,
+    weights: { depthVsNormal: 30, recentSnow7d: 25, forecast7d: 20, snowQuality: 15, operatingStatus: 10 },
+    ladder: { great: 75, good: 55, fair: 35 },
+    sentence: "",
+    scoredBy: "algorithmic",
+    version: "score-v1",
+    methodologyUrl: "https://www.peakcam.io/methodology#score",
+  } as unknown as ResortScoreHistoryPublic;
+}
+
+test("the Snow Score chip sits beside its name and its tooltip names the score", () => {
+  const html = renderToStaticMarkup(createElement(ScoreCard, { doc: scoreDoc("great", 78), resortName: "Snowbird" }));
+  assert.match(html, /<span class="pc-eyebrow"[^>]*>PeakCam Snow Score<\/span><span [^>]*data-testid="score-rating"[^>]*>great<\/span>/);
+  assert.match(html, /data-testid="score-rating" title="PeakCam Snow Score 78 of 100 \(great\), as of 2026-12-08\. /);
+});
+
+test("the card says so when the conditions rating and the score's word differ, and only then", () => {
+  const differs = renderToStaticMarkup(createElement(ScoreCard, { doc: scoreDoc("great", 78), resortName: "Snowbird", conditionsRating: "fair" }));
+  assert.match(differs, /data-testid="score-vs-conditions"/);
+  const note = visibleText(differs.match(/<p[^>]*data-testid="score-vs-conditions"[^>]*>([\s\S]*?)<\/p>/)![1]);
+  assert.ok(note.startsWith("The conditions rating is Fair today. "), note);
+  assert.match(note, /the Snow Score also counts the last 7 days of snow, the 7-day forecast and whether the lifts are turning, so the two can differ\./);
+  assert.match(differs, /<a[^>]*href="\/methodology#score"[^>]*>How the two differ<\/a>/);
+
+  const same = renderToStaticMarkup(createElement(ScoreCard, { doc: scoreDoc("fair", 41), resortName: "Snowbird", conditionsRating: "fair" }));
+  const offSeason = renderToStaticMarkup(createElement(ScoreCard, { doc: scoreDoc("great", 78), resortName: "Snowbird", conditionsRating: null }));
+  const omitted = renderToStaticMarkup(createElement(ScoreCard, { doc: scoreDoc("great", 78), resortName: "Snowbird" }));
+  for (const html of [same, offSeason, omitted]) assert.doesNotMatch(html, /score-vs-conditions/);
+});
+
+// ── Source scan: no rating chip without its system's name ────────────────────
+
+function tsxFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return name === "node_modules" || name.startsWith(".") ? [] : tsxFiles(path);
+    return path.endsWith(".tsx") ? [path.split(sep).join("/")] : [];
+  });
+}
+
+/** The exports of lib/rating-labels.ts that put a system's name on screen (tooltips alone do not count). */
+const VISIBLE_LABELS = /\b(CONDITIONS_LABEL|CONDITIONS_RATING_LABEL|SNOW_SCORE_LABEL|conditionsText)\b/;
+
+/** All four tier fills as whole classes: the palette of a rating chip. A status or freshness chip uses three at most. */
+function paintsRatingChip(source: string): boolean {
+  return ["bg-great", "bg-good", "bg-fair", "bg-poor"].every((cls) => new RegExp(`${cls}(?![\\w/-])`).test(source));
+}
+
+/** A rating turned into display text: `resort.cond_rating.toUpperCase()`, `score.rating.charAt(0)…`. */
+function printsRatingWord(source: string): boolean {
+  return /(cond_rating|\.rating)\b[^\n]{0,40}\.(toUpperCase\(|charAt\(0\))/.test(source);
+}
+
+/** A pill that prints the word alone and so needs a header beside it. */
+function rendersBarePill(source: string): boolean {
+  return /<ConditionBadge\b[^>]*\sbare\b/.test(source) || /<HubRatingPill\b/.test(source);
+}
+
+/**
+ * Why a component source would show a rating word without its system's name,
+ * or null when it is labelled. `<ConditionBadge>` labels itself unless `bare`.
+ */
+export function unlabelledRating(source: string): string | null {
+  if (VISIBLE_LABELS.test(source)) return null;
+  if (paintsRatingChip(source)) return "paints a four-tier rating chip";
+  if (printsRatingWord(source) && !/<ConditionBadge\b/.test(source)) return "prints a rating word";
+  return null;
+}
+
+test("unlabelledRating tells a named chip from a bare one", () => {
+  const palette = `const chip = { great: "bg-great", good: "bg-good", fair: "bg-fair", poor: "bg-poor" };`;
+  assert.equal(unlabelledRating(`${palette}\n<span className={chip[r.cond_rating]}>{label}</span>`), "paints a four-tier rating chip");
+  assert.equal(unlabelledRating(`${palette}\n<span>{CONDITIONS_LABEL}</span><span className={chip[r.cond_rating]}>{label}</span>`), null);
+  assert.equal(unlabelledRating(`<td>{resort.cond_rating.toUpperCase()}</td>`), "prints a rating word");
+  assert.equal(unlabelledRating(`<td>{score.rating.charAt(0).toUpperCase() + score.rating.slice(1)}</td>`), "prints a rating word");
+  assert.equal(unlabelledRating(`<td>{conditionsText(resort.cond_rating)}</td>`), null);
+  assert.equal(unlabelledRating(`<ConditionBadge rating={r.cond_rating} label={r.cond_rating.charAt(0).toUpperCase() + r.cond_rating.slice(1)} />`), null);
+  // Operating status, freshness and vote chips borrow some of the fills; they are not rating chips.
+  assert.equal(unlabelledRating(`const STYLES = { OPEN: "bg-great", CLOSED_TODAY: "bg-poor", PRE_SEASON: "bg-fair" };`), null);
+  assert.equal(unlabelledRating(`const tier = { live: "bg-great/15", ok: "bg-good/15", estimated: "bg-fair/25", stale: "bg-poor/15" };`), null);
+  assert.equal(rendersBarePill(`<ConditionBadge rating={r} label={l} size="sm" bare />`), true);
+  assert.equal(rendersBarePill(`<ConditionBadge\n  rating={r}\n  label={l}\n  bare\n/>`), true);
+  assert.equal(rendersBarePill(`<ConditionBadge rating={r} label={l} />`), false);
+  assert.equal(rendersBarePill(`<HubRatingPill rating={r} offSeason={false} />`), true);
+});
+
+/**
+ * The hand-rolled rating chips and the name each must keep on screen. A new
+ * chip does not need a row here (the scan below covers it); a row only stops
+ * an existing caption from being dropped while another label stays in the file.
+ */
+const CHIP_LABELS: Record<string, string[]> = {
+  "components/ui/Badge.tsx": ["CONDITIONS_LABEL"],
+  "components/browse/SummitResortCard.tsx": ["CONDITIONS_LABEL"],
+  "components/browse/BrowsePage.tsx": ["CONDITIONS_LABEL", "SNOW_SCORE_LABEL"],
+  "components/map/MapPopupCard.tsx": ["CONDITIONS_LABEL"],
+  "components/map/MapBottomSheet.tsx": ["CONDITIONS_LABEL"],
+  "components/map/MapLegend.tsx": ["CONDITIONS_RATING_LABEL"],
+  "components/compare/ComparePage.tsx": ["conditionsText"],
+  "components/dashboard/DashboardWidget.tsx": ["CONDITIONS_LABEL", "conditionsText"],
+  "components/resort/ScoreCard.tsx": ["SNOW_SCORE_LABEL"],
+  "app/resorts/[slug]/opengraph-image.tsx": ["CONDITIONS_LABEL"],
+};
+
+/** Where a bare pill is allowed, and the header in that file that names its system. */
+const HEADER_LABELLED: Record<string, RegExp> = {
+  // The hub wrapper itself; the two hub files below carry the header.
+  "components/hubs/HubRatingPill.tsx": /<ConditionBadge\b[^>]*\sbare\b/,
+  "components/hubs/HubResortTable.tsx": /<th\b[^>]*>\s*\{CONDITIONS_LABEL\}\s*<\/th>/,
+  "components/hubs/HubSummaryStrip.tsx": /<dt\b[^>]*>Best conditions<\/dt>/,
+  // Desktop column header, and the caption beside the chip where that column is hidden.
+  "components/snow-report/SnowReportPage.tsx": /<SortHeader label="Conditions" field="conditions" \/>[\s\S]*\{CONDITIONS_LABEL\}<\/span>\}\s*\{ratingChip\}/,
+};
+
+test("no component shows a rating word without naming its system", () => {
+  const files = [...tsxFiles("components"), ...tsxFiles("app")];
+  const sources = new Map(files.map((file) => [file, readFileSync(file, "utf8")]));
+
+  const unlabelled = files.flatMap((file) => {
+    const reason = unlabelledRating(sources.get(file)!);
+    return reason ? [`${file}: ${reason} without CONDITIONS_LABEL, SNOW_SCORE_LABEL or conditionsText from lib/rating-labels.ts`] : [];
+  });
+  assert.deepEqual(unlabelled, []);
+
+  const droppedLabels = Object.entries(CHIP_LABELS).flatMap(([file, names]) => {
+    const source = sources.get(file);
+    if (source == null) return [`${file}: listed in CHIP_LABELS but not found`];
+    // Imported and used: the name appears at least twice.
+    return names.filter((name) => source.split(name).length - 1 < 2).map((name) => `${file}: no longer renders ${name}`);
+  });
+  assert.deepEqual(droppedLabels, []);
+
+  const bareWithoutHeader = files.flatMap((file) => {
+    const source = sources.get(file)!;
+    if (!rendersBarePill(source)) return [];
+    const header = HEADER_LABELLED[file];
+    if (!header) return [`${file}: renders a bare rating pill; add the file to HEADER_LABELLED with the header that says Conditions, or drop \`bare\``];
+    return header.test(source) ? [] : [`${file}: the header that labels its bare rating pill is gone`];
+  });
+  assert.deepEqual(bareWithoutHeader, []);
+});

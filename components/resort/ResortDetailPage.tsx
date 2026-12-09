@@ -483,7 +483,7 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
         {/* P7: the Snow Score card, when the scorer has a row for this resort. */}
         {score && score.available && (
           <section id="snow-score" className="scroll-mt-20" aria-label="Snow Score">
-            <ScoreCard doc={score} resortName={resort.name} />
+            <ScoreCard doc={score} resortName={resort.name} conditionsRating={offSeason ? null : resort.cond_rating} />
           </section>
         )}
         {/* Snow conditions strip */}

@@ -3,6 +3,7 @@ import type { ResortWithData } from "@/lib/types";
 import { isOffSeason } from "@/lib/map-utils";
 import { regionHubPath, slugifyHub, stateHubPath, stateLabel } from "@/lib/hubs";
 import { hasOpenLifts, hubDisplayRating, liftsCellLabel, liftsCellText, liftsFootnote, liftsMobileText, opensToday, type HubLiftsIndex } from "@/lib/hub-lifts";
+import { CONDITIONS_LABEL } from "@/lib/rating-labels";
 import { HubRatingPill } from "./HubRatingPill";
 import { OpenPerFeedChip } from "./OpenPerFeedChip";
 
@@ -83,7 +84,7 @@ export function HubResortTable({ resorts, placeColumn, linkedRegionSlugs, now, l
               Cams
             </th>
             <th scope="col" className="pc-eyebrow px-4 py-3 text-right">
-              Rating
+              {CONDITIONS_LABEL}
             </th>
           </tr>
         </thead>

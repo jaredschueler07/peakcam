@@ -7,6 +7,7 @@ import { X, Plus, Share2, Camera, ArrowLeft, AlertTriangle } from "lucide-react"
 import { Header } from "@/components/layout/Header";
 import { MAX_COMPARE_RESORTS, buildCompareHref } from "@/lib/compare-params";
 import { isOffSeason, OFF_SEASON_COLOR, parseConditionsString } from "@/lib/map-utils";
+import { conditionsText, conditionsTitle } from "@/lib/rating-labels";
 import type { ResortWithData, ConditionRating } from "@/lib/types";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -253,9 +254,10 @@ function ResortColumnHeader({
           </span>
         ) : chipCls && (
           <span
-            className={`inline-flex mt-2 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold uppercase tracking-[0.08em] border-[1.5px] ${chipCls}`}
+            title={conditionsTitle(resort.cond_rating)}
+            className={`inline-flex mt-2 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold uppercase tracking-[0.08em] whitespace-nowrap border-[1.5px] ${chipCls}`}
           >
-            {resort.cond_rating.toUpperCase()}
+            {conditionsText(resort.cond_rating)}
           </span>
         )}
       </div>

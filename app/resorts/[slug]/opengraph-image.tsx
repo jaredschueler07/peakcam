@@ -1,6 +1,7 @@
 import { ImageResponse } from "next/og";
 import { getResortBySlug, getLatestArchivedStill } from "@/lib/supabase";
 import { isOffSeason, OFF_SEASON_COLOR, parseConditionsString } from "@/lib/map-utils";
+import { CONDITIONS_LABEL } from "@/lib/rating-labels";
 import type { CamTimelineFrame } from "@/lib/cam-timeline";
 
 export const runtime = "nodejs";
@@ -247,7 +248,18 @@ export default async function OgImage({
             borderTop: "1px solid #1A2840",
           }}
         >
-          {/* Condition badge */}
+          {/* Condition badge, captioned like the stats beside it: the Snow
+              Score uses the same four words (lib/rating-labels.ts). A caption
+              adds no width; "CONDITIONS: FAIR" inline adds 126px to a row
+              that is already full for a median-length narrative. */}
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", flexShrink: 0 }}>
+            {resort && !offSeason && (
+              <div
+                style={{ fontSize: 11, color: "#4A6480", letterSpacing: "0.12em", marginBottom: 5, display: "flex" }}
+              >
+                {CONDITIONS_LABEL.toUpperCase()}
+              </div>
+            )}
           <div
             style={{
               display: "flex",
@@ -262,6 +274,7 @@ export default async function OgImage({
             }}
           >
             {resort ? (offSeason ? "OFF-SEASON" : resort.cond_rating.toUpperCase()) : "LIVE CAMS"}
+          </div>
           </div>
 
           {/* Base depth */}

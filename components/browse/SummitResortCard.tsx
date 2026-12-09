@@ -13,6 +13,7 @@ import { availableCameras } from "@/lib/cam-preview";
 import { CardCameraPreview } from "./CardCameraPreview";
 import type { ResortWithData, ConditionRating, SnowTrend, SnowOutlook } from "@/lib/types";
 import { isOffSeason, OFF_SEASON_COLOR } from "@/lib/map-utils";
+import { CONDITIONS_LABEL, conditionsTitle } from "@/lib/rating-labels";
 import { trackResortCardClick } from "@/lib/posthog";
 
 const CamLightbox = dynamic(() => import("@/components/cam/CamLightbox").then(module => module.CamLightbox), { ssr: false });
@@ -166,8 +167,14 @@ export function SummitResortCard({ resort, favorited, onToggleFavorite, animate 
               </div>
             </div>
 
-            {/* Condition chip and outlook */}
-            <div className="flex items-center justify-between pt-1">
+            {/* Condition chip and outlook. The caption names the system: the
+                Snow Score chips in the "Best right now" strip use the same
+                four words (lib/rating-labels.ts). */}
+            <div className="pt-1">
+            {!offSeason && cond && (
+              <div className="mb-1 font-mono text-[10px] text-bark uppercase tracking-widest">{CONDITIONS_LABEL}</div>
+            )}
+            <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 {offSeason ? (
                   /* border matches MapPopupCard/MapBottomSheet's off-season chip */
@@ -180,6 +187,7 @@ export function SummitResortCard({ resort, favorited, onToggleFavorite, animate 
                   </span>
                 ) : cond ? (
                   <span
+                    title={conditionsTitle(resort.cond_rating)}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full
                       border font-bold text-[11.5px] tracking-[0.08em] uppercase
                       ${cond.bg} ${cond.text} ${cond.border}`}
@@ -211,6 +219,7 @@ export function SummitResortCard({ resort, favorited, onToggleFavorite, animate 
                   Model
                 </span>
               )}
+            </div>
             </div>
           </div>
         </Link>

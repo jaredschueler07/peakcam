@@ -62,7 +62,7 @@ export function HubSummaryStrip({ summary, syncLabel, offSeason }: Props) {
         </dd>
       </div>
       <div className={stat}>
-        <dt className="pc-eyebrow">Best rating</dt>
+        <dt className="pc-eyebrow">Best conditions</dt>
         <dd className="mt-2">
           <HubRatingPill rating={summary.bestRating} offSeason={offSeason} size="md" />
         </dd>
