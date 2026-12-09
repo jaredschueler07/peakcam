@@ -130,6 +130,28 @@ test("the map popup and the phone sheet say when the numbers are a model estimat
   assert.match(sheet(undated), / Cams Model estimate$/);
 });
 
+test("map markers prefix a model number in the base-depth and 24 h modes, and the legend explains the prefix there", () => {
+  // MapView and MapLegend load MapLibre and keep client state, so they cannot be
+  // rendered here: the expression and the legend line are checked in the source.
+  // lib/map-utils.test.ts covers the `modelEstimate` flag the expression reads.
+  const mapView = code("components/map/MapView.tsx");
+  for (const metric of ["baseDepth", "snow24h"]) {
+    assert.ok(
+      mapView.includes(`["concat", ["case", ["get", "modelEstimate"], MODEL_MARKER_PREFIX, ""], ["to-string", ["get", "${metric}"]], '"'],`),
+      `the ${metric} marker prints a model number bare`,
+    );
+  }
+  // The conditions mode prints the rating word, with no prefix.
+  assert.match(mapView, /case "conditions":\s*return \["get", "condRating"\];/);
+  assert.equal(mapView.match(/modelEstimate/g)?.length, 2);
+
+  const legend = code("components/map/MapLegend.tsx");
+  const ramp = legend.slice(legend.indexOf("{seq ? ("), legend.indexOf(") : ("));
+  assert.ok(ramp.length > 0 && legend.indexOf(") : (") > legend.indexOf("{seq ? ("), "MapLegend's two branches moved: update this test");
+  assert.match(ramp, /\{MODEL_MARKER_PREFIX\} model estimate/);
+  assert.equal(legend.match(/MODEL_MARKER_PREFIX/g)?.length, 2, "imported, and used in the ramp legend only");
+});
+
 test("the resort hero's new-snow stat says model est. for a model row only", () => {
   const hero = (newSnowEstimated?: boolean) => visibleText(renderToStaticMarkup(createElement(ConditionsHero, { newSnow24h: 10, newSnowEstimated })));
   assert.match(hero(true), / New snow · model est\. — mph/);
