@@ -7,9 +7,11 @@ import {
   PCT_OF_NORMAL_MIN_SWE_IN,
   PCT_OF_NORMAL_NULL_COPY,
   PCT_OF_NORMAL_STATUSES,
+  isPctOfNormalWithheld,
   pctOfNormalNullText,
   pctOfNormalStatus,
   publishablePctOfNormal,
+  storedPctOfNormal,
   type PctOfNormalStatus,
 } from "./resort-copy";
 import type { QuotableResort } from "./quotable";
@@ -208,4 +210,34 @@ test("pctOfNormalNullText puts the reason after the surface's own placeholder", 
   assert.equal(pctOfNormalNullText(undefined, "n/a"), "n/a");
   assert.equal(pctOfNormalNullText(null, "—"), "—");
   assert.equal(pctOfNormalNullText("published", "n/a"), "n/a");
+});
+
+// ── The Snow Score sync's view of the rule (audit #6c) ───────
+
+test("only the two withheld states count as withheld: a stored percentage exists and is held back", () => {
+  assert.deepEqual(PCT_OF_NORMAL_STATUSES.filter(isPctOfNormalWithheld), ["withheld_low_swe", "withheld_out_of_band"]);
+});
+
+test("storedPctOfNormal applies the rule to a REST row and says when a stored percentage was withheld", () => {
+  const row = (swe_in: number | string | null, pct_of_normal: number | string | null, source = "snotel") => ({ source, swe_in, pct_of_normal });
+  assert.deepEqual(storedPctOfNormal(row(9.5, 118), true), { pct: 118, withheld: false });
+  // Copper Mountain on the capture day, and an October dusting: stored, withheld.
+  assert.deepEqual(storedPctOfNormal(row(1.8, 41), true), { pct: null, withheld: true });
+  assert.deepEqual(storedPctOfNormal(row(6, 450), true), { pct: null, withheld: true });
+  // Nothing stored, or nothing to compare with: not "withheld".
+  assert.deepEqual(storedPctOfNormal(row(6, null), true), { pct: null, withheld: false });
+  assert.deepEqual(storedPctOfNormal(row(null, null), true), { pct: null, withheld: false });
+  assert.deepEqual(storedPctOfNormal(row(null, null, "open_meteo"), false), { pct: null, withheld: false });
+  assert.deepEqual(storedPctOfNormal(row(9.5, 118, "open_meteo"), true), { pct: null, withheld: false });
+  assert.deepEqual(storedPctOfNormal(row(9.5, 118), false), { pct: null, withheld: false });
+  // PostgREST can return a numeric column as a string.
+  assert.deepEqual(storedPctOfNormal(row("9.5", "118"), true), { pct: 118, withheld: false });
+  assert.deepEqual(storedPctOfNormal(row("1.8", "41"), true), { pct: null, withheld: true });
+  assert.deepEqual(storedPctOfNormal(row("n/a", "41"), true), { pct: null, withheld: false });
+  // It agrees with the display rule on every fixture row.
+  for (const r of FIXTURE) {
+    if (!r.snow_report) continue;
+    const hasStation = Boolean(r.snotel_station_id);
+    assert.equal(storedPctOfNormal(r.snow_report, hasStation).pct, publishablePctOfNormal(r.snow_report, hasStation), r.name);
+  }
 });

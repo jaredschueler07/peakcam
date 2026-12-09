@@ -87,6 +87,12 @@ export interface ScoreInput {
     /** Publishable percent of normal (lib/resort-copy.ts rule), null when withheld or without a station. */
     pctOfNormal: number | null;
     source: ReportScoreSource;
+    /**
+     * True when the station has a stored percentage that the publishable rule
+     * withholds today (SWE under 2 in, or outside 10–300 %). Changes the basis
+     * sentence only: the points are the depth scale's either way.
+     */
+    pctWithheld?: boolean;
   };
   recent: {
     /** Sum of daily new snow over the 7 days ending on `date`; null without daily rows. */
@@ -161,6 +167,13 @@ export const DEPTH_PCT_ANCHORS: ReadonlyArray<readonly [number, number]> = [
 
 /** Base depth without a normal: the fair / good minimum depths, then 60 in earns 27 of 30 (never full without a normal). */
 export const DEPTH_NO_NORMAL_CAP = 27;
+/**
+ * When a stored percent of normal is withheld, in the words the depth basis
+ * prints. The numbers are lib/resort-copy.ts's (PCT_OF_NORMAL_MIN_SWE_IN and
+ * the MIN–MAX band), restated here so this module keeps its imports;
+ * lib/score.test.ts fails if they drift apart.
+ */
+export const PCT_WITHHELD_RULE = "under 2 in. of water equivalent, or outside 10–300%";
 export const DEPTH_IN_ANCHORS: ReadonlyArray<readonly [number, number]> = [
   [0, 0],
   [T.fair.minDepth, 12],
@@ -239,10 +252,14 @@ export function depthComponent(d: ScoreInput["depth"]): ScoreComponent {
     };
   }
   if (d.baseDepthIn != null && d.source !== "none") {
+    // The same points either way; the sentence must not say "no station normal" of a station that has one (audit #6c).
+    const why = d.pctWithheld
+      ? `the station's percent of normal is withheld (${PCT_WITHHELD_RULE}), so depth is scored instead and`
+      : "no station normal to compare with, so";
     return {
       points: round1(interpolate(d.baseDepthIn, DEPTH_IN_ANCHORS)),
       max,
-      basis: `base ${inches(d.baseDepthIn)} (${SOURCE_WORD[d.source]}); no station normal to compare with, so 60 in. earns ${DEPTH_NO_NORMAL_CAP} of ${max}`,
+      basis: `base ${inches(d.baseDepthIn)} (${SOURCE_WORD[d.source]}); ${why} 60 in. earns ${DEPTH_NO_NORMAL_CAP} of ${max}`,
       source: d.source,
     };
   }
@@ -355,6 +372,8 @@ export interface ScoreReportRow {
   /** Already clamped to the publishable band by the caller. */
   pct_of_normal: number | null;
   tags: readonly string[];
+  /** True when the caller's clamp withheld a stored station percentage (lib/resort-copy.ts `withheld_*` statuses). */
+  pct_withheld?: boolean;
 }
 
 /** A `snowpack_daily` row with the temperature columns the quality component reads. */
@@ -436,6 +455,7 @@ export function buildScoreInput(row: ScoreRowInput): ScoreInput {
       baseDepthIn: num(report?.base_depth),
       pctOfNormal: report?.pct_of_normal ?? null,
       source: reportSource,
+      ...(report?.pct_withheld ? { pctWithheld: true } : {}),
     },
     recent: {
       newSnow7dIn: sumNewSnow(daily, addDays(date, -6), date),

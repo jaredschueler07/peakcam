@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEPTH_NO_NORMAL_CAP,
+  PCT_WITHHELD_RULE,
   SCORE_COMPONENT_IDS,
   SCORE_RATING_LADDER,
   SCORE_VERSION,
@@ -24,7 +25,9 @@ import {
   tempMax3d,
   type ScoreInput,
 } from "./score";
+import { readFileSync } from "node:fs";
 import { RATING_THRESHOLDS } from "./conditions-engine";
+import { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN } from "./resort-copy";
 import { scoreLeadersSentence, scoreSentence } from "./quotable";
 
 function input(over: Partial<ScoreInput> = {}): ScoreInput {
@@ -117,6 +120,62 @@ test("depth without a normal: the fair / good minimum depths anchor the scale an
   // A model resort never gets the normal branch even if a stray pct arrives.
   assert.equal(depthComponent({ baseDepthIn: 30, pctOfNormal: 150, source: "model" }).source, "model");
   assert.equal(depthComponent({ baseDepthIn: null, pctOfNormal: null, source: "none" }).points, 0);
+});
+
+test("depth with a withheld percentage: same points, and the basis says withheld, not \"no station normal\" (audit #6c)", () => {
+  // Copper Mountain on the capture day: a 10 in base, and a stored 41% the publishable rule withholds on 1.8 in of SWE.
+  const plain = depthComponent({ baseDepthIn: 10, pctOfNormal: null, source: "snotel" });
+  const withheld = depthComponent({ baseDepthIn: 10, pctOfNormal: null, source: "snotel", pctWithheld: true });
+  assert.equal(withheld.points, plain.points);
+  assert.equal(withheld.max, plain.max);
+  assert.equal(withheld.source, "snotel");
+  assert.equal(
+    withheld.basis,
+    "base 10 in. (SNOTEL); the station's percent of normal is withheld (under 2 in. of water equivalent, or outside 10–300%), so depth is scored instead and 60 in. earns 27 of 30",
+  );
+  assert.doesNotMatch(withheld.basis, /no station normal/);
+  // A station with no stored percentage, and every model resort, keep the original sentence.
+  assert.equal(plain.basis, "base 10 in. (SNOTEL); no station normal to compare with, so 60 in. earns 27 of 30");
+  assert.match(depthComponent({ baseDepthIn: 10, pctOfNormal: null, source: "snotel", pctWithheld: false }).basis, /no station normal to compare with/);
+  assert.match(depthComponent({ baseDepthIn: 30, pctOfNormal: null, source: "model" }).basis, /no station normal to compare with/);
+  // The flag words one branch only: a publishable percentage is scored and described as before, and no depth is still no depth.
+  assert.deepEqual(depthComponent({ baseDepthIn: 40, pctOfNormal: 110, source: "snotel", pctWithheld: true }), depthComponent({ baseDepthIn: 40, pctOfNormal: 110, source: "snotel" }));
+  assert.equal(depthComponent({ baseDepthIn: null, pctOfNormal: null, source: "snotel", pctWithheld: true }).basis, "no base depth on file");
+  // The whole score is unchanged, and so is the version: wording is not a formula change.
+  const base = input({ depth: { baseDepthIn: 10, pctOfNormal: null, source: "snotel" } });
+  assert.equal(computeScore({ ...base, depth: { ...base.depth, pctWithheld: true } }).score, computeScore(base).score);
+  assert.equal(SCORE_VERSION, "score-v1");
+});
+
+test("the withheld wording quotes the publishable rule's own numbers", () => {
+  // lib/score.ts restates them so it need not import lib/resort-copy.ts; this is the tie.
+  assert.equal(PCT_WITHHELD_RULE, `under ${PCT_OF_NORMAL_MIN_SWE_IN} in. of water equivalent, or outside ${PCT_OF_NORMAL_MIN}–${PCT_OF_NORMAL_MAX}%`);
+});
+
+test("buildScoreInput carries pct_withheld from the report row to the depth input", () => {
+  const row = { source: "snotel", updated_at: "2026-12-20T13:00:00Z", base_depth: 10, new_snow_24h: 0, new_snow_48h: 0, pct_of_normal: null, tags: [] };
+  const build = (report: Parameters<typeof buildScoreInput>[0]["report"]) =>
+    buildScoreInput({ date: "2026-12-20", hasStation: true, report, daily: [], forecast: null, status: { value: "UNKNOWN", source: "none" } });
+  const withheld = build({ ...row, pct_withheld: true });
+  assert.equal(withheld.depth.pctWithheld, true);
+  assert.equal(withheld.depth.pctOfNormal, null);
+  assert.match(computeScore(withheld).components.depthVsNormal.basis, /percent of normal is withheld/);
+  // Absent or false: the input is exactly what it was before the flag existed.
+  assert.deepEqual(build(row).depth, { baseDepthIn: 10, pctOfNormal: null, source: "snotel" });
+  assert.deepEqual(build({ ...row, pct_withheld: false }).depth, { baseDepthIn: 10, pctOfNormal: null, source: "snotel" });
+  assert.match(computeScore(build(row)).components.depthVsNormal.basis, /no station normal to compare with/);
+  assert.equal(computeScore(withheld).score, computeScore(build(row)).score);
+});
+
+test("score-sync takes the percentage and the withheld flag from the one rule in lib/resort-copy.ts", () => {
+  // Read, never imported: the script connects to the database when it loads.
+  const src = readFileSync(new URL("../scripts/score-sync.ts", import.meta.url), "utf8");
+  assert.match(src, /import \{ storedPctOfNormal \} from "\.\.\/lib\/resort-copy\.js"/);
+  assert.match(src, /const pct = storedPctOfNormal\(pick, hasStation\);/);
+  assert.match(src, /pct_of_normal: pct\.pct,/);
+  assert.match(src, /pct_withheld: pct\.withheld,/);
+  // Its own copy of the clamp is gone.
+  assert.doesNotMatch(src, /PCT_OF_NORMAL_MIN|PCT_OF_NORMAL_MAX|function publishablePct/);
 });
 
 test("recent snow: 6 in (the 24 h great line) is 10, 12 in (the 48 h great line) is 17, 24 in is full", () => {

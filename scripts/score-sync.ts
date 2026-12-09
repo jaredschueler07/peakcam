@@ -45,7 +45,7 @@ import type { ResortOpening } from "../lib/openings.js";
 import { blendRuns } from "../lib/forecast/blend.js";
 import { assembleStoredRuns, type ForecastDailyRow, type ForecastRunRow, type StoredRun } from "../lib/forecast/store.js";
 import { addDays } from "../lib/snow-history.js";
-import { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN } from "../lib/resort-copy.js";
+import { storedPctOfNormal } from "../lib/resort-copy.js";
 import { fetchPagedRest } from "./rest-helpers.mjs";
 
 // ─── Load .env.local manually ────────────────────────────────────────────
@@ -314,16 +314,6 @@ function tagsOf(conditions: string | null): string[] {
   return head.split(",").map((t) => t.trim()).filter(Boolean);
 }
 
-/** The publishable percent of normal (lib/resort-copy.ts rule): a station report, SWE ≥ 2 in, inside 10–300 %. */
-function publishablePct(row: ReportRow, hasStation: boolean): number | null {
-  if (!hasStation || row.source !== "snotel") return null;
-  const pct = num(row.pct_of_normal);
-  const swe = num(row.swe_in);
-  if (pct == null || swe == null || swe < PCT_OF_NORMAL_MIN_SWE_IN) return null;
-  if (pct < PCT_OF_NORMAL_MIN || pct > PCT_OF_NORMAL_MAX) return null;
-  return pct;
-}
-
 /** The newest report written on `day` or the two days before it, as the scorer reads it. */
 function reportForDay(reports: readonly ReportRow[], day: string, hasStation: boolean): ScoreReportRow | null {
   const floor = addDays(day, -REPORT_MAX_AGE_DAYS);
@@ -334,14 +324,18 @@ function reportForDay(reports: readonly ReportRow[], day: string, hasStation: bo
     if (!pick || r.updated_at > pick.updated_at) pick = r;
   }
   if (!pick) return null;
+  // The one percent-of-normal rule (lib/resort-copy.ts): a station report, SWE ≥ 2 in, inside 10–300 %.
+  // `withheld` lets the depth basis say so instead of "no station normal" for a station that has one (audit #6c).
+  const pct = storedPctOfNormal(pick, hasStation);
   return {
     source: pick.source,
     updated_at: pick.updated_at,
     base_depth: pick.base_depth,
     new_snow_24h: pick.new_snow_24h,
     new_snow_48h: pick.new_snow_48h,
-    pct_of_normal: publishablePct(pick, hasStation),
+    pct_of_normal: pct.pct,
     tags: tagsOf(pick.conditions),
+    pct_withheld: pct.withheld,
   };
 }
 

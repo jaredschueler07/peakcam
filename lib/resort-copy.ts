@@ -243,9 +243,10 @@ export type PctOfNormalStatus = (typeof PCT_OF_NORMAL_STATUSES)[number];
  * there is nothing to show, checked in the order of PCT_OF_NORMAL_STATUSES
  * (a model row with a stray percentage is `no_station`; a missing SWE wins
  * over a missing percentage). Every surface that prints the figure goes
- * through it, and so does the API, so none can print a number another
- * withholds. The rating is the exception by design: it reads the stored
- * percentage (reportRatingBasis below).
+ * through it, and so do the API and the Snow Score sync
+ * (scripts/score-sync.ts), so none can print a number another withholds. The
+ * rating is the exception by design: it reads the stored percentage
+ * (reportRatingBasis below).
  */
 export function pctOfNormalStatus(
   snow: Pick<SnowReport, "pct_of_normal" | "swe_in" | "source"> | null | undefined,
@@ -261,6 +262,33 @@ export function pctOfNormalStatus(
   if (swe < PCT_OF_NORMAL_MIN_SWE_IN) return none("withheld_low_swe");
   if (pct < PCT_OF_NORMAL_MIN || pct > PCT_OF_NORMAL_MAX) return none("withheld_out_of_band");
   return { status: "published", pct };
+}
+
+/** True when a stored percentage exists and the rule holds it back, as opposed to there being none. */
+export function isPctOfNormalWithheld(status: PctOfNormalStatus): boolean {
+  return status === "withheld_low_swe" || status === "withheld_out_of_band";
+}
+
+/**
+ * The same rule over a `snow_reports` row as the REST API returns it, where a
+ * numeric column can arrive as a string: the publishable percentage, and
+ * whether a stored one was withheld. scripts/score-sync.ts scores depth
+ * against the first and words the basis sentence with the second.
+ */
+export function storedPctOfNormal(
+  row: { source: string; swe_in: number | string | null; pct_of_normal: number | string | null },
+  hasStation: boolean,
+): { pct: number | null; withheld: boolean } {
+  const number = (v: number | string | null): number | null => {
+    if (v == null) return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
+  const { status, pct } = pctOfNormalStatus(
+    { source: row.source as SnowReport["source"], swe_in: number(row.swe_in), pct_of_normal: number(row.pct_of_normal) },
+    hasStation,
+  );
+  return { pct, withheld: isPctOfNormalWithheld(status) };
 }
 
 /**
