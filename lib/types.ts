@@ -60,9 +60,6 @@ export interface Cam {
   embed_url: string | null;      // iframe src URL or link-out URL
   youtube_id: string | null;     // YouTube video/stream ID
   is_active: boolean;
-  // 0 after a healthy probe, 1..3 counted failures, or -1 for a failed probe
-  // that does not count toward auto-disable (scripts/cam-health-check.mjs
-  // UNCOUNTED_FAILURE). Ask lib/cam-health.ts camLive(), do not compare > 0.
   consecutive_failures: number;
   auto_disabled: boolean;
   last_checked_at: string | null;

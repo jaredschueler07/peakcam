@@ -223,10 +223,10 @@ row (`is_active=false`, `auto_disabled=true`); an auto-disabled row keeps being 
 back on its first healthy check; a manually disabled row (`is_active=false`,
 `auto_disabled=false`) is never written beyond `last_checked_at`.
 
-`cams.consecutive_failures` reads: `0` the last probe passed; `1`, `2`, `3` that many counted
-failures in a row (the third disables the row); `-1` the last probe failed and the failure does
-not count (see "Off-season" below). The site and the API call a cam `live` only at `0`
-(`lib/cam-health.ts` `camLive`), so query "failing now" as `consecutive_failures <> 0`, not `> 0`.
+`cams.consecutive_failures` reads: `0` no counted failure since the last healthy probe; `1`, `2`,
+`3` that many counted failures in a row (the third disables the row). The job never writes a
+value below zero. The site and the API call a checked row `live` at `0` (`lib/cam-health.ts`
+`camLive`); "failing now" is `consecutive_failures > 0`.
 
 | Cam | Healthy when | Fails with |
 |---|---|---|
@@ -248,19 +248,20 @@ not count (see "Off-season" below). The site and the API call a cam `live` only 
   row per run.
 - **Off-season.** At a resort that is out of season (`isOffSeasonAt`, the same months as
   `lib/map-utils` `isOffSeason`), "no stream", "invalid webcam name" and "frame N days old" are
-  recorded and shown as offline, but not counted: operators switch cameras off for the summer.
-  A row whose counter is `0` gets `consecutive_failures = -1` (`UNCOUNTED_FAILURE`), so the cam
-  stays listed, reads "Offline at last check" on the site and `live: false` in the API, and is
-  never auto-disabled for it. The mark is not a counted failure: the first failure that does
-  count (the season starts, or the failure becomes an HTTP/TLS error) writes `1`, and it still
-  takes three counted failures in a row to disable, exactly as before the mark existed. A
-  healthy probe writes `0`. A row that already has counted failures, an auto-disabled row and a
-  manually disabled row are written as before (timestamp only). If the database ever refuses
-  the `-1`, the run logs `WARN not-counted mark refused …` and records the timestamp alone.
-  A dead YouTube id counts in any season, because the id never returns; a restarted stream gets
-  a new one. Before the mark existed such a row kept `0` and read as live (Portillo on
-  2026-12-09: six of six "live" with five dark streams). `/api/v1/status` counts these rows as not live, so its
-  cam check can read `degraded` (below 90 % live) while many resorts are out of season.
+  recorded but not counted: operators switch cameras off for the summer. The run writes
+  `last_checked_at` for such a row and nothing else, so its counter and both switches stay as
+  they were. A dead YouTube id counts in any season, because the id never returns; a restarted
+  stream gets a new one.
+- **Not done / proposal: an off-season dark stream still reads live.** A row at `0` that goes
+  dark off-season keeps `0`, and `camLive()` reads a checked row at `0` as live (Portillo on
+  2026-12-09: six of six "live" with five dark streams). Nothing changes for these rows until the
+  owner decides: the counter stays a count of counted failures and the job's transition function
+  is the one it has always run (a test holds it to the `origin/main` text). Proposed design: an
+  additive nullable column `cams.last_probe_ok boolean` (needs a migration, applied by hand)
+  written on every probe of a row the job may touch, with `consecutive_failures` left as it is
+  and `camLive()` returning false when the column is `false`; plus a decision on how
+  `/api/v1/status` (`checks.cams.liveRatio`, 90 % line) treats expected off-season darkness,
+  which would otherwise read `degraded` from May to October.
 - **Why (2026-11-20).** oEmbed answers 200 for any video that still exists, so 92 of 264 active
   YouTube rows were ended streams shown as live; 21 active image rows had a frame between 10
   days and 11 months old; three returned an HTML page with status 200.

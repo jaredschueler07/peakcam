@@ -41,7 +41,6 @@ function healthWord(c: Cam): string {
 test("a playable cam's health line keeps the live / offline words the page and the API define", () => {
   assert.equal(healthWord(cam()), "Live");
   assert.equal(healthWord(cam({ consecutive_failures: 1 })), "Offline at last check");
-  assert.equal(healthWord(cam({ consecutive_failures: -1 })), "Offline at last check");
   assert.equal(healthWord(cam({ last_checked_at: null })), "Not yet health-checked");
   assert.equal(healthWord(cam({ embed_type: "image", embed_url: "https://cams.example/summit.jpg" })), "Live");
 });

@@ -297,7 +297,6 @@ test("featuredHubCams never features a YouTube cam that failed its last liveness
     cams: [
       makeCam({ id: "failed-once", consecutive_failures: 1, last_checked_at: "2026-01-15T12:00:00Z" }),
       makeCam({ id: "failed-twice", consecutive_failures: 2, last_checked_at: "2026-01-15T12:00:00Z" }),
-      makeCam({ id: "not-counted", consecutive_failures: -1, last_checked_at: "2026-01-15T12:00:00Z" }),
       makeCam({ id: "passing", last_checked_at: "2026-01-15T12:00:00Z" }),
     ],
   });

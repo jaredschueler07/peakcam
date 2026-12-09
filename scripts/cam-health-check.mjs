@@ -11,9 +11,6 @@
  * Reads:  .env.local (NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
  * Writes: Supabase cams table (last_checked_at, consecutive_failures,
  *         is_active / auto_disabled on the third failure and on recovery)
- *         consecutive_failures is 0 after a healthy check, 1..3 counted
- *         failures, or -1 (UNCOUNTED_FAILURE) for a failed check that does
- *         not count toward auto-disable
  *
  * What each cam type is judged on (docs/runbook.md "Cam health check"):
  *   youtube     the watch page: playable, embeddable and live right now
@@ -202,22 +199,6 @@ function failureFromError(err) {
 
 export const DISABLE_THRESHOLD = 3;
 
-/**
- * `consecutive_failures` value for "the last probe failed, and the failure
- * does not count toward auto-disable" (a stream that is dark at an off-season
- * resort). It only ever replaces 0. Before it existed such a row kept 0, and
- * the site, which reads "checked, zero failures" as live, served a dark
- * stream as live (Portillo, 2026-12-09: five dark streams, six of six live).
- *
- * It is below zero on purpose. The counter of counted failures must come out
- * exactly as it did before the mark existed, so no cam is ever disabled
- * sooner: a counted failure restarts from max(counter, 0), which is 0 for a
- * marked row. A positive mark would be added to the count (two counted
- * failures instead of three after an off-season dark spell); and an older
- * copy of this script reading -1 computes -1 + 1 = 0, never a faster disable.
- */
-export const UNCOUNTED_FAILURE = -1;
-
 /** Pause after a check that loaded a YouTube watch page. */
 const YOUTUBE_PACE_MS = 1000;
 
@@ -226,23 +207,14 @@ const YOUTUBE_PACE_MS = 1000;
  * Returns { body, transition } — body is the PATCH payload,
  * transition is null | "disabled" | "recovered" (for logging).
  * Never touches manually-disabled cams (is_active=false && !auto_disabled).
- * `countFailure: false` records the check without moving the count of
- * failures or the disable switch — used for a stream that is expected to be
- * dark (an off-season resort), which must neither be disabled nor read as
- * recovered. So that it does not read as live either, a row whose counter is
- * 0 gets UNCOUNTED_FAILURE; a row that already carries counted failures, an
- * auto-disabled row and a manually disabled row get the timestamp only, as
- * before.
+ * `countFailure: false` records the check without moving the failure counter
+ * or the disable switch — used for a stream that is expected to be dark (an
+ * off-season resort), which must neither be disabled nor read as recovered.
  */
 export function computeCamUpdate(cam, isAlive, { countFailure = true } = {}) {
   const body = { last_checked_at: new Date().toISOString() };
+  if (!isAlive && !countFailure) return { body, transition: null };
   const manuallyDisabled = !cam.is_active && !cam.auto_disabled;
-  if (!isAlive && !countFailure) {
-    if (!manuallyDisabled && !cam.auto_disabled && (cam.consecutive_failures ?? 0) === 0) {
-      body.consecutive_failures = UNCOUNTED_FAILURE;
-    }
-    return { body, transition: null };
-  }
   if (isAlive) {
     body.consecutive_failures = 0;
     if (manuallyDisabled) return { body: { last_checked_at: body.last_checked_at }, transition: null };
@@ -257,9 +229,7 @@ export function computeCamUpdate(cam, isAlive, { countFailure = true } = {}) {
   // Once auto-disabled, freeze the counter: it should read "how many
   // failures tripped the disable", not "how many days it has been dead".
   if (cam.auto_disabled) return { body, transition: null };
-  // max(…, 0): an UNCOUNTED_FAILURE mark is not a counted failure, so the
-  // count starts at 1 from it exactly as it does from a healthy 0.
-  const failures = Math.max(cam.consecutive_failures ?? 0, 0) + 1;
+  const failures = (cam.consecutive_failures ?? 0) + 1;
   body.consecutive_failures = failures;
   if (cam.is_active && failures >= DISABLE_THRESHOLD) {
     body.is_active = false;
@@ -570,8 +540,7 @@ export function brownriceVerdict({ ok, contentType = "", body = null }) {
  * Pure. Whether a failed check moves the auto-disable counter.
  * Seasonal darkness is not a fault: an ipcamlive stream with no signal, a
  * Brownrice stream name that is gone or a still that stopped updating, at a
- * resort that is out of season, is recorded as a failed probe that does not
- * count (UNCOUNTED_FAILURE) and is never disabled for it. A dead YouTube id
+ * resort that is out of season, is recorded and left alone. A dead YouTube id
  * is dead in any season (the id never comes back; a new stream gets a new
  * one), so it always counts — and so does a camstreamer embed, which is
  * judged as YouTube.
@@ -821,31 +790,13 @@ async function probeYoutubeLiveness(videoId, timeout) {
 
 // ─── Step 3: Update last_checked_at ─────────────────────────────────────
 
-/**
- * Writes one computeCamUpdate() body through `patch(id, body)`, which returns
- * a fetch Response. Exactly one write, with one exception: if the store
- * refuses a body that carries the UNCOUNTED_FAILURE mark (the only value this
- * script writes below zero), the check is recorded without it — what the job
- * wrote before the mark existed — so a refused mark can never leave a row
- * with a stale `last_checked_at`. A disable, a recovery or a counted failure
- * is never retried in another shape.
- */
-export async function applyCamUpdate(cam, body, patch, warn = console.error) {
-  let resp = await patch(cam.id, body);
-  if (!resp.ok && body.consecutive_failures === UNCOUNTED_FAILURE) {
-    const refused = await resp.text().catch(() => "");
-    warn(`  WARN not-counted mark refused for ${cam.name} (${resp.status}): ${refused.slice(0, 200)} — recording the check only`);
-    resp = await patch(cam.id, { last_checked_at: body.last_checked_at });
-  }
-  if (!resp.ok) {
-    const text = await resp.text();
-    throw new Error(`cam status update failed (${resp.status}): ${text}`);
-  }
-}
+async function updateCamStatus(cam, isAlive, options) {
+  // Auto-disable a cam after DISABLE_THRESHOLD consecutive failures; auto-recover
+  // it once it comes back alive. Manually disabled cams are never touched.
+  const { body, transition } = computeCamUpdate(cam, isAlive, options);
 
-function patchCam(id, body) {
-  return fetch(
-    `${SUPABASE_URL}/rest/v1/cams?id=eq.${id}`,
+  const resp = await fetch(
+    `${SUPABASE_URL}/rest/v1/cams?id=eq.${cam.id}`,
     {
       method: "PATCH",
       headers: {
@@ -857,13 +808,10 @@ function patchCam(id, body) {
       body: JSON.stringify(body),
     }
   );
-}
-
-async function updateCamStatus(cam, isAlive, options) {
-  // Auto-disable a cam after DISABLE_THRESHOLD consecutive failures; auto-recover
-  // it once it comes back alive. Manually disabled cams are never touched.
-  const { body, transition } = computeCamUpdate(cam, isAlive, options);
-  await applyCamUpdate(cam, body, patchCam);
+  if (!resp.ok) {
+    const text = await resp.text();
+    throw new Error(`cam status update failed (${resp.status}): ${text}`);
+  }
   return transition;
 }
 

@@ -8,10 +8,8 @@ import type { Cam } from "./types";
 
 /**
  * Health → `live`. Null until the health check has run once; false when the
- * last probe failed (any non-zero counter: counted failures, or the -1 the
- * health check writes for a failure that does not count toward auto-disable)
- * or the cam was auto-disabled. True means "passed the last daily probe",
- * never proof of a live broadcast.
+ * last probe failed (any consecutive failure) or the cam was auto-disabled.
+ * True means "passed the last daily probe", never proof of a live broadcast.
  */
 export function camLive(cam: Pick<Cam, "auto_disabled" | "consecutive_failures" | "last_checked_at">): boolean | null {
   if (cam.auto_disabled) return false;

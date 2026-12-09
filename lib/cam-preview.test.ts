@@ -89,14 +89,6 @@ test("card order honours preview_rank and card_preview before health and provide
   assert.equal(availableCameras(cams).length,5,"card_preview=false still counts as an available camera on the resort page");
 });
 
-test("a cam marked failed-but-not-counted (-1) ranks as failing, behind a healthy cam, and stays listed", () => {
-  // scripts/cam-health-check.mjs writes -1 for a stream that is dark at an
-  // off-season resort; a plain numeric sort would front it on the card.
-  const cams=[cam({id:"dark",consecutive_failures:-1}),cam({id:"twice",consecutive_failures:2}),cam({id:"healthy"})];
-  assert.deepEqual(cameraPreviews(cams).map(p=>p.cam.id),["healthy","dark","twice"]);
-  assert.equal(availableCameras(cams).length,3);
-});
-
 test("providerStill and cameraPreview reject malformed or missing YouTube IDs", () => {
   for (const youtube_id of [null, "", "short", "bad/../../id", "too-long-youtube-id"]) {
     const c = cam({ embed_type: "youtube", embed_url: null, youtube_id });

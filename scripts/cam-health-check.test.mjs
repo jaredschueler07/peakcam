@@ -23,8 +23,6 @@ import {
   imageVerdict,
   IMAGE_STALE_DAYS,
   countsTowardDisable,
-  UNCOUNTED_FAILURE,
-  applyCamUpdate,
   brownriceSnapshotUrl,
   brownriceVerdict,
   BROWNRICE_INVALID_NAME,
@@ -263,15 +261,15 @@ test("isOffSeasonAt: a missing latitude counts as in season, so the failure is c
   assert.strictEqual(isOffSeasonAt(37.23, november), false, "China Peak in November");
 });
 
-// Was "…leaves the counter and the switches alone" for every row. A healthy
-// row (counter 0) now gets the not-counted mark, so a stream that is dark at
-// an off-season resort stops reading as live; every other row is written
-// exactly as before.
-test("countFailure: false never moves the switches; rows with counted failures, disabled rows and marked rows get the timestamp only", () => {
+// An off-season dark stream is recorded and left alone: the timestamp, and
+// nothing else, whatever the row holds (docs/runbook.md "Cam health check").
+test("countFailure: false records the check and leaves the counter and the switches alone", () => {
   for (const state of [
+    cam(),
+    cam({ consecutive_failures: null }),
+    cam({ consecutive_failures: undefined }),
     cam({ consecutive_failures: 1 }),
     cam({ consecutive_failures: 2 }),
-    cam({ consecutive_failures: UNCOUNTED_FAILURE }),
     cam({ is_active: false, auto_disabled: true, consecutive_failures: 3 }),
     cam({ is_active: false, auto_disabled: true, consecutive_failures: 0 }),
     // A hand-edited row with both flags set is treated as auto-disabled: frozen.
@@ -285,18 +283,8 @@ test("countFailure: false never moves the switches; rows with counted failures, 
   }
 });
 
-test("countFailure: false marks a healthy row as failed-but-not-counted, and touches nothing else", () => {
-  assert.strictEqual(UNCOUNTED_FAILURE, -1);
-  for (const state of [cam(), cam({ consecutive_failures: null }), cam({ consecutive_failures: undefined })]) {
-    const { body, transition } = computeCamUpdate(state, false, { countFailure: false });
-    assert.deepStrictEqual(Object.keys(body).sort(), ["consecutive_failures", "last_checked_at"]);
-    assert.strictEqual(body.consecutive_failures, UNCOUNTED_FAILURE);
-    assert.strictEqual(transition, null);
-  }
-});
-
 test("a manually disabled row is never written beyond its timestamp, whatever the probe says", () => {
-  for (const failures of [0, 1, 2, 3, 9, UNCOUNTED_FAILURE, null]) {
+  for (const failures of [0, 1, 2, 3, 9, null]) {
     const manual = cam({ is_active: false, auto_disabled: false, consecutive_failures: failures });
     for (const [alive, countFailure] of [[true, true], [true, false], [false, true], [false, false]]) {
       const { body, transition } = computeCamUpdate(manual, alive, { countFailure });
@@ -317,68 +305,58 @@ const OK = [true, {}];
 const COUNTED = [false, { countFailure: true }];
 const UNCOUNTED = [false, { countFailure: false }];
 
-test("an off-season dark stream reads as failed, is never disabled, and a healthy probe clears it", () => {
-  let row = cam();
-  const seen = [];
-  for (let day = 0; day < 200; day++) {
-    const { body, transition } = computeCamUpdate(row, ...UNCOUNTED);
-    assert.strictEqual(transition, null, `day ${day}`);
-    row = applyBody(row, body);
-    seen.push(row.consecutive_failures);
-    assert.strictEqual(row.is_active, true);
-    assert.strictEqual(row.auto_disabled, false);
+test("an off-season dark stream never changes its row: counter, switches, for as long as it stays dark", () => {
+  for (const start of [cam(), cam({ consecutive_failures: 2 })]) {
+    let row = { ...start };
+    for (let day = 0; day < 200; day++) {
+      const { body, transition } = computeCamUpdate(row, ...UNCOUNTED);
+      assert.strictEqual(transition, null, `day ${day}`);
+      assert.deepStrictEqual(Object.keys(body), ["last_checked_at"], `day ${day}`);
+      row = applyBody(row, body);
+    }
+    assert.deepStrictEqual(row, start);
   }
-  assert.deepStrictEqual([...new Set(seen)], [UNCOUNTED_FAILURE], "held at the mark, never advanced");
-  const back = computeCamUpdate(row, ...OK);
-  assert.strictEqual(back.body.consecutive_failures, 0);
-  assert.strictEqual(back.transition, null);
 });
 
-test("the mark never shortens the road to auto-disable: three counted failures after it, as from a healthy row", () => {
-  // Season starts (or the failure turns into one that counts in any season)
-  // while the row carries the mark: the count starts at 1, not at 2.
-  let row = applyBody(cam(), computeCamUpdate(cam(), ...UNCOUNTED).body);
-  assert.strictEqual(row.consecutive_failures, UNCOUNTED_FAILURE);
+test("uncounted failures between counted ones neither add to the count nor reset it", () => {
+  let row = cam();
   const steps = [];
-  for (let i = 0; i < DISABLE_THRESHOLD; i++) {
-    const { body, transition } = computeCamUpdate(row, ...COUNTED);
-    row = applyBody(row, body);
-    steps.push([row.consecutive_failures, transition]);
-  }
-  assert.deepStrictEqual(steps, [[1, null], [2, null], [3, "disabled"]]);
-  // Uncounted failures between counted ones neither add to the count nor reset it.
-  row = cam();
-  const mixed = [];
   for (const event of [COUNTED, UNCOUNTED, COUNTED, UNCOUNTED, UNCOUNTED, COUNTED]) {
     const { body, transition } = computeCamUpdate(row, ...event);
     row = applyBody(row, body);
-    mixed.push([row.consecutive_failures, transition]);
+    steps.push([row.consecutive_failures, transition]);
   }
-  assert.deepStrictEqual(mixed, [[1, null], [1, null], [2, null], [2, null], [2, null], [3, "disabled"]]);
+  assert.deepStrictEqual(steps, [[1, null], [1, null], [2, null], [2, null], [2, null], [3, "disabled"]]);
 });
 
-// The transition function as it was before the mark existed (origin/main
-// e62e250, scripts/cam-health-check.mjs), kept here as the reference the new
-// one is held to.
-function legacyComputeCamUpdate(c, isAlive, { countFailure = true } = {}) {
-  const body = {};
+// computeCamUpdate as it stood before the audit work touched this script:
+// `git show origin/main:scripts/cam-health-check.mjs` (e62e250), copied
+// verbatim with only the name changed. This job PATCHes production rows, so
+// the function is held to that text: same PATCH body and same transition for
+// every row and every probe result. The Brownrice probe added beside it
+// changes which result a Brownrice cam gets, never what a result does to a
+// row.
+function originMainComputeCamUpdate(cam, isAlive, { countFailure = true } = {}) {
+  const body = { last_checked_at: new Date().toISOString() };
   if (!isAlive && !countFailure) return { body, transition: null };
-  const manuallyDisabled = !c.is_active && !c.auto_disabled;
+  const manuallyDisabled = !cam.is_active && !cam.auto_disabled;
   if (isAlive) {
     body.consecutive_failures = 0;
-    if (manuallyDisabled) return { body: {}, transition: null };
-    if (c.auto_disabled) {
+    if (manuallyDisabled) return { body: { last_checked_at: body.last_checked_at }, transition: null };
+    if (cam.auto_disabled) {
       body.is_active = true;
       body.auto_disabled = false;
       return { body, transition: "recovered" };
     }
     return { body, transition: null };
   }
-  if (manuallyDisabled) return { body: {}, transition: null };
-  if (c.auto_disabled) return { body, transition: null };
-  const failures = (c.consecutive_failures ?? 0) + 1;
+  if (manuallyDisabled) return { body: { last_checked_at: body.last_checked_at }, transition: null };
+  // Once auto-disabled, freeze the counter: it should read "how many
+  // failures tripped the disable", not "how many days it has been dead".
+  if (cam.auto_disabled) return { body, transition: null };
+  const failures = (cam.consecutive_failures ?? 0) + 1;
   body.consecutive_failures = failures;
-  if (c.is_active && failures >= DISABLE_THRESHOLD) {
+  if (cam.is_active && failures >= DISABLE_THRESHOLD) {
     body.is_active = false;
     body.auto_disabled = true;
     return { body, transition: "disabled" };
@@ -386,7 +364,42 @@ function legacyComputeCamUpdate(c, isAlive, { countFailure = true } = {}) {
   return { body, transition: null };
 }
 
-test("every sequence of probes disables and recovers a cam on exactly the run it did before the mark existed", () => {
+/** A PATCH body without its timestamp, which differs run to run by design. */
+const withoutTimestamp = ({ last_checked_at, ...rest }) => {
+  assert.match(last_checked_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  return rest;
+};
+
+test("computeCamUpdate equals the origin/main transition function for every row and every probe result", () => {
+  // Every value each column can hold, plus ones it never should (-1, null, a
+  // count past the threshold): the two functions agree on those too.
+  const FAILURES = [undefined, null, -1, 0, 1, 2, 3, 4, 9];
+  const OPTIONS = [undefined, {}, { countFailure: true }, { countFailure: false }];
+  let compared = 0;
+  for (const is_active of [true, false]) {
+    for (const auto_disabled of [true, false]) {
+      for (const consecutive_failures of FAILURES) {
+        for (const alive of [true, false]) {
+          for (const options of OPTIONS) {
+            const row = { id: "c1", is_active, auto_disabled, consecutive_failures };
+            const where = `${JSON.stringify(row)} consecutive_failures=${String(consecutive_failures)} alive=${alive} options=${JSON.stringify(options)}`;
+            const now = options === undefined ? computeCamUpdate(row, alive) : computeCamUpdate(row, alive, options);
+            const then = options === undefined ? originMainComputeCamUpdate(row, alive) : originMainComputeCamUpdate(row, alive, options);
+            assert.strictEqual(now.transition, then.transition, where);
+            assert.deepStrictEqual(Object.keys(now.body), Object.keys(then.body), where);
+            assert.deepStrictEqual(withoutTimestamp(now.body), withoutTimestamp(then.body), where);
+            // The script never writes a count below zero for a row that does not already hold one.
+            if (!(consecutive_failures < 0) && "consecutive_failures" in now.body) assert.ok(now.body.consecutive_failures >= 0, where);
+            compared++;
+          }
+        }
+      }
+    }
+  }
+  assert.strictEqual(compared, 2 * 2 * FAILURES.length * 2 * OPTIONS.length);
+});
+
+test("every sequence of probes leaves the row exactly as origin/main left it: switches, transition and the counter itself", () => {
   const EVENTS = [OK, COUNTED, UNCOUNTED];
   const STARTS = [
     cam(),
@@ -398,7 +411,6 @@ test("every sequence of probes disables and recovers a cam on exactly the run it
   ];
   const LENGTH = 8;
   let sequences = 0;
-  let marked = 0;
   for (const start of STARTS) {
     for (let code = 0; code < EVENTS.length ** LENGTH; code++) {
       let now = { ...start };
@@ -408,77 +420,21 @@ test("every sequence of probes disables and recovers a cam on exactly the run it
         const event = EVENTS[n % EVENTS.length];
         n = Math.floor(n / EVENTS.length);
         const next = computeCamUpdate(now, ...event);
-        const prev = legacyComputeCamUpdate(then, ...event);
+        const prev = originMainComputeCamUpdate(then, ...event);
         const where = `start ${JSON.stringify(start)}, sequence ${code}, step ${step}`;
-        assert.ok(next.body.last_checked_at, where);
         assert.strictEqual(next.transition, prev.transition, where);
+        assert.deepStrictEqual(withoutTimestamp(next.body), withoutTimestamp(prev.body), where);
         now = applyBody(now, next.body);
         then = applyBody(then, prev.body);
-        assert.strictEqual(now.is_active, then.is_active, where);
-        assert.strictEqual(now.auto_disabled, then.auto_disabled, where);
-        // The count of counted failures is the old counter, to the digit; the
-        // only new value is the mark, and only where the old counter read 0
-        // after a failed probe that did not count.
-        assert.strictEqual(Math.max(now.consecutive_failures ?? 0, 0), then.consecutive_failures ?? 0, where);
-        if (now.consecutive_failures < 0) {
-          marked++;
-          assert.strictEqual(now.consecutive_failures, UNCOUNTED_FAILURE, where);
-          assert.strictEqual(then.consecutive_failures, 0, where);
-          assert.strictEqual(now.is_active && !now.auto_disabled, true, where);
-        }
+        // The whole row, counter included: 0 after a healthy check or an
+        // uncounted failure on a healthy row, 1..3 counted failures, never less.
+        assert.deepStrictEqual(now, then, where);
+        assert.ok(now.consecutive_failures >= 0 && now.consecutive_failures <= DISABLE_THRESHOLD, where);
       }
       sequences++;
     }
   }
   assert.strictEqual(sequences, STARTS.length * 3 ** LENGTH);
-  assert.ok(marked > 0, "the sequences exercise the mark");
-});
-
-// ─── Writing the update ─────────────────────────────────────────────────
-
-const response = (ok, status = ok ? 204 : 400, text = "") => ({ ok, status, text: async () => text });
-
-test("applyCamUpdate: one write when the store accepts the body", async () => {
-  const calls = [];
-  const body = { last_checked_at: "2026-12-09T12:00:00.000Z", consecutive_failures: UNCOUNTED_FAILURE };
-  await applyCamUpdate({ id: "c1", name: "Laguna" }, body, async (id, sent) => { calls.push([id, sent]); return response(true); });
-  assert.deepStrictEqual(calls, [["c1", body]]);
-});
-
-test("applyCamUpdate: a refused mark falls back to the timestamp-only write the job made before", async () => {
-  const calls = [];
-  const warnings = [];
-  const body = { last_checked_at: "2026-12-09T12:00:00.000Z", consecutive_failures: UNCOUNTED_FAILURE };
-  await applyCamUpdate(
-    { id: "c1", name: "Laguna" },
-    body,
-    async (id, sent) => { calls.push([id, sent]); return response(calls.length > 1, 400, 'violates check constraint "cams_failures_nonneg"'); },
-    (line) => warnings.push(line),
-  );
-  assert.deepStrictEqual(calls, [["c1", body], ["c1", { last_checked_at: "2026-12-09T12:00:00.000Z" }]]);
-  assert.strictEqual(warnings.length, 1);
-  assert.match(warnings[0], /not-counted mark refused for Laguna \(400\).*recording the check only/);
-  // If the timestamp-only write fails too, the run reports it like any other failed update.
-  await assert.rejects(
-    applyCamUpdate({ id: "c1", name: "Laguna" }, body, async () => response(false, 503, "upstream"), () => {}),
-    /cam status update failed \(503\): upstream/,
-  );
-});
-
-test("applyCamUpdate: a disable, a recovery or a counted failure is written once and never reshaped", async () => {
-  for (const body of [
-    { last_checked_at: "t", consecutive_failures: 3, is_active: false, auto_disabled: true },
-    { last_checked_at: "t", consecutive_failures: 0, is_active: true, auto_disabled: false },
-    { last_checked_at: "t", consecutive_failures: 1 },
-    { last_checked_at: "t" },
-  ]) {
-    const calls = [];
-    await assert.rejects(
-      applyCamUpdate({ id: "c1", name: "Summit" }, body, async (id, sent) => { calls.push(sent); return response(false, 500, "boom"); }, () => assert.fail("no warning")),
-      /cam status update failed \(500\): boom/,
-    );
-    assert.deepStrictEqual(calls, [body]);
-  }
 });
 
 // ─── Brownrice stream names ─────────────────────────────────────────────
