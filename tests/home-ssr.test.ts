@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { renderWithRouter } from "./helpers/render-with-router";
 import { PeakHero } from "../components/home/PeakHero";
 import { LiveWebcams } from "../components/home/LiveWebcams";
 import { FeatureShowcase } from "../components/home/FeatureShowcase";
@@ -20,8 +20,6 @@ import type { Cam, ResortWithData } from "../lib/types";
 // rendering; any well-formed values do, nothing is fetched in a static render.
 process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://db.test";
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "anon-test";
-
-const ROUTER = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} } as unknown as AppRouterInstance;
 
 function cam(over: Partial<Cam> = {}): Cam {
   return {
@@ -123,12 +121,10 @@ function featuredResort(slug: string): ResortWithData {
 async function browseHtml(t: TestContext): Promise<string> {
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-09T18:00:00Z") });
   const { BrowsePage } = await import("../components/browse/BrowsePage");
-  return renderToStaticMarkup(
-    createElement(AppRouterContext.Provider, { value: ROUTER }, createElement(BrowsePage, {
-      resorts: [featuredResort("alpha"), featuredResort("bravo")],
-      powderRows: [{ slug: "alpha", name: "Resort alpha", snow24h: 10, modelEstimate: false }],
-    })),
-  );
+  return renderWithRouter(createElement(BrowsePage, {
+    resorts: [featuredResort("alpha"), featuredResort("bravo")],
+    powderRows: [{ slug: "alpha", name: "Resort alpha", snow24h: 10, modelEstimate: false }],
+  }));
 }
 
 test("the poster nav and the header nav are both labelled, with different names", async (t) => {

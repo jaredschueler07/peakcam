@@ -12,9 +12,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createElement, type ReactElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { createElement } from "react";
+import { renderWithRouter as render } from "./helpers/render-with-router";
 import { AlertsFallback } from "../components/alerts/AlertsPageContent";
 import type { AlertResort } from "../components/alerts/PowderAlertForm";
 import { AuthFormFallback } from "../components/auth/AuthForm";
@@ -24,12 +23,6 @@ import { metadata as authMetadata } from "../app/auth/layout";
 // here for the imports, nothing is fetched in a static render.
 process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://db.test";
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "anon-test";
-
-const ROUTER = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} } as unknown as AppRouterInstance;
-
-function render(element: ReactElement): string {
-  return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: ROUTER }, element));
-}
 
 /** The one <fieldset> in the markup: its opening tag and everything inside it. */
 function fieldset(html: string): { open: string; inner: string } {

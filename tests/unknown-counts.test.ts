@@ -5,22 +5,14 @@
 // it comes back by itself for a resort whose report carries the count.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createElement, type ReactElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { createElement } from "react";
+import { renderWithRouter as render } from "./helpers/render-with-router";
 import type { ResortWithData, SnowReport } from "../lib/types";
 
 // The favourites hook builds a Supabase browser client while rendering; any
 // well-formed values do, nothing is fetched in a static render.
 process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://db.test";
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "anon-test";
-
-const ROUTER = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} } as unknown as AppRouterInstance;
-
-/** Static markup with the stub router the client components ask for. */
-function render(element: ReactElement): string {
-  return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: ROUTER }, element));
-}
 
 /** Markup with the tags removed: what a reader sees. */
 function visibleText(html: string): string {

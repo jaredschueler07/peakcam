@@ -21,8 +21,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { renderWithRouter } from "./helpers/render-with-router";
 import ts from "typescript";
 import config from "../tailwind.config";
 import { PowderTicker } from "../components/home/PowderTicker";
@@ -465,14 +464,10 @@ test("the ticker's label, snowflake and numbers render in the on-ink tint", () =
 process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://db.test";
 process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "anon-test";
 
-const ROUTER = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} } as unknown as AppRouterInstance;
-
 /** The header as the server sends it for a visitor on `pathname`. */
 async function headerHtml(pathname: string): Promise<string> {
   const { Header } = await import("../components/layout/Header");
-  return renderToStaticMarkup(
-    createElement(AppRouterContext.Provider, { value: ROUTER }, createElement(PathnameContext.Provider, { value: pathname }, createElement(Header))),
-  );
+  return renderWithRouter(createElement(Header), { pathname });
 }
 
 test("the current page's nav link carries aria-current and the on-ink tint", async () => {

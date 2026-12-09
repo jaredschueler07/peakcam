@@ -1,8 +1,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { renderWithRouter } from "./helpers/render-with-router";
 import { DashboardWidget } from "../components/dashboard/DashboardWidget";
 import type { Cam, ResortWithData, WidgetConfig } from "../lib/types";
 
@@ -10,7 +9,6 @@ import type { Cam, ResortWithData, WidgetConfig } from "../lib/types";
 // mounts its players by itself once the card is on screen, labelled every mounted player "Live" and drew the
 // pulsing dot on every tile, operator stills ("Auto") and posters ("Preview") included.
 
-const ROUTER = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} } as unknown as AppRouterInstance;
 const CHECKED = "2026-12-08T12:00:00Z";
 const WIDGET: WidgetConfig = { id: "id-x", type: "resort", x: 0, y: 0, w: 4, h: 3 };
 
@@ -41,9 +39,7 @@ function render(t: TestContext, c: Cam, onScreen: boolean): string {
     else delete scope.window;
   });
   try {
-    return renderToStaticMarkup(
-      createElement(AppRouterContext.Provider, { value: ROUTER }, createElement(DashboardWidget, { widget: WIDGET, resolved: { kind: "resort", resort: RESORT, snow: null, cams: [c] } })),
-    );
+    return renderWithRouter(createElement(DashboardWidget, { widget: WIDGET, resolved: { kind: "resort", resort: RESORT, snow: null, cams: [c] } }));
   } finally {
     if (had) scope.window = before;
     else delete scope.window;

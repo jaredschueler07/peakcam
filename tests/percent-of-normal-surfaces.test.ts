@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { createElement, type ReactElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { renderWithRouter } from "./helpers/render-with-router";
 import { SnowReportPage } from "../components/snow-report/SnowReportPage";
 import { SummitResortCard } from "../components/browse/SummitResortCard";
 import { DashboardWidget } from "../components/dashboard/DashboardWidget";
@@ -21,11 +20,9 @@ import type { ResortWithData, SnowReport, WidgetConfig } from "../lib/types";
 /** 9 December: in season north of the equator, off-season south of it. */
 const DECEMBER = Date.parse("2026-12-09T18:00:00Z");
 
-const ROUTER = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} } as unknown as AppRouterInstance;
-
 function render(t: TestContext, element: ReactElement): string {
   t.mock.timers.enable({ apis: ["Date"], now: DECEMBER });
-  return renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: ROUTER }, element));
+  return renderWithRouter(element);
 }
 
 function snow(over: Partial<SnowReport> = {}): SnowReport {
