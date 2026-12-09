@@ -162,7 +162,7 @@ function ResortPicker({
               </div>
               {resort.snow_report?.base_depth != null && (
                 <span className="font-mono font-bold text-alpen-dk text-[12px] shrink-0 tabular-nums">
-                  {resort.snow_report.base_depth}&quot;
+                  {resort.snow_report.base_depth}″
                   {isModelEstimate(resort.snow_report.source) && <>{" "}<ModelBadge short /></>}
                 </span>
               )}
@@ -383,21 +383,21 @@ export function ComparePage({
     {
       label: "BASE DEPTH",
       values: resorts.map((r, i) => ({
-        display: r.snow_report?.base_depth != null ? `${r.snow_report.base_depth}"` : "—",
+        display: r.snow_report?.base_depth != null ? `${r.snow_report.base_depth}″` : "—",
         isBest: isBestHigh(baseDepths[i], baseDepths),
       })),
     },
     {
       label: "24H SNOW",
       values: resorts.map((r, i) => ({
-        display: r.snow_report?.new_snow_24h != null ? `${r.snow_report.new_snow_24h}"` : "—",
+        display: r.snow_report?.new_snow_24h != null ? `${r.snow_report.new_snow_24h}″` : "—",
         isBest: isBestHigh(snow24hVals[i], snow24hVals),
       })),
     },
     {
       label: "48H SNOW",
       values: resorts.map((r, i) => ({
-        display: r.snow_report?.new_snow_48h != null ? `${r.snow_report.new_snow_48h}"` : "—",
+        display: r.snow_report?.new_snow_48h != null ? `${r.snow_report.new_snow_48h}″` : "—",
         isBest: isBestHigh(snow48hVals[i], snow48hVals),
       })),
     },

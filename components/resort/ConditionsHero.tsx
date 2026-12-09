@@ -65,7 +65,7 @@ export function ConditionsHero({
         {/* 24h Snowfall — alpen hero stat */}
         <div className="flex flex-col items-center justify-center px-4 py-4 md:border-r-[1.5px] md:border-dashed md:border-bark">
           <span className="font-display font-black text-5xl leading-none text-alpen tracking-[-0.02em] tabular-nums">
-            {newSnow24h != null ? `${newSnow24h}"` : "\u2014"}
+            {newSnow24h != null ? `${newSnow24h}″` : "\u2014"}
           </span>
           <span className="pc-eyebrow mt-2 text-center" style={{ fontSize: 10.5 }}>
             {newSnowEstimated ? "New snow · model est." : "New snow"}

@@ -156,6 +156,43 @@ test('home cards show Runs only for a resort whose report carries the count', as
   expect(Math.abs((wide?.width ?? 0) - (narrow?.width ?? -99))).toBeLessThan(1);
 });
 
+// Audit #20: (a) the poster nav and the sticky header's nav both stay, each
+// with its own label; (b) on a touch screen the poster links and the filter
+// chips are at least 44px tall. Both projects emulate a coarse pointer.
+test('home navs are labelled and touch targets reach 44px on a coarse pointer', async ({ page }) => {
+  await page.goto('/');
+  expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
+  const height = async (locator: Locator) => (await locator.boundingBox())?.height ?? 0;
+
+  // Phone: "The Goods" sits between two 44px buttons and used to be 40px.
+  const chip = page.getByRole('button', { name: 'The Goods' });
+  await expect.poll(() => height(chip)).toBeGreaterThanOrEqual(44);
+  const poster = page.getByRole('navigation', { name: 'Page top navigation' });
+  const header = page.getByRole('navigation', { name: 'Main navigation' });
+  await expect(poster).toHaveCount(0);
+  await expect(header).toHaveCount(0);
+  await page.getByRole('button', { name: 'Toggle menu' }).click();
+  await expect(header).toHaveCount(1);
+  await page.getByRole('button', { name: 'Toggle menu' }).click();
+
+  // Tablet portrait: the poster nav shows from md, the header's links from lg.
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await expect(poster).toBeVisible();
+  await expect(header).toHaveCount(0);
+  const links = poster.getByRole('link').filter({ hasNotText: 'PeakCam' });
+  expect(await links.count()).toBeGreaterThanOrEqual(5);
+  for (const link of await links.all()) expect(await height(link), await link.innerText()).toBeGreaterThanOrEqual(44);
+  await expect(poster.getByRole('link', { name: 'Sign In' })).toBeVisible();
+  for (const name of ['Fresh Snow', 'The Goods', 'Any Condition', /All States/]) {
+    expect(await height(page.getByRole('button', { name }))).toBeGreaterThanOrEqual(44);
+  }
+
+  // Desktop width: both navs are on the page, told apart by name.
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(poster).toHaveCount(1);
+  await expect(header).toHaveCount(1);
+});
+
 for (const width of [360, 390]) {
   test(`auth heading fits at 200 percent root text size at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });

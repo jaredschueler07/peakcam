@@ -68,7 +68,7 @@ export default function MapLegend({ metric }: MapLegendProps) {
                 style={{ background: RAMP_CSS }}
               />
               <div className="flex justify-between font-mono text-[10px] text-bark tabular-nums">
-                <span>0&quot;</span>
+                <span>0″</span>
                 <span>{seq.max}</span>
               </div>
               <div className="flex items-center gap-2 pt-1.5 border-t-[1.5px] border-dashed border-bark/50">

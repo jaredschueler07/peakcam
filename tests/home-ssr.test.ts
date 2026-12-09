@@ -3,14 +3,23 @@
 // inline by a motion `initial` prop and only became visible after hydration
 // (audit #11). The resting state has to be the visible one: an entrance is a
 // CSS class, never an inline style.
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PeakHero } from "../components/home/PeakHero";
 import { LiveWebcams } from "../components/home/LiveWebcams";
 import { FeatureShowcase } from "../components/home/FeatureShowcase";
-import type { Cam } from "../lib/types";
+import { PowderTicker } from "../components/home/PowderTicker";
+import type { Cam, ResortWithData } from "../lib/types";
+
+// BrowsePage's favourites hook builds a Supabase browser client while
+// rendering; any well-formed values do, nothing is fetched in a static render.
+process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://db.test";
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "anon-test";
+
+const ROUTER = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} } as unknown as AppRouterInstance;
 
 function cam(over: Partial<Cam> = {}): Cam {
   return {
@@ -89,4 +98,79 @@ test("the feature showcase carries no id or test id of its own", () => {
   assert.match(html, /^<section aria-label="More PeakCam features"/);
   assert.doesNotMatch(html, /data-testid=/);
   assert.doesNotMatch(html, /\sid="/);
+});
+
+// ── Audit #20 ────────────────────────────────────────────────
+
+/** A resort the "Best right now" strip accepts: in season, rated, two active cams. */
+function featuredResort(slug: string): ResortWithData {
+  return {
+    id: slug, name: `Resort ${slug}`, slug, state: "CO", country: "US", region: "Colorado Rockies", lat: 39.6, lng: -106.4,
+    website_url: null, cam_page_url: null, cond_rating: "good", snotel_station_id: "1234:CO:SNTL",
+    x_url: null, facebook_url: null, instagram_url: null, is_active: true, created_at: "2026-01-01T00:00:00Z",
+    snow_report: {
+      id: `s-${slug}`, resort_id: slug, base_depth: 36, new_snow_24h: 4, new_snow_48h: 6, trails_open: null, trails_total: null,
+      lifts_open: null, lifts_total: null, conditions: null, source: "snotel", updated_at: "2026-12-09T12:00:00Z",
+      swe_in: 9.5, pct_of_normal: 95, trend_7d: "stable", outlook: "stable", auto_cond_rating: "good", snowing_now: false,
+    },
+    cams: [cam({ id: `${slug}-1`, resort_id: slug }), cam({ id: `${slug}-2`, resort_id: slug, name: "Collins" })],
+  };
+}
+
+/** The browse section of the home page as the server sends it, on 9 December (in season up north). */
+async function browseHtml(t: TestContext): Promise<string> {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-09T18:00:00Z") });
+  const { BrowsePage } = await import("../components/browse/BrowsePage");
+  return renderToStaticMarkup(
+    createElement(AppRouterContext.Provider, { value: ROUTER }, createElement(BrowsePage, {
+      resorts: [featuredResort("alpha"), featuredResort("bravo")],
+      powderRows: [{ slug: "alpha", name: "Resort alpha", snow24h: 10, modelEstimate: false }],
+    })),
+  );
+}
+
+test("the poster nav and the header nav are both labelled, with different names", async (t) => {
+  const hero = renderToStaticMarkup(createElement(PeakHero, { resortCount: 318, freshness: null }));
+  assert.equal(hero.match(/<nav /g)?.length, 1);
+  assert.match(hero, /<nav aria-label="Page top navigation" /);
+
+  const browse = await browseHtml(t);
+  const navs = [...browse.matchAll(/<nav ([^>]*)>/g)].map((match) => match[1]);
+  assert.equal(navs.length, 1, "the Header's desktop nav; the phone menu nav only exists while it is open");
+  assert.match(navs[0], /^aria-label="Main navigation" /);
+});
+
+test("poster links and filter chips grow to 44px on a coarse pointer only", async (t) => {
+  const hero = renderToStaticMarkup(createElement(PeakHero, { resortCount: 318, freshness: null }));
+  const nav = hero.slice(hero.indexOf("<nav "), hero.indexOf("</nav>"));
+  const links = [...nav.matchAll(/<a class="([^"]*)"[^>]*>([^<]*)</g)].filter((match) => match[2] !== "");
+  assert.ok(links.length >= 5, "the menu links and Sign In");
+  assert.equal(links.at(-1)?.[2], "Sign In");
+  for (const [, className, label] of links) {
+    assert.match(className, /(^|\s)inline-flex items-center pointer-coarse:min-h-11(\s|$)/, label);
+    assert.doesNotMatch(className, /(^|\s)min-h-11(\s|$)/, `${label}: the desktop size is unchanged`);
+  }
+
+  const browse = await browseHtml(t);
+  // FilterChip: the phone row's "The Goods" plus the md+ feature and condition chips.
+  const chips = [...browse.matchAll(/<button type="button"[^>]*aria-pressed="(?:true|false)"[^>]*class="(inline-flex items-center gap-1\.5 rounded-full px-4 py-2 [^"]*)"/g)].map((match) => match[1]);
+  assert.equal(chips.length, 9);
+  for (const className of chips) assert.match(className, / min-h-\[40px\] pointer-coarse:min-h-11 /);
+});
+
+test("the Best right now strip and the ticker print inches with the double prime", async (t) => {
+  const browse = await browseHtml(t);
+  const strip = browse.match(/<a class="group relative flex-shrink-0 w-72[^"]*" href="\/resorts\/alpha">([\s\S]*?)<\/a>/)?.[1];
+  assert.ok(strip, "no Best right now card");
+  // The unit rides on the value, as on the resort cards; the labels are plain.
+  assert.match(strip, />36″<\/div><div class="pc-eyebrow mt-1" style="font-size:9\.5px">Base<\/div>/);
+  assert.match(strip, />4″<\/div><div class="pc-eyebrow mt-1" style="font-size:9\.5px">24h<\/div>/);
+  // The "Pow Day" banner.
+  assert.match(browse, />\+10″<\/span>/);
+  // No straight quote stands in for inches anywhere in the browse markup.
+  assert.doesNotMatch(browse, /[\d>]&quot;</);
+
+  const ticker = renderToStaticMarkup(createElement(PowderTicker, { rows: [{ slug: "x", name: "X", snow24h: 10, modelEstimate: false }] }));
+  assert.match(ticker, />\+10″<\/span>/);
+  assert.doesNotMatch(ticker, /&quot;/);
 });

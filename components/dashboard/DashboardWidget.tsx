@@ -23,7 +23,7 @@ const conditionColors: Record<ConditionRating, { bg: string; text: string; borde
 const REFRESH_MS = 30_000;
 
 function formatInches(n: number | null | undefined): string {
-  return n == null ? "\u2014" : `${n}"`;
+  return n == null ? "\u2014" : `${n}″`;
 }
 
 function appendCacheBust(src: string, tick: number): string {
@@ -246,8 +246,8 @@ function ZeroCamFallback({
   const [tileFailed, setTileFailed] = useState(false);
 
   const metrics: Array<{ label: string; value: string }> = [];
-  if (snow?.new_snow_48h != null) metrics.push({ label: "48h", value: `${snow.new_snow_48h}"` });
-  if (snow?.swe_in != null) metrics.push({ label: "SWE", value: `${snow.swe_in}"` });
+  if (snow?.new_snow_48h != null) metrics.push({ label: "48h", value: `${snow.new_snow_48h}″` });
+  if (snow?.swe_in != null) metrics.push({ label: "SWE", value: `${snow.swe_in}″` });
   const pctNormal = publishablePctOfNormal(snow, Boolean(resort.snotel_station_id));
   if (pctNormal != null) metrics.push({ label: "Normal", value: `${Math.round(pctNormal)}%` });
   if (resort.elevation_summit_ft) {

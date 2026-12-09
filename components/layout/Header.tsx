@@ -172,7 +172,7 @@ export function Header({ onSearch, showSearch = true, searchValue }: HeaderProps
           pill + links + two account actions overflowed. The less essential
           links (About, Drop In) only join at xl, so 1024px keeps "Sign in"
           and "Create free account" fully visible with no sideways scroll. */}
-      <nav className="hidden lg:flex items-center gap-1 ml-auto flex-shrink-0">
+      <nav aria-label="Main navigation" className="hidden lg:flex items-center gap-1 ml-auto flex-shrink-0">
         {navLinks.filter((link) => !("authOnly" in link && link.authOnly) || user).map((link) => (
           <Link
             key={link.href}

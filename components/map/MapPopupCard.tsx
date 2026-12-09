@@ -109,13 +109,13 @@ export default function MapPopupCard({ resort, onViewResort }: MapPopupCardProps
       <div className={`grid ${hasTrails ? "grid-cols-3" : "grid-cols-2"} gap-2 py-2 border-t-[1.5px] border-b-[1.5px] border-dashed border-bark/60 mb-3`}>
         <div className="text-center">
           <p className="font-display font-black text-ink text-xl leading-none tabular-nums">
-            {snow?.base_depth != null ? `${snow.base_depth}"` : "—"}
+            {snow?.base_depth != null ? `${snow.base_depth}″` : "—"}
           </p>
           <p className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>Base</p>
         </div>
         <div className="text-center">
           <p className="font-display font-black text-alpen text-xl leading-none tabular-nums">
-            {snow?.new_snow_24h != null ? `${snow.new_snow_24h}"` : "—"}
+            {snow?.new_snow_24h != null ? `${snow.new_snow_24h}″` : "—"}
           </p>
           <p className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>24h</p>
         </div>

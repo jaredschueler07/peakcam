@@ -273,7 +273,7 @@ export default async function HubPage({ params }: { params: Params }) {
               >
                 {r.name}{" "}
                 <span className="font-mono font-bold tabular-nums">
-                  +{r.snow_report!.new_snow_24h}&quot;
+                  +{r.snow_report!.new_snow_24h}″
                 </span>
                 {isModelEstimate(r.snow_report!.source) && <>{" "}<ModelBadge short tone="cream" /></>}
               </Link>

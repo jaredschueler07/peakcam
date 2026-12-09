@@ -80,7 +80,7 @@ export function ForecastStrip({ data }: { data: ForecastStripData }) {
                 <div className="absolute inset-x-0 bottom-0 bg-alpen" style={{ height: `${med}%` }} />
                 <div className="absolute inset-x-0 bottom-0 bg-alpen-dk" style={{ height: `${lo}%` }} />
               </div>
-              <p className="mt-1 font-mono font-bold text-[12px] tabular-nums text-alpen-dk">{d.snowfallIn > 0 ? `${d.snowfallIn}"` : "–"}</p>
+              <p className="mt-1 font-mono font-bold text-[12px] tabular-nums text-alpen-dk">{d.snowfallIn > 0 ? `${d.snowfallIn}″` : "–"}</p>
               <p className="font-mono text-[10px] tabular-nums text-ink">
                 {d.tempMaxF != null ? `${d.tempMaxF}°` : "–"}
                 <span className="text-bark">{d.tempMinF != null ? `/${d.tempMinF}°` : ""}</span>

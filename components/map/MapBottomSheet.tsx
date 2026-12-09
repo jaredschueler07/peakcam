@@ -85,9 +85,9 @@ export default function MapBottomSheet({
   const sourceNote = isModelEstimate(snow?.source) ? "Model estimate" : null;
 
   const stats: { label: string; value: string; accent?: boolean }[] = [
-    { label: "Base", value: snow?.base_depth != null ? `${snow.base_depth}"` : "—" },
-    { label: "24h", value: snow?.new_snow_24h != null ? `${snow.new_snow_24h}"` : "—", accent: true },
-    { label: "48h", value: snow?.new_snow_48h != null ? `${snow.new_snow_48h}"` : "—" },
+    { label: "Base", value: snow?.base_depth != null ? `${snow.base_depth}″` : "—" },
+    { label: "24h", value: snow?.new_snow_24h != null ? `${snow.new_snow_24h}″` : "—", accent: true },
+    { label: "48h", value: snow?.new_snow_48h != null ? `${snow.new_snow_48h}″` : "—" },
     // No production feed writes trail counts: the stat is left out when the
     // count is unknown instead of showing a dash (audit #16).
     ...(snow?.trails_open != null && snow?.trails_total != null

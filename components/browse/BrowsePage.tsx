@@ -135,7 +135,7 @@ function FilterChip({
       title={title}
       aria-pressed={active}
       aria-describedby={describedBy}
-      className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 min-h-[40px] text-[13px] font-semibold border-[1.5px] cursor-pointer select-none transition-colors duration-150 whitespace-nowrap ${
+      className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 min-h-[40px] pointer-coarse:min-h-11 text-[13px] font-semibold border-[1.5px] cursor-pointer select-none transition-colors duration-150 whitespace-nowrap ${
         active
           ? "bg-ink border-ink text-cream-50"
           : "bg-cream-50 border-bark text-ink hover:border-ink hover:bg-cream"
@@ -348,15 +348,15 @@ export function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; sc
                   <div className={`grid ${hasRuns ? "grid-cols-3" : "grid-cols-2"} gap-2 pt-3 border-t-[1.5px] border-dashed border-bark/60`}>
                     <div className="text-center">
                       <div className="font-display font-black text-ink text-2xl leading-none tabular-nums">
-                        {snow.base_depth ?? "\u2014"}
+                        {snow.base_depth != null ? `${snow.base_depth}″` : "\u2014"}
                       </div>
-                      <div className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>Base&quot;</div>
+                      <div className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>Base</div>
                     </div>
                     <div className="text-center">
                       <div className="font-display font-black text-alpen text-2xl leading-none tabular-nums">
-                        {snow.new_snow_24h ?? "\u2014"}
+                        {snow.new_snow_24h != null ? `${snow.new_snow_24h}″` : "\u2014"}
                       </div>
-                      <div className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>24h&quot;</div>
+                      <div className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>24h</div>
                     </div>
                     {hasRuns && (
                       <div className="text-center">
@@ -660,7 +660,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
               {search && (
                 <button
                   onClick={handleClearSearch}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-2 pointer-coarse:p-3 text-bark hover:text-ink transition-colors"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-2 pointer-coarse:p-3 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-bark hover:text-ink transition-colors"
                   aria-label="Clear search"
                 >
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -721,7 +721,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
             {/* State dropdown */}
             <button
               onClick={() => setShowStates(v => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 min-h-[40px] text-[13px] font-semibold border-[1.5px] cursor-pointer select-none transition-colors duration-150 whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 min-h-[40px] pointer-coarse:min-h-11 text-[13px] font-semibold border-[1.5px] cursor-pointer select-none transition-colors duration-150 whitespace-nowrap ${
                 stateFilter !== "All"
                   ? "bg-ink border-ink text-cream-50"
                   : "bg-cream-50 border-bark text-ink hover:border-ink hover:bg-cream"
@@ -867,7 +867,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
                 <p className="text-sm mt-1 text-bark">Try a different search or clear your filters.</p>
                 <button
                   onClick={() => { setSearch(""); setStateFilter("All"); setCondFilter("all"); setHasLiveCams(false); setFreshSnow(false); setShowFavoritesOnly(false); }}
-                  className="mt-4 inline-flex items-center gap-2 font-semibold text-[13px]
+                  className="mt-4 inline-flex items-center gap-2 font-semibold text-[13px] pointer-coarse:min-h-11
                              bg-ink text-cream-50 border-[1.5px] border-ink rounded-full px-4 py-2
                              shadow-stamp-sm hover:shadow-stamp hover:-translate-x-[1px] hover:-translate-y-[1px]
                              transition-[transform,box-shadow] duration-100"

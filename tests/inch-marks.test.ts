@@ -1,0 +1,66 @@
+// The inch mark in UI is the double prime ″ (U+2033), never a straight quote:
+// `36"` reads as a stray quotation mark, and screen readers say "quote".
+// Audit #20 found the straight quote on the homepage strip (`Base"`, `24h"`),
+// the map popup and bottom sheet, the compare table, the forecast table and
+// the hub storm banner while 72 other places on the same page used ″.
+//
+// This scan fails when a component prints a number followed by a straight
+// quote, in either of the two ways the codebase wrote it:
+//   JSX text        {snow.base_depth}&quot;   or   0&quot;
+//   template string `${snow.base_depth}"`
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, sep } from "node:path";
+
+function tsxFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) return name === "node_modules" || name.startsWith(".") ? [] : tsxFiles(path);
+    return path.endsWith(".tsx") ? [path] : [];
+  });
+}
+
+/**
+ * Files that keep the straight quote for a stated reason. A file listed here
+ * is not required to still contain one.
+ */
+const ALLOWED: Record<string, string> = {
+  // Rendered by next/og with a bundled font that may lack U+2033: check the glyph before changing it.
+  "app/resorts/[slug]/opengraph-image.tsx": "OG image font",
+  // The alerts pages are being edited on another branch of the same audit; one <option> label is left.
+  "components/alerts/AlertManagePage.tsx": "owned by the alerts change",
+};
+
+/** The straight-quote inch marks in a source file, as short excerpts. */
+export function straightQuoteInchMarks(source: string): string[] {
+  const hits: string[] = [];
+  // {expr}&quot;, 12&quot; and the strip labels Base&quot; / 24h&quot; / 48h&quot;.
+  for (const match of source.matchAll(/(?:\}|\d|\b(?:Base|24h|48h|72h|7d))&quot;/g)) {
+    hits.push(source.slice(Math.max(0, match.index - 30), match.index + match[0].length).trim());
+  }
+  // `${expr}"` closing a template string.
+  for (const match of source.matchAll(/\$\{[^}`]*\}"`/g)) hits.push(match[0]);
+  return hits;
+}
+
+test("straightQuoteInchMarks finds both spellings and leaves real quotations alone", () => {
+  assert.equal(straightQuoteInchMarks("<span>{p.snowInches}&quot;</span>").length, 1);
+  assert.equal(straightQuoteInchMarks("<span>0&quot;</span>").length, 1);
+  assert.equal(straightQuoteInchMarks('<div className="pc-eyebrow">Base&quot;</div>').length, 1);
+  assert.equal(straightQuoteInchMarks('value: snow ? `${snow.base_depth}"` : "—"').length, 1);
+  assert.deepEqual(straightQuoteInchMarks("<span>{p.snowInches}″</span>"), []);
+  assert.deepEqual(straightQuoteInchMarks('value: snow ? `${snow.base_depth}″` : "—"'), []);
+  // A quoted word is not an inch mark.
+  assert.deepEqual(straightQuoteInchMarks("<code>scoredBy: &quot;algorithmic&quot;</code>"), []);
+  assert.deepEqual(straightQuoteInchMarks('const label = `tag "${needle}" matched`;'), []);
+});
+
+test("no component prints inches with a straight quote", () => {
+  const offenders: string[] = [];
+  for (const file of [...tsxFiles("components"), ...tsxFiles("app")]) {
+    if (file.split(sep).join("/") in ALLOWED) continue;
+    for (const hit of straightQuoteInchMarks(readFileSync(file, "utf8"))) offenders.push(`${file}: ${hit}`);
+  }
+  assert.deepEqual(offenders, []);
+});
