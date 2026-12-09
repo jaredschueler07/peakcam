@@ -1,6 +1,7 @@
 // ─────────────────────────────────────────────────────────────
 // Operating-status chip (P6): OPEN / CLOSED TODAY / PRE-SEASON / OFF SEASON
-// / STATUS UNKNOWN from the conditions contract, in the poster palette.
+// / STATUS UNKNOWN (OPENING UNCONFIRMED once a projected date has passed)
+// from the conditions contract, in the poster palette.
 // Pure presentational, no hooks, so the overview (a client component) and
 // the server-rendered subpages share it. The title carries the dated
 // sentence so a hover says what the chip rests on.
@@ -37,12 +38,18 @@ export interface StatusChipProps {
    * components/hubs/OpenPerFeedChip.tsx.
    */
   liftDayState?: string | null;
+  /**
+   * `projectionPassed(contract, localDate)`: the only date on file is a
+   * projection that has passed. The chip then reads "Opening unconfirmed" in
+   * the same dashed style; `data-status` stays UNKNOWN.
+   */
+  projectionPassed?: boolean;
   size?: "sm" | "md";
 }
 
-export function StatusChip({ status, sentence, source, liftDayState, size = "md" }: StatusChipProps) {
+export function StatusChip({ status, sentence, source, liftDayState, projectionPassed, size = "md" }: StatusChipProps) {
   const suffix = source === "profile" ? " (projected)" : "";
-  const display = statusChipDisplay(status, liftDayState);
+  const display = statusChipDisplay(status, liftDayState, projectionPassed);
   const opensToday = display.variant === "opens-today";
   return (
     <span

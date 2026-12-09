@@ -54,6 +54,13 @@ export interface OpeningRow<R extends OpeningResort = OpeningResort> {
   resort: R;
   opening: ResortOpening | null;
   status: OpeningStatus;
+  /**
+   * Set (true) on a "projected" row whose date is behind the page's day: no
+   * announcement from the resort and no lift-feed opening yet. The status
+   * stays "projected"; the page labels the row "Unconfirmed" and lists it
+   * after the projections still ahead.
+   */
+  projectionPassed?: boolean;
 }
 
 export interface OpeningGroups<R extends OpeningResort = OpeningResort> {
@@ -72,7 +79,10 @@ export interface OpeningGroups<R extends OpeningResort = OpeningResort> {
 export interface OpeningSummary<R extends OpeningResort = OpeningResort> {
   /** Resorts with a confirmed date (already open or announced). */
   confirmed: number;
+  /** Every row in the projected group, the ones past their date included. */
   projected: number;
+  /** How many of those projections have already passed without confirmation. */
+  projectedPassed: number;
   tba: number;
   open: number;
   /** The soonest confirmed future opening, else the soonest projection still ahead of today; null when neither exists. */
@@ -256,7 +266,8 @@ function byDate<R extends OpeningResort>(pick: (row: OpeningRow<R>) => string | 
 
 /**
  * Every active resort, joined to its opening row and bucketed for the page:
- * open → confirmed (soonest first) → projected (soonest first) → TBA
+ * open → confirmed (soonest first) → projected (soonest first, then the
+ * projections that have passed unconfirmed) → TBA
  * (alphabetical), with the Southern hemisphere in its own "closing" bucket
  * ordered by closing date (undated Andes resorts last). A resort with no row
  * is a TBA row, so the table always lists the whole catalogue.
@@ -273,6 +284,7 @@ export function sortForTable<R extends OpeningResort>(
   for (const resort of resorts) {
     const opening = byResort.get(resort.id) ?? null;
     const entry: OpeningRow<R> = { resort, opening, status: openingStatus(opening, day) };
+    if (entry.status === "projected" && opening?.projected_open != null && opening.projected_open < day) entry.projectionPassed = true;
     if (resort.lat < 0) {
       groups.closing.push(entry);
       continue;
@@ -296,7 +308,9 @@ export function sortForTable<R extends OpeningResort>(
 
   groups.open.sort(byDate((r) => (r.opening ? seasonStartDay(r.opening) : null)));
   groups.confirmed.sort(byDate((r) => r.opening?.confirmed_open ?? null));
-  groups.projected.sort(byDate((r) => r.opening?.projected_open ?? null));
+  // Projections still ahead first (soonest first), then the ones that have passed unconfirmed.
+  const byProjected = byDate<R>((r) => r.opening?.projected_open ?? null);
+  groups.projected.sort((a, b) => Number(a.projectionPassed === true) - Number(b.projectionPassed === true) || byProjected(a, b));
   groups.tba.sort(byName);
   groups.closing.sort(byDate((r) => r.opening?.closing_date ?? null));
   return groups;
@@ -316,6 +330,7 @@ export function openingSummary<R extends OpeningResort>(groups: OpeningGroups<R>
   return {
     confirmed: groups.confirmed.length + groups.open.length,
     projected: groups.projected.length,
+    projectedPassed: groups.projected.filter((r) => r.opening?.projected_open != null && r.opening.projected_open < day).length,
     tba: groups.tba.length,
     open: groups.open.length,
     nextToOpen: groups.confirmed[0] ?? nextProjected,
@@ -369,7 +384,7 @@ export function groupOpeningsByState<R extends OpeningResort>(
           groups: { open: [], confirmed: [], projected: [], tba: [], closing: [] },
           rows: [],
           // Filled below once every bucket is in.
-          summary: { confirmed: 0, projected: 0, tba: 0, open: 0, nextToOpen: null },
+          summary: { confirmed: 0, projected: 0, projectedPassed: 0, tba: 0, open: 0, nextToOpen: null },
         };
         byKey.set(hub.key, entry);
       }

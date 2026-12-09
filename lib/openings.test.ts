@@ -266,6 +266,47 @@ test("openingSummary never headlines a projection that has already passed", () =
   assert.equal(withConfirmed.nextToOpen?.resort.id, "killington");
 });
 
+// audit #10: a projection that passes with no announcement is still only "projected" (the status and the
+// group do not change), but the page says so: the row is flagged, sorted after the dates still ahead and counted.
+test("sortForTable flags projections that have passed and lists them after the ones still ahead; openingSummary counts them", () => {
+  const unconfirmed = ROWS.filter((r) => !r.confirmed_open);
+  const ids = (rows: { resort: OpeningResort }[]) => rows.map((r) => r.resort.id);
+
+  // Before any date: nothing flagged, the order is the old soonest-first.
+  const early = sortForTable(unconfirmed, RESORTS, TODAY);
+  assert.deepEqual(ids(early.projected), ["abasin", "keystone", "vail"]);
+  assert.ok(early.projected.every((r) => r.projectionPassed === undefined));
+  assert.equal(openingSummary(early, TODAY).projectedPassed, 0);
+
+  // Oct 20: A-Basin's Oct 9 projection has passed. It stays in the group, flagged, after Keystone and Vail.
+  const mid = sortForTable(unconfirmed, RESORTS, "2026-10-20");
+  assert.deepEqual(ids(mid.projected), ["keystone", "vail", "abasin"]);
+  assert.deepEqual(mid.projected.map((r) => [r.status, r.projectionPassed === true]), [["projected", false], ["projected", false], ["projected", true]]);
+  const midSummary = openingSummary(mid, "2026-10-20");
+  assert.equal(midSummary.projected, 3, "the group size still counts every projection");
+  assert.equal(midSummary.projectedPassed, 1);
+  assert.equal(midSummary.nextToOpen?.resort.id, "keystone");
+
+  // A projection dated today has not passed.
+  assert.ok(sortForTable(unconfirmed, RESORTS, "2026-10-09").projected.every((r) => !r.projectionPassed));
+
+  // Once all have passed they keep their date order among themselves.
+  const late = sortForTable(unconfirmed, RESORTS, "2026-12-01");
+  assert.deepEqual(ids(late.projected), ["abasin", "keystone", "vail"]);
+  assert.ok(late.projected.every((r) => r.projectionPassed === true));
+  assert.equal(openingSummary(late, "2026-12-01").projectedPassed, 3);
+
+  // A feed opening or a confirmed date takes the row out of the group, so it is never flagged.
+  const opened = sortForTable([opening({ resort_id: "abasin", projected_open: "2026-10-09", feed_open: "2026-10-12" })], RESORTS, "2026-10-20");
+  assert.deepEqual(ids(opened.open), ["abasin"]);
+  assert.equal(opened.open[0].projectionPassed, undefined);
+
+  // The per-state cut carries the same flag and count.
+  const co = groupOpeningsByState(mid, "2026-10-20").find((s) => s.key === "CO")!;
+  assert.equal(co.summary.projectedPassed, 1);
+  assert.equal(co.rows.find((r) => r.resort.id === "abasin")?.projectionPassed, true);
+});
+
 // ── The seed CSV ─────────────────────────────────────────────
 // data/resort-openings.csv is the only source of the dates the page shows
 // and the emails quote. Keep it honest: every slug must exist in

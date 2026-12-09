@@ -401,6 +401,9 @@ export function conditionsStatusSentence(resortName: string, c: StatusSentenceIn
     }
   } else if (status === "PRE_SEASON" && c.seasonOpening.value) {
     detail.push(`${c.seasonOpening.source === "operator" ? "confirmed" : "projected"} opening ${formatOpeningDate(c.seasonOpening.value)}`);
+  } else if (status === "UNKNOWN" && c.seasonOpening.value && c.seasonOpening.source === "profile" && c.seasonOpening.value < localDate) {
+    // A projection that has come and gone: the status stays unknown, the sentence says what is on file (audit #10).
+    detail.push(`it was projected to open ${formatOpeningDate(c.seasonOpening.value)} and that has not been confirmed`);
   } else if (status === "OFF_SEASON" && c.seasonClosing.value) {
     detail.push(`closed ${formatOpeningDate(c.seasonClosing.value)}`);
   }

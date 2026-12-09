@@ -37,7 +37,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { ResortOpening } from "./openings";
-import { openingStatus, seasonStartDay } from "./openings";
+import { formatOpeningDate, openingStatus, seasonStartDay } from "./openings";
 import { DEFAULT_OPERATOR_TIME_ZONE, localClock, summarizeOperatorDay, type OperatorDay, type OperatorReading } from "./operator-day";
 import type { OperatorStatusRow } from "./types";
 
@@ -834,12 +834,37 @@ export const STATUS_LABELS: Record<ResortStatus, string> = {
  * feed only lists lifts as planned for today (liftDay.state "scheduled": no
  * reading has shown one turning, lib/operator-day.ts); the chip then reads
  * "Opens today" in the outlined style the hub tables use, so the resort page
- * and its hub row say the same thing. Every other case is the plain label.
+ * and its hub row say the same thing. An UNKNOWN status whose only date is a
+ * projection that has passed (`passedProjection`, from projectionPassed below)
+ * reads "Opening unconfirmed" rather than a bare "Status unknown": the label
+ * changes, the status and its score points do not. Every other case is the
+ * plain label.
  */
 export function statusChipDisplay(
   status: ResortStatus,
   liftDayState?: string | null,
+  passedProjection?: boolean,
 ): { label: string; variant: "status" | "opens-today" } {
   if (status === "OPEN" && liftDayState === "scheduled") return { label: "Opens today", variant: "opens-today" };
+  if (status === "UNKNOWN" && passedProjection) return { label: "Opening unconfirmed", variant: "status" };
   return { label: STATUS_LABELS[status], variant: "status" };
+}
+
+/** The slice of the contract the two helpers below read. */
+type ProjectionInput = { status: { value: string | null }; seasonOpening: { value: string | null; source: string } };
+
+/**
+ * True when the only opening date on file is a projection that has passed
+ * without confirmation: the status is UNKNOWN, the date is the catalogue's
+ * projection (`profile`) and it is behind the resort's own calendar day.
+ * A projection never opens a resort by itself (deriveStatus), so this says
+ * what is known instead.
+ */
+export function projectionPassed(contract: ProjectionInput, localDate: string): boolean {
+  return contract.status.value === "UNKNOWN" && contract.seasonOpening.source === "profile" && contract.seasonOpening.value != null && contract.seasonOpening.value < localDate;
+}
+
+/** The line shown beside the chip in that case, "Projected Nov 26 · not confirmed"; null otherwise. */
+export function projectionPassedNote(contract: ProjectionInput, localDate: string): string | null {
+  return projectionPassed(contract, localDate) ? `Projected ${formatOpeningDate(contract.seasonOpening.value)} · not confirmed` : null;
 }

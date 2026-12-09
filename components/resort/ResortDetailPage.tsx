@@ -41,6 +41,7 @@ import type { CamTimeline } from "@/lib/cam-timeline";
 import { MeasuredNow } from "@/components/resort/MeasuredNow";
 import type { MeasuredNowPublic } from "@/lib/public-api/schema";
 import { StatusChip } from "@/components/resort/StatusChip";
+import { projectionPassed, projectionPassedNote } from "@/lib/conditions-contract";
 import { FreshnessLabels } from "@/components/resort/FreshnessLabels";
 import type { ResortConditionsView } from "@/lib/public-api/conditions";
 import { ScoreCard } from "@/components/resort/ScoreCard";
@@ -359,7 +360,10 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-3">
               {conditions && conditions.contract.status.value && (
-                <StatusChip status={conditions.contract.status.value} sentence={conditions.sentence} source={conditions.contract.status.source} liftDayState={conditions.contract.liftDay?.state} />
+                <StatusChip status={conditions.contract.status.value} sentence={conditions.sentence} source={conditions.contract.status.source} liftDayState={conditions.contract.liftDay?.state} projectionPassed={projectionPassed(conditions.contract, conditions.localDate)} />
+              )}
+              {conditions && projectionPassedNote(conditions.contract, conditions.localDate) && (
+                <span data-testid="resort-status-note" className="text-xs text-bark">{projectionPassedNote(conditions.contract, conditions.localDate)}</span>
               )}
               {offSeason ? (
                 <span

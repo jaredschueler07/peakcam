@@ -14,6 +14,7 @@ import {
   getUserConditions,
 } from "@/lib/supabase";
 import { resortConditionsView } from "@/lib/public-api/conditions";
+import { projectionPassed } from "@/lib/conditions-contract";
 import { StatusChip } from "@/components/resort/StatusChip";
 import { FreshnessLabels } from "@/components/resort/FreshnessLabels";
 import { getWeatherForecast } from "@/lib/weather";
@@ -166,7 +167,7 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
           <FreshnessSentence segments={freshness.segments} />
           {conditions.contract.status.value && (
             <p className="mt-3 flex flex-wrap items-center gap-3">
-              <StatusChip status={conditions.contract.status.value} sentence={conditions.sentence} source={conditions.contract.status.source} liftDayState={conditions.contract.liftDay?.state} />
+              <StatusChip status={conditions.contract.status.value} sentence={conditions.sentence} source={conditions.contract.status.source} liftDayState={conditions.contract.liftDay?.state} projectionPassed={projectionPassed(conditions.contract, conditions.localDate)} />
               <span className="text-sm text-bark-dk">{conditions.sentence}</span>
             </p>
           )}

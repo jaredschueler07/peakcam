@@ -8,6 +8,7 @@ import { serializeResort } from "./serialize";
 import { buildJsonSchemas, schemaUrl } from "./json-schemas";
 import { buildOpenApiDocument } from "./openapi";
 import { conditionsStatusSentence } from "@/lib/quotable";
+import { projectionPassed, projectionPassedNote, statusChipDisplay } from "@/lib/conditions-contract";
 
 // P6: the conditions envelope for every kind of resort in the catalogue —
 // SNOTEL-fed and open, model-fed and off season, pre-season with a
@@ -251,6 +252,35 @@ test("operatorReportFromRow normalises numeric strings and nulls; buildResortCon
   assert.equal(contract.depthDisagreement!.differencePct, 37);
   const s = conditionsStatusSentence(ALTA.name, contract, "2026-12-20");
   assert.match(s.text, /base 60 in\. \(SNOTEL, checked 5 h ago\), the operator reports 95 in\./);
+});
+
+// audit #10: a projection that has passed never opens a resort, and the status stays UNKNOWN; the sentence and the
+// chip now say what is on file instead of a bare "no confirmed operating status" / "Status unknown".
+test("a passed projection keeps status UNKNOWN and is named in the sentence, the chip label and the note beside it", () => {
+  const keystone = envelopeFor(KEYSTONE); // projected 2026-11-15, nothing confirmed, feed stale
+  assert.equal(keystone.data.status.value, "UNKNOWN");
+  assert.equal(keystone.data.status.source, "none");
+  assert.equal(
+    keystone.sentence,
+    "As of Dec 20, Keystone Resort has no confirmed operating status: it was projected to open Nov 15 and that has not been confirmed; base 42 in. (SNOTEL, checked 72 h ago), 6 in. of new snow in 24 h (SNOTEL).",
+  );
+  assert.equal(projectionPassed(keystone.data, keystone.meta.localDate), true);
+  assert.equal(projectionPassedNote(keystone.data, keystone.meta.localDate), "Projected Nov 15 · not confirmed");
+  assert.deepEqual(statusChipDisplay("UNKNOWN", null, projectionPassed(keystone.data, keystone.meta.localDate)), { label: "Opening unconfirmed", variant: "status" });
+
+  // Every other situation keeps its wording: nothing on file, a confirmed date ahead, a feed that opened a passed projection.
+  for (const r of [BIG_SKY, VAIL, ALTA, BRECK, PORTILLO]) {
+    const doc = envelopeFor(r);
+    assert.equal(projectionPassed(doc.data, doc.meta.localDate), false, r.slug);
+    assert.equal(projectionPassedNote(doc.data, doc.meta.localDate), null, r.slug);
+    assert.doesNotMatch(doc.sentence, /has not been confirmed/, r.slug);
+  }
+  // A projection still ahead is pre-season, not unconfirmed; one dated today has not passed.
+  const ahead = serializeConditions(KEYSTONE, { now: NOW, opening: opening("id-keystone", { projected_open: "2026-12-28" }), observationStations: [] });
+  assert.equal(ahead.data.status.value, "PRE_SEASON");
+  assert.equal(projectionPassed(ahead.data, ahead.meta.localDate), false);
+  const today = serializeConditions(KEYSTONE, { now: NOW, opening: opening("id-keystone", { projected_open: "2026-12-20" }), observationStations: [] });
+  assert.equal(projectionPassed(today.data, today.meta.localDate), false);
 });
 
 test("pre-season and closed-today sentences name the date or the lift count", () => {

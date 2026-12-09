@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ResortOpening } from "./openings";
 import { openingStatus } from "./openings";
-import { deriveSeasonState, statusChipDisplay } from "./conditions-contract";
+import { deriveSeasonState, projectionPassed, projectionPassedNote, statusChipDisplay } from "./conditions-contract";
 import {
   BASE_CONFIDENCE,
   CONDITION_FIELD_NAMES,
@@ -489,6 +489,25 @@ test("statusChipDisplay: an OPEN status on a scheduled lift day reads Opens toda
   // The scheduled state never softens a status that is not OPEN.
   assert.deepEqual(statusChipDisplay("CLOSED_TODAY", "scheduled"), { label: "Closed today", variant: "status" });
   assert.deepEqual(statusChipDisplay("PRE_SEASON", "scheduled"), { label: "Pre-season", variant: "status" });
+});
+
+test("statusChipDisplay: UNKNOWN on a passed projection reads Opening unconfirmed; the flag changes no other label", () => {
+  assert.deepEqual(statusChipDisplay("UNKNOWN", null, true), { label: "Opening unconfirmed", variant: "status" });
+  assert.deepEqual(statusChipDisplay("UNKNOWN", null, false), { label: "Status unknown", variant: "status" });
+  assert.deepEqual(statusChipDisplay("UNKNOWN"), { label: "Status unknown", variant: "status" });
+  assert.deepEqual(statusChipDisplay("OPEN", "operated", true), { label: "Open", variant: "status" });
+  assert.deepEqual(statusChipDisplay("OPEN", "scheduled", true), { label: "Opens today", variant: "opens-today" });
+  assert.deepEqual(statusChipDisplay("PRE_SEASON", null, true), { label: "Pre-season", variant: "status" });
+  // The contract-level test: a projection of 2026-11-28 with nothing else on file, read on 2026-12-20.
+  const c = buildConditions(input({ opening: opening({ projected_open: "2026-11-28" }), operator: null }));
+  assert.equal(c.status.value, "UNKNOWN");
+  assert.equal(projectionPassed(c, "2026-12-20"), true);
+  assert.equal(projectionPassedNote(c, "2026-12-20"), "Projected Nov 28 · not confirmed");
+  assert.equal(projectionPassed(c, "2026-11-28"), false, "not passed on the projected day itself");
+  // Nothing on file is still plain unknown.
+  const none = buildConditions(input({ opening: null, operator: null }));
+  assert.equal(projectionPassed(none, "2026-12-20"), false);
+  assert.equal(projectionPassedNote(none, "2026-12-20"), null);
 });
 
 // ── Root causes found on 2026-11-24 (big-resort conditions check) ──

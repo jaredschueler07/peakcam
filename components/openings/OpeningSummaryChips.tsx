@@ -37,6 +37,11 @@ export function OpeningSummaryChips<R extends OpeningResort>({ summary }: { summ
       <li className={`${chip} border-ink bg-fair text-ink`}>
         <span className="font-mono text-base leading-none">{summary.projected}</span>
         projected
+        {summary.projectedPassed > 0 && (
+          <span className="font-mono text-xs font-normal">
+            {summary.projectedPassed} past {summary.projectedPassed === 1 ? "its" : "their"} date
+          </span>
+        )}
       </li>
       <li className={`${chip} border-bark bg-cream-dk text-ink`}>
         <span className="font-mono text-base leading-none">{summary.tba}</span>
