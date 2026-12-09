@@ -441,3 +441,70 @@ test("mixed and forecast-only digests distinguish future snow from observed snow
     assert.doesNotMatch(client.sent[0].html, /Fresh powder dropped/);
   }
 });
+
+// ─── Powder alert on a weather-model estimate ─────────────────────────────────
+// Alerts fire on Open-Meteo rows too (resorts with no station). The email says
+// so; a measured alert reads exactly as it did.
+
+test("a model-estimate alert says so in the subject, the row, the preheader and the title", async () => {
+  const client = okClient();
+  await sendPowderAlertEmail({ email: "test@example.com", manageToken: "token", alerts: [
+    { resortName: "Shames Mountain", slug: "shames-mountain", newSnow: 10, threshold: 8, modelEstimate: true },
+  ] }, client);
+  const { subject, html } = client.sent[0];
+  assert.equal(subject, 'About 10" of new snow at Shames Mountain (model estimate) — PeakCam');
+  assert.match(html, /About 10" of new snow at Shames Mountain \(model estimate\)\./);
+  assert.match(html, /in 24h · model estimate/);
+  assert.match(html, /The model says fresh snow\./);
+  assert.match(html, /Model estimate: no snow sensor sits near the resort, so the number comes from a weather model, not a measurement\. Check the cams before you drive\./);
+  assert.doesNotMatch(html, /Fresh powder dropped|fresh snow at/);
+});
+
+test("a measured alert is unchanged: no model wording anywhere", async () => {
+  const client = okClient();
+  await sendPowderAlertEmail({ email: "test@example.com", manageToken: "token", alerts: [
+    { resortName: "Alta", slug: "alta", newSnow: 12, threshold: 6 },
+    { resortName: "Snowbird", slug: "snowbird", newSnow: 9, threshold: 6, modelEstimate: false },
+  ] }, client);
+  const { subject, html } = client.sent[0];
+  assert.equal(subject, "Powder at 2 resorts — PeakCam");
+  assert.match(html, /12" of fresh snow at Alta and 1 more\./);
+  assert.match(html, /Fresh powder dropped\./);
+  assert.doesNotMatch(html, /model/i);
+});
+
+test("a mixed measured and model digest keeps its title and labels only the model row", async () => {
+  const client = okClient();
+  await sendPowderAlertEmail({ email: "test@example.com", manageToken: "token", alerts: [
+    { resortName: "Alta", slug: "alta", newSnow: 12, threshold: 6 },
+    { resortName: "Shames Mountain", slug: "shames-mountain", newSnow: 10, threshold: 8, modelEstimate: true },
+  ] }, client);
+  const { html } = client.sent[0];
+  assert.match(html, /Fresh powder dropped\./);
+  assert.equal(html.match(/in 24h · model estimate/g)?.length, 1);
+  assert.equal(html.match(/>in 24h</g)?.length, 1, "the measured row keeps the bare label");
+  assert.match(html, /Model estimate: no snow sensor sits near the resort/);
+});
+
+test("a forecast alert is never a model-estimate report, whatever the flag says", async () => {
+  const client = okClient();
+  await sendPowderAlertEmail({ email: "test@example.com", manageToken: "token", alerts: [
+    { resortName: "X", slug: "x", newSnow: 3, threshold: 2, forecastLeadDays: 2, modelEstimate: true },
+  ] }, client);
+  assert.equal(client.sent[0].subject, '3" over 3 days at X in 2 days — PeakCam');
+  assert.match(client.sent[0].html, /Storm inbound\./);
+  assert.doesNotMatch(client.sent[0].html, /model estimate/i);
+});
+
+test("all-model digests of several resorts do not claim powder dropped", async () => {
+  const client = okClient();
+  await sendPowderAlertEmail({ email: "test@example.com", manageToken: "token", alerts: [
+    { resortName: "Shames Mountain", slug: "shames-mountain", newSnow: 10, threshold: 8, modelEstimate: true },
+    { resortName: "Apex Mountain Resort", slug: "apex", newSnow: 9, threshold: 8, modelEstimate: true },
+  ] }, client);
+  const { subject, html } = client.sent[0];
+  assert.equal(subject, "Powder at 2 resorts — PeakCam");
+  assert.match(html, /The model says fresh snow\./);
+  assert.match(html, /About 10" of new snow at Shames Mountain \(model estimate\) and 1 more\./);
+  assert.doesNotMatch(html, /Fresh powder dropped/);
+});

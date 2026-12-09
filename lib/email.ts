@@ -267,7 +267,8 @@ export async function sendPowderAlertEmail(
   params: {
     email: string;
     manageToken: string;
-    alerts: Array<{ resortName: string; slug: string; newSnow: number; threshold: number; forecastLeadDays?: number; forecastDays?: number }>;
+    /** `modelEstimate`: a report alert whose number is a weather-model estimate (snow_reports.source = 'open_meteo'), not a station reading. */
+    alerts: Array<{ resortName: string; slug: string; newSnow: number; threshold: number; forecastLeadDays?: number; forecastDays?: number; modelEstimate?: boolean }>;
   },
   client?: EmailClient
 ) {
@@ -276,10 +277,19 @@ export async function sendPowderAlertEmail(
   const topResort = params.alerts[0];
   const hasForecast = params.alerts.some(a => a.forecastLeadDays != null);
   const allForecast = params.alerts.every(a => a.forecastLeadDays != null);
+  // A report alert can rest on a weather-model estimate (resorts with no
+  // station). Those rows say so, and an email made only of them does not
+  // claim powder "dropped". A measured row reads exactly as before.
+  const isModel = (a: (typeof params.alerts)[number]) => a.forecastLeadDays == null && a.modelEstimate === true;
+  const reportAlerts = params.alerts.filter(a => a.forecastLeadDays == null);
+  const anyModel = reportAlerts.some(isModel);
+  const allModel = reportAlerts.length > 0 && reportAlerts.every(isModel);
   const subject = params.alerts.length === 1
     ? topResort.forecastLeadDays != null
       ? `${topResort.newSnow}" over ${topResort.forecastDays ?? 3} days at ${topResort.resortName} in ${topResort.forecastLeadDays} day${topResort.forecastLeadDays === 1 ? "" : "s"} — PeakCam`
-      : `${topResort.newSnow}" of new snow at ${topResort.resortName} — PeakCam`
+      : isModel(topResort)
+        ? `About ${topResort.newSnow}" of new snow at ${topResort.resortName} (model estimate) — PeakCam`
+        : `${topResort.newSnow}" of new snow at ${topResort.resortName} — PeakCam`
     : `${allForecast ? "Snow forecast" : hasForecast ? "Fresh snow and forecasts" : "Powder"} at ${params.alerts.length} resorts — PeakCam`;
 
   const alertRows = params.alerts
@@ -296,7 +306,7 @@ export async function sendPowderAlertEmail(
           <span style="color: #a78bfa; font-family: monospace; font-size: 20px; font-weight: 700;">
             +${a.newSnow}"
           </span>
-          <span style="color: #64748b; font-size: 12px; display: block;">${a.forecastLeadDays ? `forecast in ${a.forecastLeadDays} day${a.forecastLeadDays === 1 ? "" : "s"}` : "in 24h"}</span>
+          <span style="color: #64748b; font-size: 12px; display: block;">${a.forecastLeadDays ? `forecast in ${a.forecastLeadDays} day${a.forecastLeadDays === 1 ? "" : "s"}` : isModel(a) ? "in 24h · model estimate" : "in 24h"}</span>
         </td>
       </tr>`
     )
@@ -305,12 +315,15 @@ export async function sendPowderAlertEmail(
   await sendOrThrow("powder_alert", params.email, {
     subject,
     html: buildEmailHtml({
-      preheader: `${topResort.newSnow}" of ${topResort.forecastLeadDays ? "forecast" : "fresh"} snow at ${escapeHtml(topResort.resortName)}${params.alerts.length > 1 ? ` and ${params.alerts.length - 1} more` : ""}.`,
-      title: allForecast ? "Storm inbound." : hasForecast ? "Fresh snow and storms ahead." : "Fresh powder dropped.",
+      preheader: isModel(topResort)
+        ? `About ${topResort.newSnow}" of new snow at ${escapeHtml(topResort.resortName)} (model estimate)${params.alerts.length > 1 ? ` and ${params.alerts.length - 1} more` : ""}.`
+        : `${topResort.newSnow}" of ${topResort.forecastLeadDays ? "forecast" : "fresh"} snow at ${escapeHtml(topResort.resortName)}${params.alerts.length > 1 ? ` and ${params.alerts.length - 1} more` : ""}.`,
+      title: allForecast ? "Storm inbound." : hasForecast ? "Fresh snow and storms ahead." : allModel ? "The model says fresh snow." : "Fresh powder dropped.",
       body: `
         <table style="width: 100%; border-collapse: collapse; margin: 24px 0;">
           <tbody>${alertRows}</tbody>
-        </table>
+        </table>${anyModel ? `
+        <p style="color: #64748b; font-size: 12px;">Model estimate: no snow sensor sits near the resort, so the number comes from a weather model, not a measurement. Check the cams before you drive.</p>` : ""}
       `,
       ctaUrl: `${SITE_URL}/resorts/${topResort.slug}`,
       ctaLabel: `Check conditions at ${escapeHtml(topResort.resortName)}`,

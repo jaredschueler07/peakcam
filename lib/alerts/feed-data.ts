@@ -35,7 +35,7 @@ export async function loadFeedReports(resortId: string, now: Date = new Date()):
   const since = new Date(now.getTime() - FEED_LOOKBACK_DAYS * 86_400_000).toISOString();
   const { data, error } = await supabase
     .from("snow_reports")
-    .select("new_snow_24h,updated_at")
+    .select("new_snow_24h,updated_at,source")
     .eq("resort_id", resortId)
     .gte("updated_at", since)
     .order("updated_at", { ascending: false })

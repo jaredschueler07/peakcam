@@ -1183,13 +1183,14 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
         resort: { slug: "alta", name: "Alta Ski Area", url: `${SITE_URL}/resorts/alta` },
         inches: 11,
         kind: "measured",
+        source: "snotel",
         measuredAt: "2026-12-01T12:30:00.000Z",
         url: `${SITE_URL}/resorts/alta`,
         threshold: 8,
       };
       const doc = {
         thresholdInches: 8,
-        schedule: "Checked once a day at 13:00 UTC (06:00 Mountain) against the latest measured report and the Open-Meteo forecast.",
+        schedule: "Checked once a day at 13:00 UTC (06:00 Mountain) against the latest snow report (a station reading, or a weather-model estimate where there is no station) and the Open-Meteo forecast.",
         manageUrl,
         channels,
         resortFeed,

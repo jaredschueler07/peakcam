@@ -120,7 +120,10 @@ export interface PowderAlertEventInput {
   resort: { slug: string; name: string; url: string };
   /** New snow (measured) or storm total (forecast), inches. */
   inches: number;
+  /** `measured`: the latest snow report crossed the threshold (see `source`: not necessarily a sensor). `forecast`: a storm ahead. */
   kind: "measured" | "forecast";
+  /** Report alerts only: snow_reports.source. "snotel" is a station reading; "open_meteo" is a weather-model estimate. */
+  source?: string;
   /** ISO timestamp: the snow report's updated_at, or when the forecast was read. */
   measuredAt: string;
   url: string;

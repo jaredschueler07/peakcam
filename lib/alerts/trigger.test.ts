@@ -665,6 +665,132 @@ test("writes a run row around the run and delivers a verifiable signed webhook p
   }
 });
 
+test("a weather-model report still alerts, and the email and the webhook say it is an estimate", async () => {
+  const restoreEnv = withTriggerEnv();
+  const originalFetch = globalThis.fetch;
+  const { GET } = await import("../../app/api/alerts/trigger/route");
+  const secret = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
+  const deliveries = new Map<string, string>();
+  try {
+    const sent = captureMail();
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
+      if (url.includes("/powder_alert_runs")) return init?.method === "POST" ? json([{ id: "run-9" }], 201) : new Response(null, { status: 204 });
+      if (url.includes("/alert_destinations")) {
+        if (init?.method === "PATCH") return new Response(null, { status: 204 });
+        return json(["model", "station"].map((sub) => ({
+          id: `dest-${sub}`, subscriber_id: sub, kind: "webhook", target: `https://hooks.example.test/${sub}`, secret,
+          created_at: "2026-11-01T00:00:00.000Z", last_delivered_at: null, failures: 0, disabled_at: null,
+        })));
+      }
+      if (url.startsWith("https://hooks.example.test/")) {
+        deliveries.set(url.split("/").pop()!, String(init!.body));
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes("/resort_openings?")) return json([]);
+      if (url.includes("api.open-meteo.com")) return json({});
+      if (url.includes("/snow_reports?")) return json([{ updated_at: new Date().toISOString() }]);
+      if (url.includes("/alert_preferences?")) return json([
+        { subscriber_id: "model", resort_id: "r-shames", threshold_inches: 8, alert_subscribers: { id: "model", email: "model@example.com", manage_token: "t1" }, resorts: { name: "Shames Mountain", slug: "shames-mountain" } },
+        { subscriber_id: "station", resort_id: "r-alta", threshold_inches: 6, alert_subscribers: { id: "station", email: "station@example.com", manage_token: "t2" }, resorts: { name: "Alta", slug: "alta" } },
+      ]);
+      if (url.includes("/latest_snow_reports?")) {
+        assert.match(url, /select=resort_id,new_snow_24h,updated_at,source$/, "the source column is read with the report");
+        return json([
+          { resort_id: "r-shames", new_snow_24h: 10, updated_at: "2026-12-09T00:45:00.000Z", source: "open_meteo" },
+          { resort_id: "r-alta", new_snow_24h: 11, updated_at: "2026-12-09T12:15:00.000Z", source: "snotel" },
+        ]);
+      }
+      if (url.includes("/resorts?")) return json([{ id: "r-shames", lat: 54.5, lng: -128.9 }, { id: "r-alta", lat: 40.6, lng: -111.6 }]);
+      if (url.includes("/powder_alert_log")) return json([]);
+      throw new Error(`Unexpected fetch: ${url}`);
+    };
+
+    const response = await GET(authed());
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.sent, 2, "a model estimate over the threshold still sends");
+
+    const model = sent.find((m) => m.to === "model@example.com")!;
+    assert.equal(model.subject, 'About 10" of new snow at Shames Mountain (model estimate) — PeakCam');
+    assert.match(model.html, /in 24h · model estimate/);
+    assert.match(model.html, /The model says fresh snow\./);
+    assert.match(model.html, /Model estimate: no snow sensor sits near the resort/);
+    assert.doesNotMatch(model.html, /Fresh powder dropped/);
+
+    const station = sent.find((m) => m.to === "station@example.com")!;
+    assert.equal(station.subject, '11" of new snow at Alta — PeakCam');
+    assert.match(station.html, /Fresh powder dropped\./);
+    assert.doesNotMatch(station.html, /model/i);
+
+    // Webhook: `kind` keeps its documented value; `source` is the additive field.
+    const modelEvent = JSON.parse(deliveries.get("model")!);
+    assert.deepEqual(modelEvent, {
+      type: "powder.alert",
+      resort: { slug: "shames-mountain", name: "Shames Mountain", url: "https://www.peakcam.io/resorts/shames-mountain" },
+      inches: 10,
+      kind: "measured",
+      source: "open_meteo",
+      measuredAt: "2026-12-09T00:45:00.000Z",
+      url: "https://www.peakcam.io/resorts/shames-mountain",
+      threshold: 8,
+    });
+    assert.deepEqual(Object.keys(modelEvent), ["type", "resort", "inches", "kind", "source", "measuredAt", "url", "threshold"]);
+    const stationEvent = JSON.parse(deliveries.get("station")!);
+    assert.equal(stationEvent.kind, "measured");
+    assert.equal(stationEvent.source, "snotel");
+  } finally {
+    globalThis.fetch = originalFetch;
+    setEmailClientForTests(null);
+    restoreEnv();
+  }
+});
+
+test("a view without the source column falls back to the old select and still alerts", async () => {
+  const restoreEnv = withTriggerEnv();
+  const originalFetch = globalThis.fetch;
+  const { GET } = await import("../../app/api/alerts/trigger/route");
+  const selects: string[] = [];
+  try {
+    const sent = captureMail();
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
+      if (url.includes("/powder_alert_runs")) return json([{ id: "run-1" }]);
+      if (url.includes("/alert_destinations")) return json([]);
+      if (url.includes("/resort_openings?")) return json([]);
+      if (url.includes("api.open-meteo.com")) return json({});
+      if (url.includes("/snow_reports?")) return json([{ updated_at: new Date().toISOString() }]);
+      if (url.includes("/alert_preferences?")) return json([{
+        subscriber_id: "sub", resort_id: "x", threshold_inches: 2,
+        alert_subscribers: { id: "sub", email: "ski@example.com", manage_token: "token" },
+        resorts: { name: "X", slug: "x" },
+      }]);
+      if (url.includes("/latest_snow_reports?")) {
+        selects.push(url.slice(url.indexOf("select=")));
+        // PostgREST answers 400 for a column the view does not have.
+        if (url.endsWith(",source")) return json({ code: "42703", message: "column latest_snow_reports.source does not exist" }, 400);
+        return json([{ resort_id: "x", new_snow_24h: 5, updated_at: "2026-12-09T12:15:00.000Z" }]);
+      }
+      if (url.includes("/resorts?")) return json([{ id: "x", lat: 39, lng: -120 }]);
+      if (url.includes("/powder_alert_log")) return json([]);
+      throw new Error(`Unexpected fetch: ${url}`);
+    };
+    const response = await GET(authed());
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.sent, 1);
+    assert.deepEqual(selects, ["select=resort_id,new_snow_24h,updated_at,source", "select=resort_id,new_snow_24h,updated_at"]);
+    assert.equal(sent[0].subject, '5" of new snow at X — PeakCam');
+    assert.doesNotMatch(sent[0].html, /model/i);
+  } finally {
+    globalThis.fetch = originalFetch;
+    setEmailClientForTests(null);
+    restoreEnv();
+  }
+});
+
 test("a run that finds no subscriptions still closes its run row", async () => {
   const restoreEnv = withTriggerEnv();
   const originalFetch = globalThis.fetch;

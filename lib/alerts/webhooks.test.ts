@@ -76,6 +76,26 @@ test("payload carries the documented fields", () => {
   assert.equal(event.stormStartDate, "2026-12-03");
 });
 
+test("a report alert may carry its source; the documented fields and their order do not move", () => {
+  const input = {
+    resort: { slug: "shames-mountain", name: "Shames Mountain", url: "https://www.peakcam.io/resorts/shames-mountain" },
+    inches: 10,
+    kind: "measured" as const,
+    measuredAt: "2026-12-09T00:45:00.000Z",
+    url: "https://www.peakcam.io/resorts/shames-mountain",
+    threshold: 8,
+  };
+  // Without a source the body is what it was before the field existed.
+  assert.equal(
+    JSON.stringify(buildPowderAlertEvent(input)),
+    '{"type":"powder.alert","resort":{"slug":"shames-mountain","name":"Shames Mountain","url":"https://www.peakcam.io/resorts/shames-mountain"},"inches":10,"kind":"measured","measuredAt":"2026-12-09T00:45:00.000Z","url":"https://www.peakcam.io/resorts/shames-mountain","threshold":8}',
+  );
+  // With one, `kind` keeps its value: "measured" means "from the snow report".
+  const event = buildPowderAlertEvent({ ...input, source: "open_meteo" });
+  assert.equal(event.kind, "measured");
+  assert.equal(event.source, "open_meteo");
+});
+
 test("validateWebhookUrl: https public hosts only, loopback http only when allowed", () => {
   assert.deepEqual(validateWebhookUrl("https://hooks.example.com/peakcam#frag"), { ok: true, url: "https://hooks.example.com/peakcam" });
   assert.equal(validateWebhookUrl("http://hooks.example.com/x").ok, false);

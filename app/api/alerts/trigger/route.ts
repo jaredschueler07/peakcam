@@ -65,6 +65,8 @@ interface SnowReport {
   new_snow_24h: number | null;
   /** When the report was written — the webhook payload's measuredAt. */
   updated_at?: string | null;
+  /** snow_reports.source: "snotel" is a station reading, "open_meteo" a weather-model estimate. */
+  source?: string | null;
 }
 
 interface ResortLocation {
@@ -435,15 +437,23 @@ async function runTrigger(startedAt: Date): Promise<TriggerResult> {
 
   // 2. Load latest snow reports for all relevant resort IDs
   const resortIds = [...new Set(prefs.map((p) => p.resort_id))];
-  const snowResp = await sbFetch(
-    `/latest_snow_reports?resort_id=in.(${resortIds.map((id) => `"${id}"`).join(",")})&select=resort_id,new_snow_24h,updated_at`
-  );
+  const snowQuery = `/latest_snow_reports?resort_id=in.(${resortIds.map((id) => `"${id}"`).join(",")})`;
+  let snowResp = await sbFetch(`${snowQuery}&select=resort_id,new_snow_24h,updated_at,source`);
+  // `source` only labels the alert. The view is recreated by hand in
+  // production; one that does not expose the column must not stop the
+  // alerts, so the select falls back to the old columns (unlabelled, as before).
+  if (snowResp.status === 400) {
+    snowResp = await sbFetch(`${snowQuery}&select=resort_id,new_snow_24h,updated_at`);
+  }
   if (!snowResp.ok) {
     return { status: 500, body: { error: "Failed to load snow reports", freshness, openings } };
   }
   const snowReports: SnowReport[] = await snowResp.json();
   const snowByResort = new Map(snowReports.map((s) => [s.resort_id, s.new_snow_24h ?? 0]));
   const snowMeasuredAt = new Map(snowReports.map((s) => [s.resort_id, s.updated_at ?? null]));
+  // Alerts fire on a weather-model estimate too (resorts with no station);
+  // the source rides along so the email and the webhook can say which it was.
+  const snowSource = new Map(snowReports.map((s) => [s.resort_id, s.source ?? null]));
 
   // Alerts use seven-day Open-Meteo forecasts. US resort pages use NWS,
   // so their numbers can differ. Forecast failures must not block live alerts.
@@ -479,6 +489,10 @@ async function runTrigger(startedAt: Date): Promise<TriggerResult> {
     forecastLeadDays?: number;
     forecastDays?: number;
     stormStartDate?: string | null;
+    /** Report alerts only: the report's snow_reports.source, when the row carries one. */
+    source?: string;
+    /** Report alerts only: true when that source is the Open-Meteo weather model. */
+    modelEstimate?: boolean;
   };
   const bySubscriber = new Map<string, { subscriber: Subscriber; alerts: AlertEntry[] }>();
 
@@ -505,6 +519,7 @@ async function runTrigger(startedAt: Date): Promise<TriggerResult> {
       today,
     )) continue;
 
+    const source = hasLiveAlert ? snowSource.get(pref.resort_id) ?? null : null;
     const sub = pref.alert_subscribers;
     if (!bySubscriber.has(pref.subscriber_id)) {
       bySubscriber.set(pref.subscriber_id, { subscriber: sub, alerts: [] });
@@ -520,6 +535,8 @@ async function runTrigger(startedAt: Date): Promise<TriggerResult> {
         forecastDays: forecast!.forecastDays,
         stormStartDate: forecast!.stormStartDate,
       }),
+      ...(source ? { source } : {}),
+      ...(source === "open_meteo" ? { modelEstimate: true } : {}),
     });
   }
 
@@ -604,6 +621,9 @@ async function runTrigger(startedAt: Date): Promise<TriggerResult> {
           resort: { slug: a.slug, name: a.resortName, url },
           inches: a.newSnow,
           kind: forecast ? "forecast" : "measured",
+          // Additive: `kind` stays "measured" for every report alert; `source`
+          // says whether the report was a station reading or a model estimate.
+          ...(forecast || !a.source ? {} : { source: a.source }),
           measuredAt: (forecast ? null : snowMeasuredAt.get(a.resort_id)) ?? startedAt.toISOString(),
           url,
           threshold: a.threshold,
