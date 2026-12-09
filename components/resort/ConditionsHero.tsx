@@ -67,7 +67,7 @@ export function ConditionsHero({
           <span className="font-display font-black text-5xl leading-none text-alpen tracking-[-0.02em] tabular-nums">
             {newSnow24h != null ? `${newSnow24h}"` : "\u2014"}
           </span>
-          <span className="pc-eyebrow mt-2" style={{ fontSize: 10.5 }}>
+          <span className="pc-eyebrow mt-2 text-center" style={{ fontSize: 10.5 }}>
             {newSnowEstimated ? "New snow · model est." : "New snow"}
           </span>
         </div>

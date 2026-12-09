@@ -159,6 +159,15 @@ test("the resort hero's new-snow stat says model est. for a model row only", () 
   assert.match(hero(), / New snow — mph/);
 });
 
+test("the hero's model eyebrow stays centred under its number when it wraps", () => {
+  // "New snow · model est." is wider than the ~102px cell of the two-column
+  // phone layout at 320px; without text-center its second line hangs left.
+  const html = renderToStaticMarkup(createElement(ConditionsHero, { newSnow24h: 10, newSnowEstimated: true }));
+  const eyebrow = html.match(/<span class="([^"]*)"[^>]*>New snow · model est\.<\/span>/);
+  assert.ok(eyebrow, "the new-snow eyebrow moved: update this test");
+  assert.ok(eyebrow[1].split(/\s+/).includes("text-center"), `eyebrow is not centred: ${eyebrow[1]}`);
+});
+
 test("the hub summary marks a model leader and is not called a live summary", () => {
   const summary: HubSummary = {
     count: 2,
