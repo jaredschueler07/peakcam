@@ -27,7 +27,7 @@ function ensoClass(phase: string | undefined): string {
  * the HTML for crawlers and answer engines; the sparkline is decoration on
  * top of the weekly totals the API carries.
  */
-export function PastSeasonsTable({ seasons, threshold, showEnso }: { seasons: PastSeasonPublic[]; threshold: number; showEnso: boolean }) {
+export function PastSeasonsTable({ seasons, threshold, showEnso, modelEstimated = false }: { seasons: PastSeasonPublic[]; threshold: number; showEnso: boolean; /** The rows are weather-model estimates, not station readings. */ modelEstimated?: boolean }) {
   const max = Math.max(1, ...seasons.map((s) => s.totalIn));
   return (
     <div className="overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp">
@@ -50,7 +50,7 @@ export function PastSeasonsTable({ seasons, threshold, showEnso }: { seasons: Pa
             <tr key={s.season.key}>
               <td className="px-3 py-3 font-bold text-ink sm:px-4">
                 {s.season.label}
-                <span className="block text-xs font-normal text-bark">{s.daysMeasured} days measured</span>
+                <span className="block text-xs font-normal text-bark">{s.daysMeasured} days {modelEstimated ? "of model data" : "measured"}</span>
               </td>
               <td className={`${num} px-3 py-3 text-right text-ink`}>{inchesLabel(s.totalIn)}</td>
               <td className={`${num} hidden px-3 py-3 text-right md:table-cell ${s.percentOfNormal != null && s.percentOfNormal >= 100 ? "text-forest" : "text-bark-dk"}`}>

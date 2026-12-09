@@ -51,7 +51,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const description = station
     ? `${resort.name} snow report with base depth, new snow and snow water equivalent measured at the ${station.name} NRCS station, a 7-day history, the forecast and on-mountain reports, each dated to its reading.`
     : `${resort.name} snow report: base depth, new snow and a 7-day history as weather-model estimates (no NRCS station here), with the forecast and on-mountain reports, each dated.`;
-  const title = snowReportTitle(resort.name);
+  const title = snowReportTitle(resort.name, Boolean(station));
   return {
     title: { absolute: title },
     description,
@@ -115,7 +115,7 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
   const snow = resort.snow_report;
   const pageUrl = resortTabUrl(resort.slug, "snow-report");
   const breadcrumb = resortBreadcrumb(resort, "snow-report");
-  const title = snowReportTitle(resort.name);
+  const title = snowReportTitle(resort.name, Boolean(station));
 
   // Freshness for the WebPage node: the report's own timestamp, else the
   // newest history day — never the render time.

@@ -198,8 +198,10 @@ test("partial profiles answer with what exists: summit only, projected opening, 
   assert.match(by["Which ski pass covers Alta Ski Area?"], /^Alta Ski Area is on the Indy Pass, per the pass's published resort lists/);
   assert.equal(
     by["What is the base depth at Alta Ski Area today?"],
-    "As of 5:00 a.m. MT Dec 20, the latest report for Alta Ski Area puts the base at 42 inches (model estimate). 6 inches of new snow fell in the last 24 hours.",
+    // A weather model does not measure snow that "fell"; only the station answer says so.
+    "As of 5:00 a.m. MT Dec 20, the latest report for Alta Ski Area puts the base at 42 inches (model estimate). The same report has 6 inches of new snow in the last 24 hours.",
   );
+  assert.doesNotMatch(by["What is the base depth at Alta Ski Area today?"], /fell|measure|sensor/i);
   assert.ok(!("How much snow does Alta Ski Area get in a typical season?" in by));
 });
 

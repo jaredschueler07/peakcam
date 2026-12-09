@@ -7,6 +7,7 @@ import { getResortElevationFt, getSnowpackHistory, getUserConditions } from "@/l
 import { getWeatherForecast } from "@/lib/weather";
 import { getOpenMeteoForecast } from "@/lib/open-meteo";
 import { resortTabUrl } from "@/lib/resort-pages";
+import { stationFor } from "@/lib/stations";
 
 // GET /resorts/{slug}/snow-report/index.md — the snow-report subpage as
 // markdown (rel="alternate" from the HTML page's Link header). Same shape as
@@ -55,7 +56,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
   const options = optionsFor(catalog, resort);
   const doc = serializeResort(resort, options);
   const conditions = resortConditionsView(resort, { ...options, forecast: stored });
-  const body = snowReportMarkdown(doc, { now: catalog.now, history, forecast, userReportCount48h: userConditions.length, conditions });
+  const body = snowReportMarkdown(doc, { now: catalog.now, history, forecast, userReportCount48h: userConditions.length, conditions, measured: Boolean(stationFor(resort)) });
   const hasOpenMeteo = !isUS || stored.runs.length > 0;
   return new Response(body, {
     headers: {

@@ -386,6 +386,12 @@ export interface SnowReportMarkdownExtras extends MarkdownPageOptions {
   forecast: readonly WeatherPeriod[] | null;
   /** Unflagged on-mountain user reports in the last 48 hours. */
   userReportCount48h: number;
+  /**
+   * False for a resort with no assigned station, whose numbers are
+   * weather-model estimates: the H1 then says "model-estimated conditions",
+   * like the HTML page's title. Omitted → read from the report's own source.
+   */
+  measured?: boolean;
 }
 
 function degrees(value: number | null | undefined): string {
@@ -430,8 +436,9 @@ export function snowReportMarkdown(resort: ResortPublic, extras: SnowReportMarkd
   const base = extras.baseUrl ?? SITE_URL;
   const canonical = `${base}${resortTabPath(resort.slug, "snow-report")}`;
   const snow = resort.snow;
+  const measured = extras.measured ?? snow?.source !== "open_meteo";
   const lines: string[] = [
-    `# ${resort.name} snow report: measured conditions`,
+    `# ${resort.name} snow report: ${measured ? "measured" : "model-estimated"} conditions`,
     "",
     resortSummarySentence(resort, extras),
     "",

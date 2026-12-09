@@ -521,7 +521,7 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
           <section id="conditions-report" className="scroll-mt-20">
             <h2 className="font-heading text-xl font-semibold uppercase tracking-wider text-ink mb-3">Snow Report</h2>
             <div className="bg-cream-50 border border-ink/20 rounded-xl p-6 text-center text-bark text-sm">
-              No snow data available yet. Check back after the first SNOTEL sync.
+              No snow data available yet. Check back after the next data sync.
             </div>
           </section>
         )}

@@ -76,7 +76,7 @@ export default async function AlertsPage() {
           <h2 className="font-display text-xl font-bold text-ink">How alerts work</h2>
           <p className="mt-2 text-sm leading-relaxed text-bark">
             Every morning around 6am Mountain we compare each of your mountains against your threshold two ways: the
-            last 24 hours of observed snowfall (NRCS SNOTEL sensors, or a weather-model estimate where no station
+            last 24 hours of snowfall (measured by NRCS SNOTEL sensors, or estimated by a weather model where no station
             exists) and the 7-day forecast — so you hear about a storm that just landed and one that is about to. One
             email per storm day, nothing on quiet days.{" "}
             <Link href="/methodology" className="font-bold text-ink underline">

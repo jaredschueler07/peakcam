@@ -14,6 +14,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { PastSeasonsTable } from "../components/history/PastSeasonsTable";
+import { SeasonStatTiles } from "../components/history/SeasonStatTiles";
 import { PowderTicker } from "../components/home/PowderTicker";
 import { HubResortTable } from "../components/hubs/HubResortTable";
 import { HubSummaryStrip } from "../components/hubs/HubSummaryStrip";
@@ -23,6 +25,7 @@ import { ConditionsHero } from "../components/resort/ConditionsHero";
 import { NearbyResorts } from "../components/resort/NearbyResorts";
 import { ModelBadge } from "../components/ui/ModelBadge";
 import type { HubSummary } from "../lib/hubs";
+import type { PastSeasonPublic, SeasonStatsPublic } from "../lib/public-api/schema";
 import { MODEL_ESTIMATE_TITLE } from "../lib/snow-source";
 import type { ResortWithData, SnowReportSource } from "../lib/types";
 
@@ -170,6 +173,46 @@ test("a nearby-resort card marks model numbers", () => {
     );
   assert.match(card(true), new RegExp(`Conditions: Good ${MARK.replace(/[()]/g, "\\$&")} Live cams`));
   assert.doesNotMatch(card(), /Model/);
+});
+
+// ── "Measured" and "sensor" are said of a station (snotel) row only ──────────
+
+test("the history page counts model days as model data, station days as measured", () => {
+  const stats = (source: "snotel" | "open_meteo") =>
+    ({
+      source,
+      season: { key: 2027, label: "2026–27", startDate: "2026-10-01" },
+      seasonToDateIn: 120,
+      daysMeasured: 70,
+      snowDays: 22,
+      powderDays: 3,
+      powderDayThresholdIn: 8,
+      currentBaseIn: 40,
+      deepestBase: null,
+      percentOfNormal: { thirtyYear: null, recentDecade: null, normalToDateIn: null, recentNormalToDateIn: null, normalYears: null, recentYears: null, baselineNote: null },
+      lastYear: null,
+      trend: { last7In: 4, prior7In: 2, direction: "rising" },
+    }) as unknown as SeasonStatsPublic;
+  const tiles = (source: "snotel" | "open_meteo") => visibleText(renderToStaticMarkup(createElement(SeasonStatTiles, { stats: stats(source) })));
+  assert.match(tiles("open_meteo"), /70 days of model data · 22 snow days/);
+  assert.doesNotMatch(tiles("open_meteo"), /measured/i);
+  assert.match(tiles("snotel"), /70 days measured · 22 snow days/);
+
+  const season = { season: { key: 2026, label: "2025–26", startDate: "2025-10-01" }, daysMeasured: 180, totalIn: 300, percentOfNormal: null, snowDays: 60, powderDays: 9, maxStorm: null, deepestBase: null, enso: null, weeklyCumulativeIn: [] } as unknown as PastSeasonPublic;
+  const table = (modelEstimated?: boolean) => visibleText(renderToStaticMarkup(createElement(PastSeasonsTable, { seasons: [season], threshold: 8, showEnso: false, modelEstimated })));
+  assert.match(table(true), /2025–26 180 days of model data/);
+  assert.match(table(false), /2025–26 180 days measured/);
+  assert.match(table(), /2025–26 180 days measured/);
+  assert.match(code("app/resorts/[slug]/history/page.tsx"), /history\.source === "snotel" \? "Measured snowfall" : history\.source === "open_meteo" \? "Model-estimated snowfall" : "Snowfall"/);
+});
+
+test("pages that cover model resorts too do not promise measured or sensor data in their body copy", () => {
+  assert.doesNotMatch(code("components/resort/ResortDetailPage.tsx"), /first SNOTEL sync/);
+  assert.doesNotMatch(code("app/alerts/page.tsx"), /observed snowfall/);
+  assert.match(code("app/alerts/page.tsx"), /measured by NRCS SNOTEL sensors, or estimated by a weather model/);
+  assert.doesNotMatch(code("app/ask/route.ts"), /measured snow/);
+  assert.doesNotMatch(code("app/passes/page.tsx"), /Five passes · measured|what the station measures today/);
+  assert.doesNotMatch(code("app/snow-report/leaderboards/page.tsx"), /Five boards · measured/);
 });
 
 // ── Source scans ─────────────────────────────────────────────────────────────

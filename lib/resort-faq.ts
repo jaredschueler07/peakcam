@@ -206,7 +206,14 @@ function baseDepthQuestion(resort: ResortWithData, station: StationInfo | null |
   } else {
     sentences.push(`As of ${when}, the latest report for ${resort.name} puts the base at ${inchesWord(base)} (${sourceLabel(snow.source)}).`);
   }
-  if (n24 != null && Number.isFinite(n24) && n24 > 0) sentences.push(`${inchesWord(n24)} of new snow fell in the last 24 hours.`);
+  if (n24 != null && Number.isFinite(n24) && n24 > 0) {
+    // "Fell" is a measurement: only the station row says it.
+    sentences.push(
+      snow.source === "snotel"
+        ? `${inchesWord(n24)} of new snow fell in the last 24 hours.`
+        : `The same report has ${inchesWord(n24)} of new snow in the last 24 hours.`,
+    );
+  }
   const pct = publishablePctOfNormal(snow, Boolean(resort.snotel_station_id));
   if (pct != null) sentences.push(`Snow water equivalent is ${pct}% of the station's 1991–2020 median for today's date.`);
   return { question: `What is the base depth at ${resort.name} today?`, answer: sentences.join(" ") };
