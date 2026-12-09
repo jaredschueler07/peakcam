@@ -173,6 +173,13 @@ function discoveryLinkHeader(markdownPath: string): string {
   ].join(", ");
 }
 
+/**
+ * Where the parked Drop In URLs are rewritten to: a path that no page, route
+ * handler or public file serves, so the request ends in the not-found handling
+ * (tests/drop-in-parked-rewrite.test.ts fails if something appears there).
+ */
+const PARKED_DROP_IN_DESTINATION = "/__parked__/drop-in";
+
 const nextConfig: NextConfig = {
   // No `x-powered-by: Next.js` on every response; it is framework
   // fingerprinting with no benefit to the site.
@@ -285,18 +292,27 @@ const nextConfig: NextConfig = {
     // notFound() while they render, and Next answers a notFound() thrown there
     // with the right status but an empty <html id="__next_error__"> document
     // that only fills in after hydration, so a crawler or a visitor without
-    // JavaScript got a blank 404. Sending both URLs to /404 before the
-    // filesystem is checked serves the prerendered app/not-found.tsx page
-    // instead, the same response as any unknown URL (status 404 included: Next
-    // and Vercel both force it for the /404 path). `beforeFiles` because the
-    // page files exist and would otherwise match first. The flag is inlined at
-    // build time, so this and the pages' own notFound() gate, which stays as
-    // the second line of defence, always agree (lib/drop-in-flag.ts).
+    // JavaScript got a blank 404.
+    //
+    // Both URLs are rewritten, before the filesystem is checked, to a path that
+    // no route serves. The request then falls through to the not-found
+    // handling like any unknown URL: the prerendered app/not-found.tsx page
+    // with status 404, under `next start` and on Vercel alike.
+    //
+    // The destination must not be "/404". That serves the same page, but on
+    // Vercel a rewrite that lands on the /404 file answers 200 (seen on the
+    // PR preview: branded page, status 200), a soft 404; only `next start`
+    // forces the status for that path.
+    //
+    // `beforeFiles` because the page files exist and would otherwise match
+    // first. The flag is inlined at build time, so this and the pages' own
+    // notFound() gate, which stays as the second line of defence, always agree
+    // (lib/drop-in-flag.ts).
     if (process.env.NEXT_PUBLIC_DROP_IN_ENABLED === "true") return [];
     return {
       beforeFiles: [
-        { source: "/drop-in", destination: "/404" },
-        { source: "/resorts/:slug/drop-in", destination: "/404" },
+        { source: "/drop-in", destination: PARKED_DROP_IN_DESTINATION },
+        { source: "/resorts/:slug/drop-in", destination: PARKED_DROP_IN_DESTINATION },
       ],
       afterFiles: [],
       fallback: [],
