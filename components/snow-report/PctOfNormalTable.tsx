@@ -8,7 +8,7 @@ const num = "font-mono text-[13px] font-bold tabular-nums";
  * The leaderboard rows. A Server Component: the order was decided once per
  * ISR render by lib/quotable.ts rankPctOfNormal, there is nothing to hydrate,
  * and the rows are what crawlers and answer engines index. Readable at 375 px:
- * the "measured" column collapses under the resort name on small screens.
+ * the "last checked" column (the sync's time, not the reading's) collapses under the resort name on small screens.
  */
 export function PctOfNormalTable({ rows }: { rows: PctOfNormalEntry[] }) {
   return (
@@ -29,7 +29,7 @@ export function PctOfNormalTable({ rows }: { rows: PctOfNormalEntry[] }) {
               SWE
             </th>
             <th scope="col" className="pc-eyebrow hidden px-4 py-3 text-right md:table-cell">
-              Measured
+              Last checked
             </th>
           </tr>
         </thead>

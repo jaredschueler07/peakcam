@@ -17,7 +17,7 @@ export const revalidate = 3600;
 
 const PAGE_URL = `${SITE_URL}/snow-report/leaderboards`;
 const TITLE = "Ski Resort Snow Leaderboards — Deepest Base, Most Snow, Powder Days | PeakCam";
-const DESCRIPTION = "Five rankings of ski resorts from measured station data: deepest base, most snow in the last 7 days, season snowfall, powder days this season and snowpack percent of normal, each dated to the reading.";
+const DESCRIPTION = "Five rankings of ski resorts from measured station data: deepest base, most snow in the last 7 days, season snowfall, powder days this season and snowpack percent of normal, each dated.";
 
 export const metadata: Metadata = {
   title: { absolute: TITLE },

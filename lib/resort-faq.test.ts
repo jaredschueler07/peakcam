@@ -141,13 +141,32 @@ test("a fully described resort gets every identity question plus the operational
   assert.match(by["Which ski pass covers Alta Ski Area?"], /^Alta Ski Area is on the Ikon Pass and Mountain Collective passes/);
   assert.equal(
     by["What is the base depth at Alta Ski Area today?"],
-    "As of 5:00 a.m. MT Dec 20, the SNOTEL sensor at the Alta station (8,730 ft) measures a 42 inches base at Alta Ski Area. 6 inches of new snow fell in the last 24 hours. Snow water equivalent is 118% of the station's 1991–2020 median for today's date.",
+    "As of 5:00 a.m. MT Dec 20, the latest daily reading from the SNOTEL sensor at the Alta station (8,730 ft) puts the base at 42 inches at Alta Ski Area. 6 inches of new snow fell in the last 24 hours. Snow water equivalent is 118% of the station's 1991–2020 median for today's date.",
   );
   // The operational questions from lib/resort-copy.ts follow, minus the
   // superseded "right now" one.
   assert.ok(questions.includes("Does Alta Ski Area have live webcams?"));
   assert.ok(questions.includes("Where does Alta Ski Area's snow data come from?"));
   assert.ok(!questions.some((q) => /have right now\?$/.test(q)));
+});
+
+// audit #4: "As of" is PeakCam's last check of the station. The reading is the
+// station's once-a-day value; the answer names its day when the report carries one.
+test("the base-depth answer names the station reading's own day when it is known and never says the sensor measured at the sync time", () => {
+  const Q = "What is the base depth at Alta Ski Area today?";
+  const known = Object.fromEntries(buildResortFaqPage(resort({ snow_report: snow({ observed_date: "2026-12-19" }) }), NOW, EXTRAS).map((f) => [f.question, f.answer]));
+  assert.equal(
+    known[Q],
+    "As of 5:00 a.m. MT Dec 20, the latest daily reading from the SNOTEL sensor at the Alta station (8,730 ft) puts the base at 42 inches at Alta Ski Area. The reading is for Dec 19. 6 inches of new snow fell in the last 24 hours. Snow water equivalent is 118% of the station's 1991–2020 median for today's date.",
+  );
+  const unknown = Object.fromEntries(buildResortFaqPage(resort(), NOW, EXTRAS).map((f) => [f.question, f.answer]));
+  assert.doesNotMatch(unknown[Q], /The reading is for/);
+  const noStationName = Object.fromEntries(buildResortFaqPage(resort({ snow_report: snow({ observed_date: "2026-12-19" }) }), NOW, { ...EXTRAS, station: null }).map((f) => [f.question, f.answer]));
+  assert.match(noStationName[Q], /^As of 5:00 a\.m\. MT Dec 20, the latest daily reading from the SNOTEL sensor puts the base at 42 inches at Alta Ski Area\. The reading is for Dec 19\./);
+  for (const answer of [known[Q], unknown[Q], noStationName[Q]]) assert.doesNotMatch(answer, /measures/);
+  // A model row has no reading day to name, even with a stray one on the report.
+  const model = Object.fromEntries(buildResortFaqPage(resort({ snotel_station_id: null, snow_report: snow({ source: "open_meteo", pct_of_normal: null, swe_in: null, observed_date: "2026-12-19" }) }), NOW, { ...EXTRAS, station: null, normals: null }).map((f) => [f.question, f.answer]));
+  assert.doesNotMatch(model[Q], /The reading is for|daily reading/);
 });
 
 test("missing data drops a question instead of emitting a placeholder", () => {

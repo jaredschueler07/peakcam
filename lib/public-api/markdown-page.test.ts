@@ -151,7 +151,7 @@ test("the resort summary sentence is dated, labelled by source, and uses the nar
   const sentence = resortSummarySentence(resort());
   assert.equal(
     sentence,
-    "As of 5:00 AM MT on Dec 20, 2026, Breckenridge measures a 42 in base, 6 in of new snow in the last 24 hours and 11 in over 48 hours (SNOTEL, Hoosier Pass, 11,400 ft). Snow water equivalent is 118% of the station's 1991-2020 median for today's date. Conditions rating: great; powder, fresh. Expect clear skies today.",
+    "As of 5:00 AM MT on Dec 20, 2026, the latest SNOTEL daily reading for Breckenridge shows a 42 in base, 6 in of new snow in the last 24 hours and 11 in over 48 hours (SNOTEL, Hoosier Pass, 11,400 ft). Snow water equivalent is 118% of the station's 1991-2020 median for today's date. Conditions rating: great; powder, fresh. Expect clear skies today.",
   );
 });
 
@@ -178,15 +178,31 @@ test("a model-estimated resort says so and never claims a station", () => {
   assert.match(md, /As of 5:00 AM MT on Dec 20, 2026, Whistler Blackcomb has a 80 in base and 3 in of new snow in the last 24 hours \(weather-model estimate\)\./);
   assert.ok(!md.includes("SNOTEL,"), "no station label on a model resort");
   assert.match(md, /\| New snow, 48 h \| n\/a \| weather-model estimate \|/);
+  // A model estimate observes nothing: the Observed cell is n/a, the Fetched cell is the sync instant.
+  assert.match(md, /^\| Base depth \| 80 in \| weather-model estimate \| n\/a \| 2026-12-20T12:00:00\.000Z \|$/m);
+  assert.doesNotMatch(md, /Whistler Blackcomb measures|daily reading/);
+});
+
+test("the snow table prints two times per number: the station reading's day and PeakCam's last read", () => {
+  const day = "2026-12-19T23:59:59.000Z";
+  const withDay = <T extends object>(x: T) => ({ ...x, fetchedAt: AT, observedAt: day });
+  const base = resort().snow!;
+  const md = resortMarkdown(resort({ snow: { ...base, baseDepth: withDay(base.baseDepth), newSnow24h: withDay(base.newSnow24h), newSnow48h: withDay(base.newSnow48h), swe: withDay(base.swe), pctOfNormal: withDay(base.pctOfNormal), observedAt: day } }));
+  assert.ok(md.includes("| Measure | Value | Source | Observed (UTC day) | Fetched (UTC) |"));
+  assert.ok(!md.includes("Measured at (UTC)"));
+  // Day resolution only: the end-of-day stamp's clock is not printed as if it were a reading time.
+  assert.ok(md.includes("| Base depth | 42 in | SNOTEL, Hoosier Pass, 11,400 ft | 2026-12-19 | 2026-12-20T12:00:00.000Z |"));
+  assert.ok(!md.includes("23:59:59"));
 });
 
 test("resortMarkdown carries the table, season, cams with capture provenance, links and attribution", () => {
   const md = resortMarkdown(resort());
   const lines = md.split("\n");
   assert.equal(lines[0], "# Breckenridge, Colorado: snow report and webcams");
-  assert.match(lines[2], /^As of 5:00 AM MT on Dec 20, 2026, Breckenridge measures/);
+  assert.match(lines[2], /^As of 5:00 AM MT on Dec 20, 2026, the latest SNOTEL daily reading for Breckenridge shows/);
 
-  assert.ok(md.includes("| Base depth | 42 in | SNOTEL, Hoosier Pass, 11,400 ft | 2026-12-20T12:00:00.000Z |"));
+  // The hand-built fixture predates observedAt / fetchedAt: reading day unknown, fetch time from the legacy measuredAt.
+  assert.ok(md.includes("| Base depth | 42 in | SNOTEL, Hoosier Pass, 11,400 ft | n/a | 2026-12-20T12:00:00.000Z |"));
   assert.ok(md.includes("| Snow water equivalent | 9.5 in |"));
   assert.ok(md.includes("| Percent of normal | 118% |"));
   assert.ok(md.includes("7-day trend: rising; outlook: more snow."));
@@ -286,6 +302,8 @@ test("resortMarkdown adds the Status and freshness section when the P6 contract 
   assert.match(md, /\| Lifts open \| 7 \| operator \| 2026-12-20T17:00:00\.000Z \| live \(1 h\) \|/);
   assert.match(md, /\| Base depth \(measured\) \| 60 in \| snotel \| 2026-12-20T12:00:00\.000Z \| recent \(6 h\) \|/);
   assert.match(md, /\| Runs total \| 119 \| profile \| static \| recent \|/);
+  assert.ok(md.includes("| Field | Value | Source | Observed or last checked (UTC) | Freshness |"));
+  assert.match(md, /Recommendable today: yes\. operator feed \(1 h old\): 7 of 11 lifts open; base 60 in \(snotel, recent, checked 6 h ago\)/);
   assert.match(md, /Recommendable today: yes\. operator feed \(1 h old\): 7 of 11 lifts open; base 60 in/);
   assert.match(md, /schema https:\/\/www\.peakcam\.io\/\.well-known\/schemas\/resort-conditions-v1\.json/);
   assert.doesNotMatch(resortMarkdown(resort(), { now: new Date(AT) }), /Status and freshness/);
@@ -316,7 +334,7 @@ test("snowReportMarkdown: today's table, dated history, forecast with its caveat
   });
   assert.match(md, /^# Breckenridge snow report: measured conditions$/m);
   assert.match(md, /^Canonical: https:\/\/www\.peakcam\.io\/resorts\/breckenridge\/snow-report$/m);
-  assert.match(md, /^\| Base depth \| 42 in \| SNOTEL, Hoosier Pass, 11,400 ft \| 2026-12-20T12:00:00\.000Z \|$/m);
+  assert.match(md, /^\| Base depth \| 42 in \| SNOTEL, Hoosier Pass, 11,400 ft \| n\/a \| 2026-12-20T12:00:00\.000Z \|$/m);
   assert.match(md, /^\| 2026-12-19 \| 36 in \| 8\.9 in \| 11\.4 in \| n\/a \/ 4°F \| suspect \|$/m);
   assert.match(md, /Rows are daily readings from NRCS station 531:CO:SNTL/);
   assert.match(md, /^\| Today \| Heavy Snow \| 24°F \/ 12°F \| 6 in \| 90% \|$/m);

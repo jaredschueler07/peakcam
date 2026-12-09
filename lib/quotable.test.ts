@@ -223,30 +223,61 @@ test("resort sentence for a SNOTEL resort with station details", () => {
   });
   assert.equal(
     q.text,
-    "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station (Hoosier Pass, 11,400 ft) reports 1 in. of new snow in 24 h, 3 in. in 48 h, base 12 in., snowpack 85% of normal.",
+    "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station's latest daily reading (Hoosier Pass, 11,400 ft) shows 1 in. of new snow in 24 h, 3 in. in 48 h, base 12 in., snowpack 85% of normal.",
   );
   assert.equal(q.asOf, "2026-10-18T12:00:00.000Z");
   assert.equal(q.href, undefined);
 });
 
+// audit #4: "As of" is when PeakCam last read the station. The reading is the
+// station's once-a-day value and is named by its own day when the report
+// carries one (snow_report.observed_date, lib/provenance.ts).
+test("resort sentence names the reading by its own day and never credits the sync time to the sensor", () => {
+  const known = resortSentence(makeResort("Snowbird", { updated_at: "2026-12-09T00:16:00Z", observed_date: "2026-12-07", new_snow_24h: 0, new_snow_48h: 0, base_depth: 34, swe_in: 8, pct_of_normal: 107 }), NOW, {
+    station: { name: "Snowbird", elevationFt: 9170 },
+  });
+  assert.equal(
+    known.text,
+    "As of 5:16 p.m. MT Dec 8, the Snowbird SNOTEL station's latest daily reading (Dec 7; Snowbird, 9,170 ft) shows 0 in. of new snow in 24 h, 0 in. in 48 h, base 34 in., snowpack 107% of normal.",
+  );
+  assert.equal(known.asOf, "2026-12-09T00:16:00.000Z", "the data clock is still the report's updated_at");
+
+  // Day known, station not in the table: the day alone.
+  const noStation = resortSentence(makeResort("Snowbird", { updated_at: "2026-12-09T00:16:00Z", observed_date: "2026-12-07" }), NOW);
+  assert.match(noStation.text, /^As of 5:16 p\.m\. MT Dec 8, the Snowbird SNOTEL station's latest daily reading \(Dec 7\) shows 1 in\. of new snow in 24 h/);
+
+  // Day unknown: the station alone, as before.
+  const unknownDay = resortSentence(makeResort("Snowbird", { updated_at: "2026-12-09T00:16:00Z" }), NOW, { station: { name: "Snowbird", elevationFt: 9170 } });
+  assert.match(unknownDay.text, /latest daily reading \(Snowbird, 9,170 ft\) shows /);
+
+  for (const q of [known, noStation, unknownDay]) assert.doesNotMatch(q.text, /station (\([^)]*\) )?(reports|measures)|Measured/);
+
+  // A model row never gets a reading day, even if one is on the report.
+  const model = resortSentence(makeResort("Apex", { source: "open_meteo", observed_date: "2026-12-07" }), NOW);
+  assert.doesNotMatch(model.text, /Dec 7|daily reading/);
+  // Nor does a SNOTEL-labelled report on a resort with no station.
+  const orphan = resortSentence(makeResort("Orphan", { observed_date: "2026-12-07" }, { snotel_station_id: null }), NOW);
+  assert.doesNotMatch(orphan.text, /Dec 7/);
+});
+
 test("resort sentence omits the station parenthetical when the station is unknown", () => {
   const q = resortSentence(makeResort("Breckenridge", {}), NOW);
-  assert.match(q.text, /^As of 6:00 a\.m\. MT Oct 18, the Breckenridge SNOTEL station reports 1 in\. of new snow in 24 h/);
+  assert.match(q.text, /^As of 6:00 a\.m\. MT Oct 18, the Breckenridge SNOTEL station's latest daily reading shows 1 in\. of new snow in 24 h/);
   assert.doesNotMatch(q.text, /\(/);
 });
 
 test("resort sentence drops null fields instead of printing them", () => {
   const q = resortSentence(makeResort("Breckenridge", { new_snow_48h: null, base_depth: null, pct_of_normal: null }), NOW);
-  assert.equal(q.text, "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station reports 1 in. of new snow in 24 h.");
+  assert.equal(q.text, "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station's latest daily reading shows 1 in. of new snow in 24 h.");
 
   const only48 = resortSentence(makeResort("Breckenridge", { new_snow_24h: null, base_depth: null, pct_of_normal: null }), NOW);
-  assert.equal(only48.text, "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station reports 3 in. of new snow in 48 h.");
+  assert.equal(only48.text, "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station's latest daily reading shows 3 in. of new snow in 48 h.");
 
   const empty = resortSentence(
     makeResort("Breckenridge", { new_snow_24h: null, new_snow_48h: null, base_depth: null, pct_of_normal: null }),
     NOW,
   );
-  assert.equal(empty.text, "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station has no readings in its latest report.");
+  assert.equal(empty.text, "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station's latest daily reading has no values.");
 });
 
 test("resort sentence suppresses percent-of-normal below 2 in. SWE, outside 10–300, and for model rows", () => {

@@ -232,7 +232,8 @@ function tierCell(f: Field<unknown>): string {
 export function conditionsSection(view: ResortConditionsView, apiUrl: string, baseUrl: string = SITE_URL): string[] {
   const c: ConditionsContract = view.contract;
   const lines: string[] = ["## Status and freshness", "", `**${c.status.value ?? "UNKNOWN"}** — ${view.sentence}`, ""];
-  lines.push("| Field | Value | Source | Observed (UTC) | Freshness |", "| --- | --- | --- | --- | --- |");
+  // For the snow-report fields the time is PeakCam's last read of the source, not the reading's own (audit #4).
+  lines.push("| Field | Value | Source | Observed or last checked (UTC) | Freshness |", "| --- | --- | --- | --- | --- |");
   for (const name of CONDITION_FIELD_NAMES) {
     const f = c[name] as Field<unknown>;
     if (f.value == null) continue;
@@ -276,7 +277,8 @@ export function resortSummarySentence(resort: ResortPublic, opts: MarkdownPageOp
     sentence = `As of ${when}, the latest ${sourceWord(snow.source)} report for ${resort.name} carries no depth or new-snow values ${src}.`;
   } else {
     const list = clauses.length === 1 ? clauses[0] : `${clauses.slice(0, -1).join(", ")} and ${clauses[clauses.length - 1]}`;
-    sentence = `As of ${when}, ${resort.name} ${snow.source === "snotel" ? "measures" : "has"} ${list} ${src}.`;
+    // `when` is PeakCam's last read of the source; a station publishes one reading a day, so the sentence does not date the reading to it.
+    sentence = snow.source === "snotel" ? `As of ${when}, the latest SNOTEL daily reading for ${resort.name} shows ${list} ${src}.` : `As of ${when}, ${resort.name} has ${list} ${src}.`;
   }
   if (snow.pctOfNormal.value != null) {
     sentence += ` Snow water equivalent is ${percent(snow.pctOfNormal.value)} of the station's 1991-2020 median for today's date.`;
@@ -290,11 +292,13 @@ export function resortSummarySentence(resort: ResortPublic, opts: MarkdownPageOp
 }
 
 function snowTable(snow: NonNullable<ResortPublic["snow"]>): string {
+  // Two times per number: the station reading's own day (day resolution, so only the day is printed; n/a for a
+  // model estimate, which observes nothing) and the instant PeakCam last read the source.
   const row = (label: string, m: Measurement, fmt: (v: number | null) => string) =>
-    `| ${mdCell(label)} | ${mdCell(fmt(m.value))} | ${mdCell(sourceLabel(m))} | ${mdCell(m.measuredAt ?? "n/a")} |`;
+    `| ${mdCell(label)} | ${mdCell(fmt(m.value))} | ${mdCell(sourceLabel(m))} | ${mdCell(m.observedAt ? m.observedAt.slice(0, 10) : "n/a")} | ${mdCell(m.fetchedAt ?? m.measuredAt ?? "n/a")} |`;
   return [
-    "| Measure | Value | Source | Measured at (UTC) |",
-    "| --- | --- | --- | --- |",
+    "| Measure | Value | Source | Observed (UTC day) | Fetched (UTC) |",
+    "| --- | --- | --- | --- | --- |",
     row("Base depth", snow.baseDepth, inches),
     row("New snow, 24 h", snow.newSnow24h, inches),
     row("New snow, 48 h", snow.newSnow48h, inches),

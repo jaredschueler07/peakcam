@@ -217,7 +217,7 @@ export default function MethodologyPage() {
         <p className="mb-4">
           Every number on a resort page, and every field in the conditions document the API
           serves (<code className="font-mono text-[13px]">/api/v1/resorts/&#123;slug&#125;/conditions</code>),
-          carries four things beside its value: where it came from, when it was observed, how
+          carries four things beside its value: where it came from, when it was observed or last checked, how
           much to trust it, and a freshness tier. Sources are the resort&apos;s NRCS station, a
           nearby station of another network, the operator&apos;s own published report, a weather
           model, a static catalogue fact, or a value PeakCam derived from others. The tiers are
@@ -319,7 +319,8 @@ export default function MethodologyPage() {
           Sensor syncs run every six hours. Pages rebuild on a rolling hourly window, so
           what you see can be up to an hour older than the database; forecasts are fetched
           when a page regenerates, not on every visit. Each resort page&apos;s structured
-          data carries the timestamp of its latest reading. A dead feed currently pages the
+          data carries the time PeakCam last synced its snow report. A SNOTEL station publishes
+          one reading a day, and the page names that reading&apos;s day. A dead feed currently pages the
           operators — it does not yet put a warning banner on the resort page.
         </p>
 

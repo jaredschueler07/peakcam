@@ -15,6 +15,7 @@ import type { ResortWithData } from "./types";
 import { buildResortFaq, locationSentence, publishablePctOfNormal, type ResortFaqItem } from "./resort-copy";
 import { formatOpeningDate, toPacificDay, type ResortOpening } from "./openings";
 import { formatMountainTime, sourceLabel, type StationInfo } from "./quotable";
+import { reportObservedDate } from "./provenance";
 import {
   formatAcres,
   formatFeet,
@@ -202,7 +203,10 @@ function baseDepthQuestion(resort: ResortWithData, station: StationInfo | null |
   const sentences: string[] = [];
   if (snow.source === "snotel") {
     const where = station?.name ? ` at the ${station.name} station${station.elevationFt != null ? ` (${formatFeet(station.elevationFt)})` : ""}` : "";
-    sentences.push(`As of ${when}, the SNOTEL sensor${where} measures a ${inchesWord(base)} base at ${resort.name}.`);
+    // `when` is PeakCam's last check of the station, not the reading's time: the sensor publishes one value a day, named by its own day when known.
+    sentences.push(`As of ${when}, the latest daily reading from the SNOTEL sensor${where} puts the base at ${inchesWord(base)} at ${resort.name}.`);
+    const readingDay = formatOpeningDate(reportObservedDate(snow, Boolean(resort.snotel_station_id)));
+    if (readingDay) sentences.push(`The reading is for ${readingDay}.`);
   } else {
     sentences.push(`As of ${when}, the latest report for ${resort.name} puts the base at ${inchesWord(base)} (${sourceLabel(snow.source)}).`);
   }

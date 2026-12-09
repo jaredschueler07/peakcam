@@ -83,7 +83,7 @@ export function buildShowcaseCards(resort: Pick<ShowcaseResort, "slug" | "name">
       id: "leaderboards",
       eyebrow: "Leaderboards",
       title: "Who has the most snow",
-      body: "Season snowfall, powder days, deepest base and the most snow in the last seven days, each ranking dated to its reading.",
+      body: "Season snowfall, powder days, deepest base and the most snow in the last seven days, each ranking dated.",
       href: "/snow-report/leaderboards",
       cta: "Open the leaderboards",
     },

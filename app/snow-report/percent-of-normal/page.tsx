@@ -18,7 +18,7 @@ const PAGE_URL = `${SITE_URL}/snow-report/percent-of-normal`;
 const TITLE = "Snowpack percent of normal by resort";
 const DESCRIPTION =
   `Ski resorts ranked by snowpack as a percent of the 1991–2020 median, from NRCS SNOTEL station readings. ` +
-  `Listed only above ${PCT_OF_NORMAL_MIN_SWE_IN} in. of snow water equivalent and inside the ${PCT_OF_NORMAL_MIN}–${PCT_OF_NORMAL_MAX}% band, dated to the reading.`;
+  `Listed only above ${PCT_OF_NORMAL_MIN_SWE_IN} in. of snow water equivalent and inside the ${PCT_OF_NORMAL_MIN}–${PCT_OF_NORMAL_MAX}% band, dated to PeakCam's latest check of each station.`;
 
 export const metadata: Metadata = {
   title: TITLE,
@@ -203,8 +203,8 @@ export default async function PercentOfNormalPage() {
               The median is the station&rsquo;s own: 100% means this station holds exactly as much water in its snowpack
               as it did on this date in a typical year between 1991 and 2020, not that the resort is &ldquo;average&rdquo;
               for the region. A station sits at one fixed elevation, usually mid-mountain, so it can disagree with a
-              resort&rsquo;s own upper-mountain report. Every row is dated to the station reading it came from, in
-              Mountain time; the NRCS feed is synced every six hours.{" "}
+              resort&rsquo;s own upper-mountain report. Every row is dated to PeakCam&rsquo;s latest check of its station, in
+              Mountain time; a station publishes one reading a day and the NRCS feed is synced every six hours.{" "}
               <Link href="/methodology#normals" className="font-bold text-ink underline-offset-2 hover:underline">
                 How the normals are built
               </Link>

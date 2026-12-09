@@ -289,8 +289,9 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
       const { measuredNow: layerRows, ...contract } = envelope;
       const trimmed = { ...doc, measuredNow: doc.measuredNow ?? layerRows, cams: doc.cams.slice(0, MAX_CAMS), schemaVersion: contract.schemaVersion, schemaUrl: contract.schemaUrl, sentence: contract.sentence, meta: contract.meta, data: mcpConditionsData(contract.data) };
       const c = envelope.data;
-      const fieldLine = (label: string, f: { value: unknown; source: string; freshness: { tier: string; ageHours: number | null } }, unit = "") =>
-        f.value == null ? null : `- ${label}: ${f.value}${unit} (${f.source}, ${f.freshness.tier}${f.freshness.ageHours != null ? `, ${f.freshness.ageHours} h old` : ""})`;
+      // `checked`: a snow-report field, whose age is the time since PeakCam last read the source, not the age of the reading.
+      const fieldLine = (label: string, f: { value: unknown; source: string; freshness: { tier: string; ageHours: number | null } }, unit = "", checked = false) =>
+        f.value == null ? null : `- ${label}: ${f.value}${unit} (${f.source}, ${f.freshness.tier}${f.freshness.ageHours != null ? (checked ? `, checked ${f.freshness.ageHours} h ago` : `, ${f.freshness.ageHours} h old`) : ""})`;
       const statusLines = [
         `## Status: ${c.status.value} — ${envelope.sentence}`,
         "",
@@ -299,7 +300,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
           fieldLine(c.liftDay?.state === "scheduled" ? "Lifts marked open by the feed (before first chair, not confirmed turning)" : "Lifts open", c.liftsOpen),
           fieldLine("Lifts total", c.liftsTotal),
           fieldLine("Runs open", c.runsOpen),
-          fieldLine(baseDepthLabel(c.baseDepthIn.source as FieldSource), c.baseDepthIn, " in"),
+          fieldLine(baseDepthLabel(c.baseDepthIn.source as FieldSource), c.baseDepthIn, " in", true),
           fieldLine("Base depth (operator)", c.operatorBaseDepthIn, " in"),
           fieldLine("Blended forecast next 48 h", c.forecastNext48hCm, " cm"),
           fieldLine("Temperature", c.tempF, " °F"),

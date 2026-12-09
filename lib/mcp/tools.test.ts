@@ -542,13 +542,14 @@ test("get_resort_conditions carries the P6 envelope: Alta is OPEN on the operato
   assert.equal(doc.data.forecastNext48hCm.source, "none"); // no stored run for Alta in the fixtures
   assert.equal(doc.meta.freshness.status, "live");
   assert.equal(doc.measuredNow.length, 2);
-  assert.match(doc.sentence, /^As of 10:00 a\.m\. MT Dec 20, Alta is open: 7 of 11 lifts open \(operator feed, 1 h old\); base 60 in\. \(SNOTEL, 6 h old\), 12 in\. of new snow in 24 h \(SNOTEL\)\.$/);
+  assert.match(doc.sentence, /^As of 10:00 a\.m\. MT Dec 20, Alta is open: 7 of 11 lifts open \(operator feed, 1 h old\); base 60 in\. \(SNOTEL, checked 6 h ago\), 12 in\. of new snow in 24 h \(SNOTEL\)\.$/);
   // The envelope's own schema validates the structured result minus the compatibility subset.
   const { schemaVersion, schemaUrl, sentence, meta, data, measuredNow, slug, name, canonicalUrl, apiUrl, attribution, license } = alta.structuredContent as Record<string, unknown>;
   assert.doesNotThrow(() => ResortConditionsSchema.parse({ schemaVersion, schemaUrl, sentence, meta, data, measuredNow, slug, name, canonicalUrl, apiUrl, attribution, license }));
   const md = text(alta);
   assert.match(md, /## Status: OPEN — As of/);
   assert.match(md, /- Lifts open: 7 \(operator, live, 1 h old\)/);
+  assert.match(md, /- Base depth \(measured\): 60 in \(snotel, recent, checked 6 h ago\)/);
   assert.match(md, /- Recommendable today: yes/);
 
   const breck = (await call("get_resort_conditions", { slug: "breckenridge" })).structuredContent as { data: { status: { value: string; source: string }; liftsOpen: { source: string }; reasons: string[] } };

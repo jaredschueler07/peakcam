@@ -16,7 +16,7 @@ export const revalidate = 3600;
 
 const PAGE_URL = `${SITE_URL}${PASS_BASE_PATH}`;
 const TITLE = "Ski Resort Snow Report by Season Pass — Ikon, Epic, Mountain Collective, Indy, Power | PeakCam";
-const DESCRIPTION = "Today's measured snow at every PeakCam resort on the Ikon Pass, Epic Pass, Mountain Collective, Indy Pass and Power Pass: base depth, new snow and live webcams, dated to the reading.";
+const DESCRIPTION = "Today's measured snow at every PeakCam resort on the Ikon Pass, Epic Pass, Mountain Collective, Indy Pass and Power Pass: base depth, new snow and live webcams, dated to the latest check.";
 
 export const metadata: Metadata = {
   title: { absolute: TITLE },

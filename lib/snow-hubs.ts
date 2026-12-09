@@ -184,7 +184,7 @@ export function snowHubTitle(hub: Hub, count: number): string {
 
 export function snowHubDescription(hub: Hub, page: Pick<SnowHubPage, "count" | "reported" | "rows">): string {
   const lead = page.rows.find((r) => r.baseIn != null && r.baseIn > 0);
-  const head = `Today's snow report for every ${hub.label} ski resort PeakCam tracks (${page.count}): base depth and new snow from NRCS SNOTEL stations where one exists, weather-model estimates elsewhere, each dated to its reading.`;
+  const head = `Today's snow report for every ${hub.label} ski resort PeakCam tracks (${page.count}): base depth and new snow from NRCS SNOTEL stations where one exists, weather-model estimates elsewhere, each dated to its latest check.`;
   return lead ? `${head} Deepest base right now: ${lead.name}, ${inches(lead.baseIn!)}.` : head;
 }
 

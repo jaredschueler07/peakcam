@@ -11,7 +11,10 @@
 // Rules:
 // - The timestamp is the newest `updated_at` across the reports the sentence
 //   actually used — never the render time. A sentence rendered from stale
-//   data must say so by carrying the stale time.
+//   data must say so by carrying the stale time. `updated_at` is when
+//   PeakCam's sync last read the source, so no sentence credits that time
+//   to the sensor: a station reading is named by its own day when the
+//   report carries one (lib/provenance.ts), and its age is "checked N h ago".
 // - Mountain time with the zone named, because that is where most of the
 //   catalogue's stations are and because an unlabelled time is unquotable.
 // - Every number is labelled with where it came from: "SNOTEL" for a
@@ -23,6 +26,7 @@ import type { ResortWithData, SnowReport } from "./types";
 import { formatOpeningDate, toPacificDay, type ResortOpening } from "./openings";
 import { publishablePctOfNormal } from "./resort-copy";
 import { sourceLabel } from "./snow-source";
+import { reportObservedDate } from "./provenance";
 
 /** The zone every sentence is dated in. */
 export const QUOTABLE_TIME_ZONE = "America/Denver";
@@ -287,13 +291,16 @@ export function resortSentence(
   const clauses = readingClauses(snow, hasStation);
 
   if (snow.source === "snotel") {
+    // The stamp is PeakCam's last check of the source. The reading is the
+    // station's once-a-day value, so it is named by its own day when known.
     const station = extras.station?.name
-      ? ` (${extras.station.name}${
+      ? `${extras.station.name}${
           extras.station.elevationFt != null ? `, ${Math.round(extras.station.elevationFt).toLocaleString("en-US")} ft` : ""
-        })`
+        }`
       : "";
-    const subject = `the ${resort.name} SNOTEL station${station}`;
-    const body = clauses.length ? `reports ${clauses.join(", ")}` : "has no readings in its latest report";
+    const detail = [formatOpeningDate(reportObservedDate(snow, hasStation)), station].filter(Boolean).join("; ");
+    const subject = `the ${resort.name} SNOTEL station's latest daily reading${detail ? ` (${detail})` : ""}`;
+    const body = clauses.length ? `shows ${clauses.join(", ")}` : "has no values";
     return finish(asOf, [{ text: `${stamp}${subject} ${body}` }]);
   }
 
@@ -348,10 +355,17 @@ function ageClause(ageHours: number | null): string {
   return `, ${Math.round(ageHours)} h old`;
 }
 
+/** For a snow-report number: its age is the time since PeakCam last read the source, not the age of the reading. */
+function checkedClause(ageHours: number | null): string {
+  if (ageHours == null) return "";
+  if (ageHours < 1) return ", checked under an hour ago";
+  return `, checked ${Math.round(ageHours)} h ago`;
+}
+
 /**
  * The quotable status line: "As of 11:00 a.m. MT Dec 20, Alta is open: 7 of
- * 11 lifts open (operator feed, 1 h old); base 42 in. (SNOTEL, 5 h old), 6 in.
- * of new snow in 24 h." The measured base leads; an operator base that
+ * 11 lifts open (operator feed, 1 h old); base 42 in. (SNOTEL, checked 5 h
+ * ago), 6 in. of new snow in 24 h." The measured base leads; an operator base that
  * disagrees is named after it, never instead of it. Dated by the status
  * source's own time when it has one, else by the resort's calendar day.
  */
@@ -392,7 +406,7 @@ export function conditionsStatusSentence(resortName: string, c: StatusSentenceIn
 
   const snow: string[] = [];
   if (c.baseDepthIn.value != null) {
-    snow.push(`base ${inches(c.baseDepthIn.value)} (${contractSourceLabel(c.baseDepthIn.source)}${ageClause(c.baseDepthIn.freshness.ageHours)})`);
+    snow.push(`base ${inches(c.baseDepthIn.value)} (${contractSourceLabel(c.baseDepthIn.source)}${checkedClause(c.baseDepthIn.freshness.ageHours)})`);
     if (c.depthDisagreement) snow.push(`the operator reports ${inches(c.depthDisagreement.operatorIn)}`);
   } else if (c.operatorBaseDepthIn.value != null) {
     snow.push(`base ${inches(c.operatorBaseDepthIn.value)} (operator-reported)`);

@@ -608,7 +608,9 @@ export function recommendToday(input: RecommendInput): { value: boolean; reasons
     );
     return { value: false, reasons };
   }
-  reasons.push(`base ${base.value} in (${base.source}, ${base.freshness.tier}${base.freshness.ageHours != null ? `, ${base.freshness.ageHours} h old` : ""})`);
+  // The snow report's time is when PeakCam last read the source, so its base is "checked N h ago"; an operator base carries the feed's own age.
+  const baseAge = base.freshness.ageHours == null ? "" : base === input.baseDepthIn ? `, checked ${base.freshness.ageHours} h ago` : `, ${base.freshness.ageHours} h old`;
+  reasons.push(`base ${base.value} in (${base.source}, ${base.freshness.tier}${baseAge})`);
   if (isCurrent(input.newSnow24hIn)) reasons.push(`${input.newSnow24hIn.value} in of new snow in 24 h (${input.newSnow24hIn.source})`);
   if (input.rating === "poor") {
     // Names the system: the conditions rating, not the Snow Score's rating, which can read good on the same day.

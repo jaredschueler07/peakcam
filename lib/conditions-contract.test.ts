@@ -251,7 +251,8 @@ test("recommendToday needs OPEN on a usable source and a current base, and withh
   const snow = field(6, "snotel", hoursAgo(5), NOW);
   const yes = recommendToday({ status: open, baseDepthIn: baseDepth, operatorBaseDepthIn: noneField(), newSnow24hIn: snow, rating: "great" });
   assert.equal(yes.value, true);
-  assert.match(yes.reasons[0], /base 42 in \(snotel, recent, 5 h old\)/);
+  // The snow report's age is the time since PeakCam last read the source (audit #4): "checked", never "old".
+  assert.equal(yes.reasons[0], "base 42 in (snotel, recent, checked 5 h ago)");
   assert.match(yes.reasons[1], /6 in of new snow/);
   const closed = recommendToday({ status: field<"CLOSED_TODAY">("CLOSED_TODAY", "operator", hoursAgo(1), NOW), baseDepthIn: baseDepth, operatorBaseDepthIn: noneField(), newSnow24hIn: snow, rating: "great" });
   assert.deepEqual(closed, { value: false, reasons: ["status is CLOSED_TODAY"] });
@@ -264,7 +265,8 @@ test("recommendToday needs OPEN on a usable source and a current base, and withh
   assert.equal(poor.reasons.at(-1), "PeakCam conditions rating is poor");
   const operatorBase = recommendToday({ status: open, baseDepthIn: noneField(), operatorBaseDepthIn: field(30, "operator", hoursAgo(1), NOW), newSnow24hIn: noneField(), rating: null });
   assert.equal(operatorBase.value, true);
-  assert.match(operatorBase.reasons[0], /operator, live/);
+  // An operator base keeps the feed's own age.
+  assert.equal(operatorBase.reasons[0], "base 30 in (operator, live, 1 h old)");
   const staleOperatorBase = recommendToday({ status: open, baseDepthIn: noneField(), operatorBaseDepthIn: field(30, "operator", hoursAgo(80), NOW), newSnow24hIn: noneField(), rating: null });
   assert.deepEqual(staleOperatorBase, { value: false, reasons: ["base depth is stale"] });
   const zeroBase = recommendToday({ status: open, baseDepthIn: field(0, "snotel", hoursAgo(5), NOW), operatorBaseDepthIn: noneField(), newSnow24hIn: noneField(), rating: null });

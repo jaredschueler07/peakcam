@@ -39,6 +39,20 @@ function age(f: Field<unknown>): string {
   return ` ${Math.round(h)} h`;
 }
 
+/**
+ * The chips whose number comes from the snow report. Their time is when
+ * PeakCam's sync last read the source, not when the station took the reading
+ * (a SNOTEL value changes once a day), so they say "checked N h ago".
+ */
+const CHECKED_KEYS: ReadonlySet<keyof ConditionsContract> = new Set<keyof ConditionsContract>(["baseDepthIn", "newSnow24hIn"]);
+
+function checkedAge(f: Field<unknown>): string {
+  const h = f.freshness.ageHours;
+  if (h == null) return "";
+  if (h < 1) return " · checked <1 h ago";
+  return ` · checked ${Math.round(h)} h ago`;
+}
+
 const ROWS: Array<{ key: keyof ConditionsContract; label: string; unit: string }> = [
   { key: "baseDepthIn", label: "Base depth", unit: "″" },
   { key: "newSnow24hIn", label: "24 h new", unit: "″" },
@@ -59,7 +73,11 @@ export function FreshnessLabels({ contract }: { contract: ConditionsContract }) 
         <li
           key={r.key}
           className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[11px] font-bold uppercase tracking-[0.08em] ${TIER_STYLE[r.field.freshness.tier]}`}
-          title={`${r.label}: ${r.field.value}${r.unit} from ${SOURCE_WORD[r.field.source] ?? r.field.source}${r.field.observedAt ? `, observed ${r.field.observedAt}` : ""}; ${r.field.freshness.tier}${age(r.field)}`}
+          title={
+            CHECKED_KEYS.has(r.key)
+              ? `${r.label}: ${r.field.value}${r.unit} from ${SOURCE_WORD[r.field.source] ?? r.field.source}${r.field.observedAt ? `, last checked ${r.field.observedAt}` : ""}; ${r.field.freshness.tier}`
+              : `${r.label}: ${r.field.value}${r.unit} from ${SOURCE_WORD[r.field.source] ?? r.field.source}${r.field.observedAt ? `, observed ${r.field.observedAt}` : ""}; ${r.field.freshness.tier}${age(r.field)}`
+          }
         >
           <span>{r.label}</span>
           <span aria-hidden="true">·</span>
@@ -67,7 +85,7 @@ export function FreshnessLabels({ contract }: { contract: ConditionsContract }) 
           <span aria-hidden="true">·</span>
           <span>
             {r.field.freshness.tier}
-            {age(r.field)}
+            {CHECKED_KEYS.has(r.key) ? checkedAge(r.field) : age(r.field)}
           </span>
         </li>
       ))}

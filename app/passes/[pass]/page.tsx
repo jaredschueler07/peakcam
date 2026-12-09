@@ -108,7 +108,7 @@ export default async function PassPage({ params }: { params: Params }) {
             <h2 id="pass-table-heading" className="font-display text-2xl font-black tracking-[-0.01em] text-ink">
               {page.count ? `All ${page.count} ${info.label} ${page.count === 1 ? "resort" : "resorts"} on PeakCam` : `No ${info.label} resorts yet`}
             </h2>
-            <p className="text-sm text-bark">Deepest base first; resorts without a report last. Dated to the reading, Mountain time.</p>
+            <p className="text-sm text-bark">Deepest base first; resorts without a report last. Dated to PeakCam&rsquo;s latest check of each source, Mountain time.</p>
           </div>
           <div className="mt-3">
             {page.rows.length ? (

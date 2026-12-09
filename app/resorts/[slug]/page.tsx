@@ -9,6 +9,8 @@ import { pickResortTimelapse } from "@/lib/cam-timelapse";
 import { serializeStations } from "@/lib/public-api/serialize";
 import { isModelEstimate, resortSentence } from "@/lib/quotable";
 import { stationFor } from "@/lib/stations";
+import { getLatestSnowpackDays } from "@/lib/supabase";
+import { withObservedDate } from "@/lib/provenance";
 import { ResortAboutSection } from "@/components/resort/ResortAboutSection";
 import { ResortTabs } from "@/components/resort/ResortTabs";
 import { ResortDescription } from "@/components/resort/ResortDescription";
@@ -122,7 +124,10 @@ export default async function ResortPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const resort = await getResortBySlug(slug);
+  // The station reading's own day rides on the report (lib/provenance.ts) for the freshness sentence and the FAQ.
+  // The day read never rejects; without it the copy drops the day.
+  const [loaded, snowpackDays] = await Promise.all([getResortBySlug(slug), getLatestSnowpackDays()]);
+  const resort = loaded && withObservedDate(loaded, snowpackDays);
 
   // return notFound() narrows type — TypeScript knows resort is non-null below
   if (!resort) return notFound();

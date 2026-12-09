@@ -164,7 +164,9 @@ test("Alta: operator lifts, station temperature and wind, the blended 48-hour fo
   assert.equal(doc.meta.localDate, "2026-12-20");
   assert.equal(doc.meta.newestObservationAt, hoursAgo(1));
   assert.equal(doc.measuredNow.length, 2);
-  assert.match(doc.sentence, /^As of 10:00 a\.m\. MT Dec 20, Alta Ski Area is open: 7 of 11 lifts open \(operator feed, 1 h old\); base 60 in\. \(SNOTEL, 5 h old\), 6 in\. of new snow in 24 h \(SNOTEL\)\.$/);
+  // One sentence, two clocks: the operator feed's own age ("1 h old") and the time since PeakCam last read the station ("checked 5 h ago").
+  assert.match(doc.sentence, /^As of 10:00 a\.m\. MT Dec 20, Alta Ski Area is open: 7 of 11 lifts open \(operator feed, 1 h old\); base 60 in\. \(SNOTEL, checked 5 h ago\), 6 in\. of new snow in 24 h \(SNOTEL\)\.$/);
+  assert.ok(d.reasons.includes("base 60 in (snotel, recent, checked 5 h ago)"), d.reasons.join(" | "));
 });
 
 test("Portillo: model-estimated fields, the resort's own day in Santiago, and the off-season sentence", () => {
@@ -177,7 +179,7 @@ test("Portillo: model-estimated fields, the resort's own day in Santiago, and th
   assert.equal(doc.data.percentOfNormal.source, "none");
   assert.equal(doc.data.snowQuality.source, "none");
   assert.deepEqual(doc.meta.sources, ["operator", "model", "profile"]);
-  assert.match(doc.sentence, /^As of Dec 20, Ski Portillo is closed for the season: closed Oct 5; base 20 in\. \(model estimate, 5 h old\), 3 in\. of new snow in 24 h \(model estimate\)\.$/);
+  assert.match(doc.sentence, /^As of Dec 20, Ski Portillo is closed for the season: closed Oct 5; base 20 in\. \(model estimate, checked 5 h ago\), 3 in\. of new snow in 24 h \(model estimate\)\.$/);
   assert.equal(doc.meta.freshness.status, "recent");
 });
 
@@ -202,13 +204,13 @@ test("operatorReportFromRow normalises numeric strings and nulls; buildResortCon
   assert.ok(contract.depthDisagreement);
   assert.equal(contract.depthDisagreement!.differencePct, 37);
   const s = conditionsStatusSentence(ALTA.name, contract, "2026-12-20");
-  assert.match(s.text, /base 60 in\. \(SNOTEL, 5 h old\), the operator reports 95 in\./);
+  assert.match(s.text, /base 60 in\. \(SNOTEL, checked 5 h ago\), the operator reports 95 in\./);
 });
 
 test("pre-season and closed-today sentences name the date or the lift count", () => {
   const vail = envelopeFor(VAIL);
   // Dated by the resort's own day, not by the opening row's update time.
-  assert.equal(vail.sentence, "As of Dec 20, Vail Mountain has not opened for the season: confirmed opening Dec 26; base 42 in. (SNOTEL, 5 h old), 6 in. of new snow in 24 h (SNOTEL).");
+  assert.equal(vail.sentence, "As of Dec 20, Vail Mountain has not opened for the season: confirmed opening Dec 26; base 42 in. (SNOTEL, checked 5 h ago), 6 in. of new snow in 24 h (SNOTEL).");
   assert.equal(vail.data.status.observedAt, null);
   assert.equal(vail.data.status.freshness.tier, "recent");
   const closed = serializeConditions(LOVELAND, { now: NOW, opening: OPENINGS["id-loveland"], operator: operatorRow("id-loveland", { lifts_open: 0, lifts_scheduled: 0, lifts_hold: 0, lifts_closed: 9, lifts_total: 9 }), observationStations: [] });
