@@ -19,8 +19,8 @@ const METRIC_LEGEND: Record<
   Exclude<MapMetric, "conditions">,
   { title: string; max: string }
 > = {
-  baseDepth: { title: "Base depth", max: '100"+' },
-  snow24h: { title: "24h snow", max: '20"+' },
+  baseDepth: { title: "Base depth", max: "100″+" },
+  snow24h: { title: "24h snow", max: "20″+" },
 };
 
 interface MapLegendProps {

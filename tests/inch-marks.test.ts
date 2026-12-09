@@ -5,9 +5,10 @@
 // the hub storm banner while 72 other places on the same page used ″.
 //
 // This scan fails when a component prints a number followed by a straight
-// quote, in either of the two ways the codebase wrote it:
+// quote, in any of the ways the codebase wrote it:
 //   JSX text        {snow.base_depth}&quot;   or   0&quot;
-//   template string `${snow.base_depth}"`
+//   template string `${snow.base_depth}"`   or   `${n}"+`
+//   quoted string   '100"+'
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -31,6 +32,24 @@ const ALLOWED: Record<string, string> = {
   // The alerts pages are being edited on another branch of the same audit; one <option> label is left.
   "components/alerts/AlertManagePage.tsx": "owned by the alerts change",
 };
+// Not listed, because no pattern below can see it: components/map/MapView.tsx
+// appends a lone '"' to the number in the marker's MapLibre text expression.
+// The canvas draws it from the map style's glyph set, which may lack U+2033.
+
+/**
+ * Whether `text` holds a straight quote that follows `before` (a digit, a `}`)
+ * and does not close a quotation opened earlier in `text`: true for `100"+`
+ * and `6" to 12"`, false for `width="14"` and `"${needle}"`.
+ */
+function unpairedQuoteAfter(text: string, before: RegExp): boolean {
+  let open = false;
+  for (let at = 0; at < text.length; at++) {
+    if (text[at] !== '"') continue;
+    if (!open && at > 0 && before.test(text[at - 1])) return true;
+    open = !open;
+  }
+  return false;
+}
 
 /** The straight-quote inch marks in a source file, as short excerpts. */
 export function straightQuoteInchMarks(source: string): string[] {
@@ -41,10 +60,20 @@ export function straightQuoteInchMarks(source: string): string[] {
   }
   // `${expr}"` closing a template string.
   for (const match of source.matchAll(/\$\{[^}`]*\}"`/g)) hits.push(match[0]);
+  // `${expr}"+`: the quote is followed by more of the template string. Read
+  // from the backtick before it, so `[data-mode="${mode}"]` is left alone.
+  for (const match of source.matchAll(/\$\{[^}`]*\}"(?!`)/g)) {
+    const from = source.lastIndexOf("`", match.index);
+    if (from >= 0 && unpairedQuoteAfter(source.slice(from + 1, match.index + match[0].length), /\}/)) hits.push(match[0]);
+  }
+  // '100"+': a single-quoted string, where the straight quote needs no escape.
+  for (const match of source.matchAll(/'[^'\n]*\d"[^'\n]*'/g)) {
+    if (unpairedQuoteAfter(match[0], /\d/)) hits.push(match[0]);
+  }
   return hits;
 }
 
-test("straightQuoteInchMarks finds both spellings and leaves real quotations alone", () => {
+test("straightQuoteInchMarks finds every spelling and leaves real quotations alone", () => {
   assert.equal(straightQuoteInchMarks("<span>{p.snowInches}&quot;</span>").length, 1);
   assert.equal(straightQuoteInchMarks("<span>0&quot;</span>").length, 1);
   assert.equal(straightQuoteInchMarks('<div className="pc-eyebrow">Base&quot;</div>').length, 1);
@@ -54,6 +83,19 @@ test("straightQuoteInchMarks finds both spellings and leaves real quotations alo
   // A quoted word is not an inch mark.
   assert.deepEqual(straightQuoteInchMarks("<code>scoredBy: &quot;algorithmic&quot;</code>"), []);
   assert.deepEqual(straightQuoteInchMarks('const label = `tag "${needle}" matched`;'), []);
+
+  // The map legend's scale ends were single-quoted, which neither pattern above saw.
+  assert.deepEqual(straightQuoteInchMarks(`baseDepth: { title: "Base depth", max: '100"+' },`), [`'100"+'`]);
+  assert.deepEqual(straightQuoteInchMarks(`const range = '6" to 12"';`), [`'6" to 12"'`]);
+  assert.deepEqual(straightQuoteInchMarks('const max = `${n}"+`;'), ['${n}"']);
+  assert.deepEqual(straightQuoteInchMarks('const line = `${base}" base, ${fresh}" new`;'), ['${base}"', '${fresh}"']);
+  assert.deepEqual(straightQuoteInchMarks("baseDepth: { title: \"Base depth\", max: '100″+' },"), []);
+  assert.deepEqual(straightQuoteInchMarks("const max = `${n}″+`;"), []);
+  // A quote that closes an attribute or a quotation is not an inch mark.
+  assert.deepEqual(straightQuoteInchMarks('root.querySelector(`[data-mode="${next.mode}"]`)?.focus();'), []);
+  assert.deepEqual(straightQuoteInchMarks(`const icon = '<svg width="14" height="14">';`), []);
+  assert.deepEqual(straightQuoteInchMarks(`pick('a') + "12" + pick('b')`), []);
+  assert.deepEqual(straightQuoteInchMarks(`["concat", ["to-string", ["get", "baseDepth"]], '"']`), [], "MapView's marker expression: see ALLOWED");
 });
 
 test("no component prints inches with a straight quote", () => {
