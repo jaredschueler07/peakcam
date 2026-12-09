@@ -1147,7 +1147,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
       slug: SlugInput.optional().describe("Optional: a resort slug, to fill in its public Atom feed URL."),
     }),
     outputSchema: z.object({
-      thresholdInches: z.number().describe("New snow in 24 h (measured) or storm total (forecast) that fires an alert."),
+      thresholdInches: z.number().describe("New snow in 24 h (latest snow report) or storm total (forecast) that fires an alert."),
       schedule: z.string(),
       manageUrl: z.string().describe("Where a person subscribes and registers webhooks; e-mail verified, no password."),
       channels: z.array(AlertChannelSchema),
@@ -1207,7 +1207,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
       const lines = [
         "# Getting told when it snows (PeakCam powder alerts)",
         "",
-        `Threshold ${doc.thresholdInches} in in 24 h (measured) or as a storm total (forecast); ${doc.schedule}`,
+        `Threshold ${doc.thresholdInches} in in 24 h (latest snow report) or as a storm total (forecast); ${doc.schedule}`,
         `Manage page (subscribe, add webhooks, copy feeds): ${manageUrl}`,
         "",
         ...channels.map((c) => `- **${c.title}** (${c.kind}) — ${c.how} URL: ${c.url} · auth: ${c.authentication}`),

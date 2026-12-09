@@ -942,6 +942,24 @@ test("get_alert_options explains every channel, fills the resort feed, and write
   assert.equal(bad.isError, true);
 });
 
+test("the alert threshold is described against the latest snow report, not as measured", async () => {
+  // Alerts fire on the latest report, which is a weather-model estimate where
+  // there is no station (the schedule line says so); "measured" is a station word.
+  const res = await call("get_alert_options", {});
+  assert.match(text(res), /^Threshold 8 in in 24 h \(latest snow report\) or as a storm total \(forecast\); Checked once a day at 13:00 UTC/m);
+  assert.doesNotMatch(text(res), /\(measured\)/);
+  const tool = buildTools(DATA).find((t) => t.name === "get_alert_options")!;
+  const shape = tool.outputSchema.shape as unknown as { thresholdInches: { description?: string } };
+  assert.equal(shape.thresholdInches.description, "New snow in 24 h (latest snow report) or storm total (forecast) that fires an alert.");
+  // The webhook payload's `kind: "measured"` is a contract value and stays.
+  assert.match(text(res), /"kind":"measured","source":"snotel"/);
+
+  const answer = AskAnswerSchema.parse((await call("ask", { question: "How do I get an alert when it dumps at Alta?" })).structuredContent);
+  assert.equal(answer.intent, "alerts");
+  assert.match(answer.sentence, /; the threshold is 8 in\. in 24 h, in the latest snow report or the forecast, checked daily at 13:00 UTC\.$/);
+  assert.doesNotMatch(answer.sentence, /measured/);
+});
+
 test("get_timelapses returns the 24 h clip and storm reels as links, empty for a resort without clips, unavailable without a reader", async () => {
   const res = await call("get_timelapses", { slug: "breckenridge" });
   assert.notEqual(res.isError, true);
