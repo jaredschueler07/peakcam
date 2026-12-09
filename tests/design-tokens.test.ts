@@ -463,18 +463,24 @@ function brightAlpenText(file: string, source?: string): string[] {
 }
 
 /**
- * The fills, other than solid ink, that can sit behind `text-{colour}` in a
- * file: the `bg-*` classes (at rest or under a variant) of each class string
- * that sets the colour and, when a template sets it in one branch, of the
- * template's fixed classes, which apply with every branch. The other
- * branch's fill never applies with it.
+ * The fills, other than solid ink, that can sit behind `text-{colour}` (at any
+ * alpha) in a file: the colour fills, at rest or under a variant, of each
+ * class string that sets the colour, together with
+ *  - every branch of the template, when its fixed classes set the colour: the
+ *    fixed classes apply with each branch;
+ *  - the template's fixed classes, when one branch sets it. The other branch's
+ *    fill never applies with that branch.
+ * A fill is `bg-` plus a palette colour or an arbitrary value; `bg-transparent`,
+ * `bg-none` and `bg-clip-text` paint nothing behind the text.
  */
 function fillsBehindText(file: string, colour: string, source = readFileSync(file, "utf8")): string[] {
-  const sets = (text: string) => classesOf(text).some(({ utility }) => utility === `text-${colour}`);
-  const fills = (text: string) =>
-    classesOf(text).flatMap(({ variant, utility }) => (utility.startsWith("bg-") && utility !== "bg-ink" ? [variant + utility] : []));
+  const setsColour = new RegExp(`^text-${colour}(?:/\\d+)?$`);
+  const sets = (text: string) => classesOf(text).some(({ utility }) => setsColour.test(utility));
+  const isFill = (utility: string) =>
+    utility.startsWith("bg-") && utility !== "bg-ink" && (utility.startsWith("bg-[") || findToken(utility.slice(3).replace(/\/\d+$/, "")) !== null);
+  const fills = (text: string) => classesOf(text).flatMap(({ variant, utility }) => (isFill(utility) ? [variant + utility] : []));
   const found = classStrings(source, file).flatMap((entry) => [
-    ...(sets(entry.text) ? fills(entry.text) : []),
+    ...(sets(entry.text) ? [...fills(entry.text), ...entry.companions.flatMap(fills)] : []),
     ...entry.companions.filter(sets).flatMap((branch) => [...fills(entry.text), ...fills(branch)]),
   ]);
   return [...new Set(found)];
@@ -512,6 +518,14 @@ test("brightAlpenText and fillsBehindText read variants and a template's fixed c
   assert.deepEqual(fillsBehindText("x.tsx", "alpen-50", link("px-4 py-3 rounded-full", "text-alpen-50 bg-cream-50/10")), ["bg-cream-50/10"]);
   // Solid ink is the surface the tint is for.
   assert.deepEqual(fillsBehindText("x.tsx", "alpen-50", '<p className="bg-ink text-alpen-50" /><p className="bg-ink/90 text-alpen-50" />'), ["bg-ink/90"]);
+
+  // The tint in the fixed classes meets the fill of every branch.
+  assert.deepEqual(fillsBehindText("x.tsx", "alpen-50", link("px-4 py-3 text-alpen-50", "bg-cream-50/10")), ["bg-cream-50/10", "hover:bg-cream-50/10"]);
+  // The tint at an alpha is still the tint.
+  assert.deepEqual(fillsBehindText("x.tsx", "alpen-50", '<a className="text-alpen-50/90 bg-cream-50/10" />'), ["bg-cream-50/10"]);
+  // A bg- utility that paints no colour is not a fill; an arbitrary colour is.
+  assert.deepEqual(fillsBehindText("x.tsx", "alpen-50", '<a className="text-alpen-50 bg-transparent bg-none bg-clip-text" />'), []);
+  assert.deepEqual(fillsBehindText("x.tsx", "alpen-50", '<a className="text-alpen-50 bg-[#3a2c1e]" />'), ["bg-[#3a2c1e]"]);
 });
 
 test("the ink header and ticker set no small text in bright alpen", () => {
@@ -576,6 +590,46 @@ function brightAlpenTextClasses(file: string): string[] {
   );
 }
 
+/** A font-size class under 18.66px, the smallest size WCAG counts as large text when bold. */
+const isSmallTextSize = (utility: string) =>
+  /^text-(?:xs|sm|base|lg)$/.test(utility) || (/^text-\[(\d+(?:\.\d+)?)px\]$/.test(utility) && Number(utility.slice(6, -3)) < 18.66);
+
+/**
+ * Where a file sets bright alpen on small or faded text. Bright alpen is
+ * 3.23:1 to 3.62:1 on the paper: enough for large display text, not for small
+ * text, and an alpha takes it lower still. Each hit is the class string that
+ * sets `text-alpen` at rest, at an alpha, or beside a small font size in the
+ * same string or in the fixed classes of the template it is a branch of. A
+ * hover colour on its own (`hover:text-alpen`) is not text at rest.
+ */
+export function smallBrightAlpenText(source: string, file = "inline.tsx"): string[] {
+  const alpen = (text: string) => classesOf(text).filter(({ utility }) => /^text-alpen(?:\/\d+)?$/.test(utility));
+  const small = (text: string) => classesOf(text).some(({ variant, utility }) => variant === "" && isSmallTextSize(utility));
+  const hits: string[] = [];
+  const check = (setter: string, alongside: string[], where: string) => {
+    const found = alpen(setter);
+    if (found.some(({ utility }) => utility.includes("/"))) hits.push(`${where}: ${setter} (alpha)`);
+    else if (found.some(({ variant }) => variant === "") && [setter, ...alongside].some(small)) hits.push(`${where}: ${setter} (small text)`);
+  };
+  for (const entry of classStrings(source, file)) {
+    check(entry.text, [], entry.where);
+    for (const branch of entry.companions) check(branch, [entry.text], entry.where);
+  }
+  return [...new Set(hits)];
+}
+
+test("smallBrightAlpenText flags an alpha and a small size, and leaves display text and hover colours alone", () => {
+  assert.deepEqual(smallBrightAlpenText('<b className="font-display font-black text-[24px] text-alpen" />'), []);
+  assert.deepEqual(smallBrightAlpenText('<em className="text-alpen italic font-bold">resorts</em>'), []);
+  assert.deepEqual(smallBrightAlpenText('<a className="hover:text-alpen transition-colors" />'), []);
+  assert.equal(smallBrightAlpenText('<span className="ml-1.5 text-[10px] font-bold text-alpen/70" />').length, 1);
+  assert.equal(smallBrightAlpenText('<span className="text-[11px] font-bold text-alpen" />').length, 1);
+  assert.equal(smallBrightAlpenText('<span className="text-sm text-alpen" />').length, 1);
+  // The size in a template's fixed classes counts for the branch that sets the colour.
+  assert.equal(smallBrightAlpenText('<b className={`text-[10px] font-bold ${best ? "text-alpen" : "text-ink"}`} />').length, 1);
+  assert.deepEqual(smallBrightAlpenText('<b className={`font-display text-[24px] ${best ? "text-alpen" : "text-ink"}`} />'), []);
+});
+
 test("small accent text on paper is alpen-dk: bright alpen falls short on both creams and on the leader tint", () => {
   // The compare table marks the leading value's cell with bg-alpen/10 over its cream-50 cell.
   const leaderTint = blend(token("alpen"), 0.1, token("cream-50"));
@@ -595,13 +649,14 @@ test("small accent text on paper is alpen-dk: bright alpen falls short on both c
 test("the webcam health word and the compare leader mark are not bright alpen", () => {
   // components/resort/WebcamGrid.tsx: "Offline at last check" / "Link failing at last check", 11px.
   assert.deepEqual(brightAlpenTextClasses("components/resort/WebcamGrid.tsx"), []);
-  assert.deepEqual(stringsUsing("components/resort/WebcamGrid.tsx", "alpen-dk"), ["text-alpen-dk"]);
+  assert.ok(stringsUsing("components/resort/WebcamGrid.tsx", "alpen-dk").includes("text-alpen-dk"), "the offline word's tone");
 
   // components/compare/ComparePage.tsx. What stays bright is not small text: the
   // resort link's hover colour, the leader's 24px black numeral and "resorts" in
-  // the display heading. The 10px mark beside the numeral is alpen-dk.
+  // the display heading. The 10px mark beside the numeral is alpen-dk. The rule,
+  // not the list, is checked, so adding or removing a display use needs no edit here.
   const compare = "components/compare/ComparePage.tsx";
-  assert.deepEqual(brightAlpenTextClasses(compare), ["hover:text-alpen", "text-alpen", "text-alpen"]);
+  assert.deepEqual(smallBrightAlpenText(readFileSync(compare, "utf8"), compare), []);
   assert.equal(stringsUsing(compare, "alpen-dk").filter((text) => /(^|\s)text-\[10px\](\s|$)/.test(text)).length, 1, "the leader mark");
   // 4.97:1 holds on the cream-50 cell the tint is painted over (on cream it would be 4.46:1).
   assert.match(readFileSync(compare, "utf8"), /className=\{`bg-cream-50 border-dashed border-bark [^`]*`\}\s*>\s*<StatCell /);
