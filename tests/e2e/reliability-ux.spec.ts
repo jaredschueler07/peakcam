@@ -63,6 +63,10 @@ test('home hero, CTA and first resort card are visible without JavaScript', asyn
     await card.evaluate((element) => element.parentElement?.scrollIntoView({ block: 'center' }));
     await expect.poll(() => effectiveOpacity(card)).toBe(1);
     await expect(card).toHaveCSS('transform', 'none');
+    // The live-feed section is in the document flow, not a hidden streamed
+    // segment that only an inline script reveals.
+    await expect(page.getByRole('heading', { level: 2, name: 'Live feeds.' })).toBeVisible();
+    await expect(page.locator('div[hidden][id^="S:"]')).toHaveCount(0);
   } finally {
     await context.close();
   }

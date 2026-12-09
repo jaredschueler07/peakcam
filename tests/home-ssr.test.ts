@@ -5,6 +5,7 @@
 // CSS class, never an inline style.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
@@ -12,6 +13,7 @@ import { PeakHero } from "../components/home/PeakHero";
 import { LiveWebcams } from "../components/home/LiveWebcams";
 import { FeatureShowcase } from "../components/home/FeatureShowcase";
 import { PowderTicker } from "../components/home/PowderTicker";
+import { SnowCams } from "../components/home/SnowCams";
 import type { Cam, ResortWithData } from "../lib/types";
 
 // BrowsePage's favourites hook builds a Supabase browser client while
@@ -194,4 +196,30 @@ test("the ticker's marquee clone is hidden from assistive tech and under reduced
   // The scrolling row itself stops and wraps under Reduce Motion.
   assert.match(html, /motion-safe:animate-ticker motion-reduce:flex-wrap motion-reduce:whitespace-normal/);
   assert.equal(renderToStaticMarkup(createElement(PowderTicker, { rows: [] })), "");
+});
+
+// app/page.tsx mounts the live-feed and snow-forecast sections with no
+// <Suspense> boundary. A boundary there made React deliver each section as a
+// hidden segment after the footer that an inline script swapped in, so
+// "Live feeds" never appeared without JavaScript. That is only safe while
+// neither component suspends, which this pins.
+test("the live-feed and snow-forecast sections render to completion outside a Suspense boundary", () => {
+  // renderToStaticMarkup throws if a component suspends with no boundary above it.
+  const live = renderToStaticMarkup(createElement(LiveWebcams, { cams: [cam()], resortCount: 318 }));
+  assert.match(live, /^<section /);
+  assert.match(live, />Live <em [^>]*>feeds<\/em>\.<\/h2>/);
+
+  const snowing = featuredResort("alpha");
+  snowing.snow_report = { ...snowing.snow_report!, snowing_now: true };
+  const snowCams = renderToStaticMarkup(createElement(SnowCams, { snowCams: [{ cam: cam(), resort: snowing }] }));
+  assert.equal(snowCams, "", "the server has no clock for a snowing-this-hour claim, so the section waits for the browser");
+
+  const page = readFileSync("app/page.tsx", "utf8");
+  assert.match(page, /<LiveWebcams /);
+  assert.match(page, /<SnowCams /);
+  assert.doesNotMatch(page, /<Suspense\b[^>]*>\s*<(?:LiveWebcams|SnowCams)\b/);
+  // What would make them suspend (or bail out of static rendering) later.
+  for (const file of ["components/home/LiveWebcams.tsx", "components/home/SnowCams.tsx"]) {
+    assert.doesNotMatch(readFileSync(file, "utf8"), /useSearchParams|next\/dynamic|\blazy\(|\buse\(/, file);
+  }
 });
