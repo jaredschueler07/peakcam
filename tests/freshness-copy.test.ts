@@ -91,7 +91,7 @@ test("the snow-report page sends a model-only resort to the no-station section, 
 });
 
 test("no page or shared copy claims a row is dated to its reading when it is dated to the sync", () => {
-  const files = ["app/snow-report/[hub]/page.tsx", "app/passes/[pass]/page.tsx", "app/passes/page.tsx", "app/snow-report/percent-of-normal/page.tsx", "app/snow-report/leaderboards/page.tsx", "app/resorts/[slug]/snow-report/page.tsx", "lib/snow-hubs.ts", "lib/passes.ts", "lib/home-showcase.ts"];
+  const files = ["app/snow-report/[hub]/page.tsx", "app/passes/[pass]/page.tsx", "app/passes/page.tsx", "app/snow-report/percent-of-normal/page.tsx", "app/snow-report/leaderboards/page.tsx", "app/resorts/[slug]/snow-report/page.tsx", "lib/snow-hubs.ts", "lib/passes.ts", "lib/home-showcase.ts", "app/llms.txt/route.ts"];
   for (const file of files) {
     const source = readFileSync(join(__dirname, "..", ...file.split("/")), "utf8");
     assert.doesNotMatch(source, /dated to (its|the) reading|Dated to the reading|dated to the station reading/i, file);
