@@ -98,11 +98,13 @@ function providerStillSource(cam: Cam): CameraPreview | null {
 
 /** Card order: editorial rank first (null after every ranked cam), then health, then non-YouTube stills before YouTube posters. */
 const rankOf = (cam: Cam) => (typeof cam.preview_rank === "number" ? cam.preview_rank : Number.MAX_SAFE_INTEGER);
+/** Health for the order: 0 is a passed probe; the health check's -1 ("failed, not counted") ranks with one failure, not ahead of a healthy cam. */
+const failuresOf = (cam: Cam) => Math.abs(cam.consecutive_failures ?? 0);
 
 export function cameraPreviews(cams: readonly Cam[]): CameraPreview[] {
   return availableCameras(cams).filter(cam => cam.card_preview !== false).map(previewSource)
     .filter((item): item is NonNullable<typeof item> => item !== null)
     .sort((a, b) => rankOf(a.cam) - rankOf(b.cam)
-      || (a.cam.consecutive_failures ?? 0) - (b.cam.consecutive_failures ?? 0)
+      || failuresOf(a.cam) - failuresOf(b.cam)
       || Number(a.cam.embed_type === "youtube") - Number(b.cam.embed_type === "youtube"));
 }

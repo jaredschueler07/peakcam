@@ -223,23 +223,44 @@ row (`is_active=false`, `auto_disabled=true`); an auto-disabled row keeps being 
 back on its first healthy check; a manually disabled row (`is_active=false`,
 `auto_disabled=false`) is never written beyond `last_checked_at`.
 
+`cams.consecutive_failures` reads: `0` the last probe passed; `1`, `2`, `3` that many counted
+failures in a row (the third disables the row); `-1` the last probe failed and the failure does
+not count (see "Off-season" below). The site and the API call a cam `live` only at `0`
+(`lib/cam-health.ts` `camLive`), so query "failing now" as `consecutive_failures <> 0`, not `> 0`.
+
 | Cam | Healthy when | Fails with |
 |---|---|---|
 | `youtube` | the watch page says playable, embeddable and live now | `youtube: stream ended`, `youtube: unavailable`, `youtube: login required`, `youtube: not embeddable`, `youtube: not a live stream` |
 | `image` | HTTP 2xx, the body starts with JPEG/PNG/GIF/WebP bytes (or is `image/*` and not markup), and `Last-Modified`, when sent, is at most 5 days old (`IMAGE_STALE_DAYS`) | `image: not an image (<content type>)`, `image: frame N days old`, or the HTTP/TLS error |
 | camstreamer `…/embed/<id>` | the YouTube stream the embed page currently serves is live | `camstreamer → youtube: …` |
 | ipcamlive player | the provider's stream-state endpoint reports a stream | `ipcamlive: no stream` |
+| Brownrice player (`player.brownrice.com`, `liveN.brownrice.com`) | the snapshot `player.brownrice.com/snapshot/<stream>` is not the provider's "Invalid webcam name." page, and the player page answers below 400 | `brownrice: invalid webcam name`, or the HTTP/TLS error |
 | other `iframe` / `link` | HTTP status below 400 | the HTTP/TLS error |
 
 - **A probe that cannot reach a verdict never counts.** If the YouTube watch page cannot be
   fetched or read (network error, consent or "not a bot" page, missing fields), the row is judged
   on oEmbed as before and logged "liveness unknown". Same for a camstreamer page with no YouTube
   id in it (the `/embed/<a>/<b>` and `/live/stream/<n>` forms do not expose one) and for an image
-  with no `Last-Modified` header.
+  with no `Last-Modified` header. A Brownrice snapshot fails a row only on a 2xx answer that is
+  not a picture and contains "Invalid webcam name" (a deleted stream name; the player page
+  itself still answers 200). A picture, an error status, any other page or a network error is
+  no verdict, and the row is judged on the player page as before. One extra GET per Brownrice
+  row per run.
 - **Off-season.** At a resort that is out of season (`isOffSeasonAt`, the same months as
-  `lib/map-utils` `isOffSeason`), "no stream" and "frame N days old" are recorded but not counted:
-  operators switch cameras off for the summer. A dead YouTube id counts in any season, because
-  the id never returns; a restarted stream gets a new one.
+  `lib/map-utils` `isOffSeason`), "no stream", "invalid webcam name" and "frame N days old" are
+  recorded and shown as offline, but not counted: operators switch cameras off for the summer.
+  A row whose counter is `0` gets `consecutive_failures = -1` (`UNCOUNTED_FAILURE`), so the cam
+  stays listed, reads "Offline at last check" on the site and `live: false` in the API, and is
+  never auto-disabled for it. The mark is not a counted failure: the first failure that does
+  count (the season starts, or the failure becomes an HTTP/TLS error) writes `1`, and it still
+  takes three counted failures in a row to disable, exactly as before the mark existed. A
+  healthy probe writes `0`. A row that already has counted failures, an auto-disabled row and a
+  manually disabled row are written as before (timestamp only). If the database ever refuses
+  the `-1`, the run logs `WARN not-counted mark refused …` and records the timestamp alone.
+  A dead YouTube id counts in any season, because the id never returns; a restarted stream gets
+  a new one. Before the mark existed such a row kept `0` and read as live (Portillo on
+  2026-12-09: six of six "live" with five dark streams). `/api/v1/status` counts these rows as not live, so its
+  cam check can read `degraded` (below 90 % live) while many resorts are out of season.
 - **Why (2026-11-20).** oEmbed answers 200 for any video that still exists, so 92 of 264 active
   YouTube rows were ended streams shown as live; 21 active image rows had a frame between 10
   days and 11 months old; three returned an HTML page with status 200.

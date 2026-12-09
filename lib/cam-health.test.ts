@@ -10,6 +10,8 @@ test("camLive: null until checked, false on any failure or auto-disable, true on
   assert.equal(camLive({ auto_disabled: false, consecutive_failures: 0, last_checked_at: CHECKED }), true);
   assert.equal(camLive({ auto_disabled: false, consecutive_failures: 1, last_checked_at: CHECKED }), false);
   assert.equal(camLive({ auto_disabled: false, consecutive_failures: 2, last_checked_at: CHECKED }), false);
+  // The health check's "failed, not counted" mark (an off-season dark stream).
+  assert.equal(camLive({ auto_disabled: false, consecutive_failures: -1, last_checked_at: CHECKED }), false);
   assert.equal(camLive({ auto_disabled: true, consecutive_failures: 0, last_checked_at: null }), false);
   assert.equal(camLive({ auto_disabled: true, consecutive_failures: 0, last_checked_at: CHECKED }), false);
 });
