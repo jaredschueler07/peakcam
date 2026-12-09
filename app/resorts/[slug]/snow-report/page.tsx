@@ -229,7 +229,7 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
           <h2 id="history-heading" className="font-display text-2xl font-black tracking-[-0.01em] text-ink">
             Last {history.length || 7} days
           </h2>
-          <HistoryTable rows={history} />
+          <HistoryTable rows={history} hasStation={Boolean(station)} />
         </section>
 
         <section aria-labelledby="forecast-heading">
@@ -269,8 +269,8 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
                 {resort.name} has no NRCS telemetry station, so depth and new-snow figures are weather-model estimates (Open-Meteo), refreshed every six hours. They are a good storm signal, not a ground measurement.
               </>
             )}{" "}
-            <Link href="/methodology#snotel" className="font-bold text-ink underline-offset-2 hover:underline">
-              How PeakCam reads the sensors
+            <Link href={station ? "/methodology#snotel" : "/methodology#limits"} className="font-bold text-ink underline-offset-2 hover:underline">
+              {station ? "How PeakCam reads the sensors" : "How PeakCam covers resorts without a station"}
             </Link>
             .
           </p>
@@ -281,9 +281,10 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
   );
 }
 
-function HistoryTable({ rows }: { rows: SnowHistoryRow[] }) {
+function HistoryTable({ rows, hasStation }: { rows: SnowHistoryRow[]; hasStation: boolean }) {
   if (!rows.length) {
-    return <p className="mt-3 text-[15.5px] text-ink">No daily station history stored for this resort yet.</p>;
+    // A resort with no station has no station history to wait for: its rows are model estimates.
+    return <p className="mt-3 text-[15.5px] text-ink">{hasStation ? "No daily station history stored for this resort yet." : "No daily model estimates stored for this resort yet."}</p>;
   }
   const station = rows[0].station_id;
   return (

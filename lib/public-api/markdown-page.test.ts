@@ -391,6 +391,12 @@ test("snowReportMarkdown: today's table, dated history, forecast with its caveat
   assert.match(snowReportMarkdown(resort({ snow: modelSnow }), quiet), /^# Breckenridge snow report: model-estimated conditions$/m);
   assert.match(snowReportMarkdown(resort({ snow: null }), { ...quiet, measured: false }), /^# Breckenridge snow report: model-estimated conditions$/m);
   assert.match(snowReportMarkdown(resort(), { ...quiet, measured: true }), /^# Breckenridge snow report: measured conditions$/m);
+  // review r1-6: a resort with no station has no station to read about and no station history to wait for.
+  const modelOnly = snowReportMarkdown(resort({ snow: modelSnow }), { ...quiet, measured: false });
+  assert.match(modelOnly, /^- How resorts without a station are covered: https:\/\/www\.peakcam\.io\/methodology#limits$/m);
+  assert.match(modelOnly, /^No daily model estimates stored for this resort yet\.$/m);
+  assert.doesNotMatch(modelOnly, /How the station is read|methodology#snotel|station history/);
+  assert.match(snowReportMarkdown(resort(), quiet), /^- How the station is read: https:\/\/www\.peakcam\.io\/methodology#snotel \(station 531:CO:SNTL, Hoosier Pass\)$/m);
   // No history, no forecast, no report: honest lines, no table.
   const empty = snowReportMarkdown(resort({ snow: null }), { now: new Date(AT), history: [], forecast: null, userReportCount48h: 0 });
   assert.match(empty, /No snow report yet this season\./);

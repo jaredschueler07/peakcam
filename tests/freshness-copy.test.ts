@@ -76,6 +76,20 @@ test("the snow-report page body never labels the sync time as a measurement time
   assert.match(source, /withObservedDate\(loaded, snowpackDays\)/, "the page attaches the reading day before building its copy");
 });
 
+// review r1-6: right after saying a resort "has no NRCS telemetry station", the page linked "How PeakCam reads
+// the sensors", and an empty history read "No daily station history" on a resort that has no station.
+test("the snow-report page sends a model-only resort to the no-station section, not to the sensors", () => {
+  const source = readFileSync(join(__dirname, "..", "app", "resorts", "[slug]", "snow-report", "page.tsx"), "utf8");
+  assert.match(source, /<Link href=\{station \? "\/methodology#snotel" : "\/methodology#limits"\}/);
+  assert.match(source, /\{station \? "How PeakCam reads the sensors" : "How PeakCam covers resorts without a station"\}/);
+  assert.doesNotMatch(source, />\s*How PeakCam reads the sensors\s*</, "the sensors link is not unconditional");
+  assert.match(source, /<HistoryTable rows=\{history\} hasStation=\{Boolean\(station\)\} \/>/);
+  assert.match(source, /hasStation \? "No daily station history stored for this resort yet\." : "No daily model estimates stored for this resort yet\."/);
+  // The section the link points at exists and is the one about resorts without a station.
+  const methodology = readFileSync(join(__dirname, "..", "app", "methodology", "page.tsx"), "utf8");
+  assert.match(methodology, /<H2 id="limits">What PeakCam does not measure<\/H2>\s*<p[^>]*>\s*Resorts outside the NRCS network/);
+});
+
 test("no page or shared copy claims a row is dated to its reading when it is dated to the sync", () => {
   const files = ["app/snow-report/[hub]/page.tsx", "app/passes/[pass]/page.tsx", "app/passes/page.tsx", "app/snow-report/percent-of-normal/page.tsx", "app/snow-report/leaderboards/page.tsx", "app/resorts/[slug]/snow-report/page.tsx", "lib/snow-hubs.ts", "lib/passes.ts", "lib/home-showcase.ts"];
   for (const file of files) {

@@ -408,8 +408,9 @@ function degrees(value: number | null | undefined): string {
   return value == null || !Number.isFinite(value) ? "n/a" : `${Math.round(value)}°F`;
 }
 
-function historyTable(rows: readonly SnowHistoryRow[]): string[] {
-  if (!rows.length) return ["No daily station history stored for this resort yet."];
+function historyTable(rows: readonly SnowHistoryRow[], measured: boolean): string[] {
+  // A resort with no station has no station history to wait for: its rows are model estimates.
+  if (!rows.length) return [measured ? "No daily station history stored for this resort yet." : "No daily model estimates stored for this resort yet."];
   const out = ["| Date | Snow depth | SWE | Precip (accum.) | High / low | QC |", "| --- | --- | --- | --- | --- | --- |"];
   for (const r of rows) {
     out.push(
@@ -464,7 +465,7 @@ export function snowReportMarkdown(resort: ResortPublic, extras: SnowReportMarkd
   }
   lines.push(seasonLine(resort.season), "");
   if (extras.conditions) lines.push(...conditionsSection(extras.conditions, resort.apiUrl, base));
-  lines.push(`## Last ${extras.history.length || 7} days`, "", ...historyTable(extras.history), "");
+  lines.push(`## Last ${extras.history.length || 7} days`, "", ...historyTable(extras.history, measured), "");
   lines.push("## Forecast", "", ...forecastTable(extras.forecast, resort.location.country), "");
   const n = extras.userReportCount48h;
   lines.push(
@@ -481,7 +482,11 @@ export function snowReportMarkdown(resort: ResortPublic, extras: SnowReportMarkd
   lines.push(...subpageLinks(resort, base));
   lines.push(`- API: ${resort.apiUrl}`);
   lines.push(`- Powder feed (Atom): ${resort.canonicalUrl}/powder.xml`);
-  lines.push(`- How the station is read: ${base}/methodology#snotel${station ? ` (station ${station.id}${station.name ? `, ${station.name}` : ""})` : ""}`);
+  lines.push(
+    measured
+      ? `- How the station is read: ${base}/methodology#snotel${station ? ` (station ${station.id}${station.name ? `, ${station.name}` : ""})` : ""}`
+      : `- How resorts without a station are covered: ${base}/methodology#limits`,
+  );
   lines.push("");
   lines.push(attributionBlock(canonical, resort.attribution, resort.license), "");
   return lines.join("\n");
