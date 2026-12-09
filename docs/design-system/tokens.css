@@ -28,6 +28,7 @@
   --pc-snow:       #ffffff;
 
   /* Alpenglow — single hot accent */
+  --pc-alpen-50:   #e2643f;   /* on-ink tint: small alpen text on ink only (4.70:1; --pc-alpen is 4.06:1) */
   --pc-alpen:      #d9552f;   /* persimmon */
   --pc-alpen-dk:   #a93f20;
   --pc-mustard:    #e2a740;   /* secondary accent, for condition=GOOD */

@@ -55,7 +55,11 @@ const config: Config = {
         snow: "#ffffff",
 
         // Alpenglow (persimmon accent)
+        // `alpen-50` is the on-ink tint, in sync with --pc-alpen-50: small
+        // alpen text on ink is 4.06:1, this is 4.70:1. Ink surfaces only; on
+        // cream it is 2.79:1.
         alpen: {
+          50:      "#e2643f",
           DEFAULT: "#d9552f",
           dk:      "#a93f20",
         },

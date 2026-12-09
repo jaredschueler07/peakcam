@@ -31,7 +31,13 @@
   --pc-sky-dk:     #6c8a88;
   --pc-snow:       #ffffff;
 
-  /* Alpenglow */
+  /* Alpenglow
+     --pc-alpen-50 is the on-ink tint of the accent, as bark-50 is for bark:
+     --pc-alpen is 4.06:1 on ink, short of AA for the 13–18px ticker text and
+     the active nav link; this tint is 4.70:1. For small text on ink only,
+     never on paper, where it is 2.79:1 (alpen-dk is the text-safe rust
+     there, 4.99:1 on cream). */
+  --pc-alpen-50:   #e2643f;
   --pc-alpen:      #d9552f;
   --pc-alpen-dk:   #a93f20;
   --pc-mustard:    #e2a740;

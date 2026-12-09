@@ -7,7 +7,9 @@
 //   17b  sixteen buttons, badges and pills (and two icon circles beside them)
 //        set cream-50 on bright alpen #d9552f at 3.62:1. No text colour in the
 //        palette passes on that fill, so text goes on alpen-dk and bright alpen
-//        keeps the large numerals, dots, bars and the logo.
+//        keeps the large numerals, dots, bars and the logo;
+//   17c  alpen text on the ink bar (the powder ticker, the active nav link)
+//        was 4.06:1. alpen-50 is the on-ink tint for it, 4.70:1.
 //
 // The ratios here are computed from tailwind.config.ts, so a token edit that
 // takes a pair under AA fails. The scans keep the hand-kept copies of a hex
@@ -17,8 +19,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import ts from "typescript";
 import config from "../tailwind.config";
+import { PowderTicker } from "../components/home/PowderTicker";
 import { conditionColor } from "../lib/map-utils";
 import type { ConditionRating } from "../lib/types";
 
@@ -401,4 +408,91 @@ test("every class string that puts text on alpen-dk uses a pair that clears AA",
     pairs.filter((found) => found.ratio < AA_TEXT).map((found) => `${found.where}: text-${found.text} on bg-${found.fill} is ${found.ratio.toFixed(2)}:1`),
     [],
   );
+});
+
+// ── 17c: alpen text on ink ───────────────────────────────────────────────────
+
+// alpen-50 is the on-ink tint of the accent: 2.79:1 on cream. A file belongs
+// here only when the text it colours with alpen-50 sits on ink.
+const ON_INK_FILES = ["components/home/PowderTicker.tsx", "components/layout/Header.tsx"];
+
+/** Class strings of a file that colour something with `{prefix}-{colour}`, any variant, any alpha. */
+function stringsUsing(file: string, colour: string): string[] {
+  const uses = new RegExp(`^[a-z]+-${colour}(?:/\\d+)?$`);
+  return classStrings(readFileSync(file, "utf8"), file)
+    .map((entry) => entry.text)
+    .filter((text) => classesOf(text).some(({ utility }) => uses.test(utility)));
+}
+
+test("alpen-50 clears AA on ink, where alpen does not, and is no paper colour", () => {
+  assert.ok(contrast(token("alpen-50"), token("ink")) >= AA_TEXT);
+  assert.equal(contrast(token("alpen-50"), token("ink")).toFixed(2), "4.70");
+  assert.equal(contrast(token("alpen"), token("ink")).toFixed(2), "4.06");
+  // On the cream-50/10 pill of a hovered nav item even the tint falls short,
+  // which is why the current page's item has no pill.
+  assert.ok(contrast(token("alpen-50"), blend(token("cream-50"), 0.1, token("ink"))) < AA_TEXT);
+  for (const paper of ["cream", "cream-50", "cream-dk"]) {
+    assert.ok(contrast(token("alpen-50"), token(paper)) < AA_TEXT, `alpen-50 must stay off ${paper}`);
+  }
+  assert.match(readFileSync("docs/design-system/tokens.css", "utf8"), new RegExp(`--pc-alpen-50:\\s*${token("alpen-50")};`));
+});
+
+test("alpen-50 is used on the ink bars and nowhere else", () => {
+  const users = SOURCES.filter((file) => readFileSync(file, "utf8").includes("alpen-50") && stringsUsing(file, "alpen-50").length > 0);
+  assert.deepEqual(users.sort(), ON_INK_FILES);
+});
+
+test("the ink header and ticker set no small text in bright alpen", () => {
+  // The ticker: label, snowflake and numbers are all the tint.
+  assert.deepEqual(stringsUsing("components/home/PowderTicker.tsx", "alpen").filter((text) => /(^|\s)text-alpen/.test(text)), []);
+  // The header: only the logotype, 20 to 22px black italic, which is large text (3:1).
+  assert.deepEqual(stringsUsing("components/layout/Header.tsx", "alpen").filter((text) => /(^|\s)text-alpen/.test(text)), ["text-alpen"]);
+  assert.match(readFileSync("components/layout/Header.tsx", "utf8"), /<span className="text-alpen">Cam<\/span>/);
+  // The current page's link is the tint alone, with no tinted pill behind it.
+  assert.deepEqual(stringsUsing("components/layout/Header.tsx", "alpen-50"), ["text-alpen-50", "text-alpen-50"]);
+});
+
+test("the ticker's label, snowflake and numbers render in the on-ink tint", () => {
+  const html = renderToStaticMarkup(createElement(PowderTicker, { rows: [{ slug: "alta", name: "Alta", snow24h: 12, modelEstimate: false }] }));
+  assert.match(html, /<span class="[^"]*\btext-alpen-50\b[^"]*">Pow day<\/span>/);
+  assert.match(html, /<span class="[^"]*\btext-alpen-50\b[^"]*">\+12″<\/span>/);
+  // The snowflake is decoration: tinted like the numbers, hidden from screen readers.
+  assert.match(html, /<span aria-hidden="true" class="text-alpen-50 text-lg leading-none">❄<\/span>/);
+  assert.doesNotMatch(html, /class="[^"]*\btext-alpen(?!-50)/);
+});
+
+// The header reads the session in an effect only; any well-formed values do.
+process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://db.test";
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "anon-test";
+
+const ROUTER = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} } as unknown as AppRouterInstance;
+
+/** The header as the server sends it for a visitor on `pathname`. */
+async function headerHtml(pathname: string): Promise<string> {
+  const { Header } = await import("../components/layout/Header");
+  return renderToStaticMarkup(
+    createElement(AppRouterContext.Provider, { value: ROUTER }, createElement(PathnameContext.Provider, { value: pathname }, createElement(Header))),
+  );
+}
+
+test("the current page's nav link carries aria-current and the on-ink tint", async () => {
+  const html = await headerHtml("/compare");
+  const links = [...html.matchAll(/<a ([^>]*)>([^<]*)<\/a>/g)].map((match) => ({ attributes: match[1], label: match[2] }));
+  const current = links.filter((link) => /aria-current=/.test(link.attributes));
+  assert.deepEqual(current.map((link) => link.label), ["Compare"]);
+  assert.match(current[0].attributes, /aria-current="page"/);
+  assert.match(current[0].attributes, /class="[^"]*\btext-alpen-50\b/);
+  assert.doesNotMatch(current[0].attributes, /\bbg-cream-50\/10\b/, "no pill behind the current page");
+  // Every other nav link is cream, not alpen.
+  const other = links.find((link) => link.label === "Snow Report");
+  assert.ok(other);
+  assert.match(other.attributes, /class="[^"]*\btext-cream-50\/80\b/);
+  assert.doesNotMatch(other.attributes, /text-alpen/);
+
+  // A page that is not a nav target marks nothing.
+  assert.doesNotMatch(await headerHtml("/methodology"), /aria-current/);
+
+  // The phone menu only renders while it is open, so its link is read from the source.
+  const source = readFileSync("components/layout/Header.tsx", "utf8");
+  assert.equal(source.match(/aria-current=\{pathname === link\.href \? "page" : undefined\}/g)?.length, 2, "desktop nav and phone menu");
 });
