@@ -373,7 +373,8 @@ test("paragraphs: a state hub in season covers regions, cams, provenance and the
   const [p1, p2, p3] = buildHubParagraphs(COLORADO, coloradoResorts(), WINTER);
   assert.equal(p1, "PeakCam tracks 5 ski resorts in Colorado across 4 regions: Summit County (2), Colorado Rockies (1), Front Range (1) and San Juan Mountains (1). 4 of them have live webcams on PeakCam — 6 cams in all.");
   assert.equal(p2, "4 of the 5 have an assigned NRCS SNOTEL or SCAN station, so their base depth and new snow are sensor readings synced every six hours; the other 1 has no station nearby and uses weather-model estimates (Open-Meteo) instead — each resort page says which.");
-  assert.equal(p3, "Right now the deepest base in Colorado is 62 inches at Wolf Creek Ski Area; the shallowest with snow on the ground is Eldora Mountain Resort at 14 inches. Wolf Creek Ski Area also picked up 9 inches in the last 24 hours, the most in Colorado. Conditions rate great at 1 resort and good at 2 resorts.");
+  // Eldora is the fixture's model-fed resort: its number says so.
+  assert.equal(p3, "Right now the deepest base in Colorado is 62 inches at Wolf Creek Ski Area; the shallowest with snow on the ground is Eldora Mountain Resort at 14 inches (model estimate). Wolf Creek Ski Area also picked up 9 inches in the last 24 hours, the most in Colorado. Conditions rate great at 1 resort and good at 2 resorts.");
 
   // More regions than the sentence shows: the list is truncated with "and others".
   const spread = coloradoResorts().map((resort, i) => ({ ...resort, region: `Region ${i}` }));
@@ -435,6 +436,41 @@ test("paragraphs: off-season replaces the numbers with an honest note and keeps 
   assert.match(late[late.length - 1], /4 of 5 resorts report no base.*still shows 35 inches at Wolf Creek Ski Area/);
 });
 
+/** A hub where no resort has a station: every number is an Open-Meteo estimate. */
+function modelHubResorts(): ResortWithData[] {
+  const bc = { state: "BC", country: "CA", region: "Coast Mountains", snotel_station_id: null };
+  return [
+    makeResort({ ...bc, slug: "shames-mountain", name: "Shames Mountain", cond_rating: "great", snow_report: makeSnow({ base_depth: 68, new_snow_24h: 10, source: "open_meteo" }) }),
+    makeResort({ ...bc, slug: "whistler", name: "Whistler Blackcomb", cond_rating: "good", snow_report: makeSnow({ base_depth: 40, new_snow_24h: 2, source: "open_meteo" }) }),
+  ];
+}
+
+test("paragraphs: a weather-model number is labelled and never said to have been picked up", () => {
+  const p3 = buildHubParagraphs(stateHub("BC"), modelHubResorts(), WINTER)[2];
+  assert.equal(
+    p3,
+    "Right now the deepest base in British Columbia is 68 inches (model estimate) at Shames Mountain; the shallowest with snow on the ground is Whistler Blackcomb at 40 inches (model estimate). Shames Mountain also shows 10 inches in the last 24 hours on the weather model, the most in British Columbia. Conditions rate great at 1 resort and good at 1 resort.",
+  );
+  assert.doesNotMatch(p3, /picked up|measured|sensor/i);
+
+  // A model storm beside a station base: only the model number changes wording.
+  const mixed = coloradoResorts().map((resort) =>
+    resort.slug === "eldora" ? { ...resort, snow_report: makeSnow({ base_depth: 14, new_snow_24h: 11, source: "open_meteo" }) } : resort,
+  );
+  const mixedP3 = buildHubParagraphs(COLORADO, mixed, WINTER)[2];
+  assert.match(mixedP3, /^Right now the deepest base in Colorado is 62 inches at Wolf Creek Ski Area; /);
+  assert.match(mixedP3, /Eldora Mountain Resort shows 11 inches in the last 24 hours on the weather model, the most in Colorado\./);
+  assert.doesNotMatch(mixedP3, /picked up/);
+});
+
+test("paragraphs: off-season, a late base from the model is called an estimate, not a reading", () => {
+  const late = offSeason(modelHubResorts());
+  late[0] = { ...late[0], snow_report: { ...late[0].snow_report!, base_depth: 35 } };
+  const paragraphs = buildHubParagraphs(stateHub("BC"), late, SUMMER);
+  assert.match(paragraphs[paragraphs.length - 1], /The latest model estimate still shows 35 inches at Shames Mountain/);
+  assert.match(buildHubFaq(stateHub("BC"), late, SUMMER)[0].answer, /The latest model estimate still shows 35 inches at Shames Mountain/);
+});
+
 test("paragraphs: 1-inch values and missing numbers never read wrong", () => {
   const thin = [makeResort({ name: "Thin", snow_report: makeSnow({ base_depth: 1, new_snow_24h: 1 }), cond_rating: "fair" })];
   const p3 = buildHubParagraphs(COLORADO, thin, WINTER)[2];
@@ -473,6 +509,25 @@ test("faq: model-fed deepest base says so; a different storm resort is named", (
   );
   const [q1] = buildHubFaq(COLORADO, resorts, WINTER);
   assert.match(q1.answer, /^Eldora Mountain Resort has the deepest base in Colorado right now at 90 inches\. Wolf Creek Ski Area picked up 9 inches in the last 24 hours, the most in Colorado\. That figure is a weather-model estimate/);
+});
+
+test("faq: weather-model numbers are labelled in the answer itself", () => {
+  const [q1] = buildHubFaq(stateHub("BC"), modelHubResorts(), WINTER);
+  assert.equal(
+    q1.answer,
+    "Shames Mountain has the deepest base in British Columbia right now at 68 inches (model estimate). It also shows 10 inches in the last 24 hours on the weather model. Model estimates update every six hours. PeakCam ranks all 2 British Columbia ski resorts by base depth on this page.",
+  );
+  assert.doesNotMatch(q1.answer, /picked up|That reading|NRCS/);
+
+  // Station base, model storm at another resort: the station sentence stays
+  // next to the base it describes and the model number says what it is.
+  const mixed = coloradoResorts().map((resort) =>
+    resort.slug === "eldora" ? { ...resort, snow_report: makeSnow({ base_depth: 14, new_snow_24h: 11, source: "open_meteo" }) } : resort,
+  );
+  assert.equal(
+    buildHubFaq(COLORADO, mixed, WINTER)[0].answer,
+    "Wolf Creek Ski Area has the deepest base in Colorado right now at 62 inches. That reading comes from the resort's assigned NRCS station and updates every six hours. Eldora Mountain Resort shows 11 inches in the last 24 hours on the weather model, the most in Colorado. PeakCam ranks all 5 Colorado ski resorts by base depth on this page.",
+  );
 });
 
 test("faq: off-season is honest, and a late-season base is surfaced instead of denied", () => {

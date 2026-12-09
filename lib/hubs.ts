@@ -1,4 +1,4 @@
-import type { ConditionRating, SnowReport } from "@/lib/types";
+import type { ConditionRating, SnowReport, SnowReportSource } from "@/lib/types";
 
 /**
  * Hub grouping for the /ski-cams pages (growth-audit §2.3 A/B/C) and the
@@ -349,6 +349,8 @@ export interface HubResortStat {
   slug: string;
   name: string;
   value: number;
+  /** `snow_reports.source` of the row the number came from (`open_meteo` = weather-model estimate); null when the row does not carry it. */
+  source: SnowReportSource | null;
 }
 
 export interface HubSummary {
@@ -368,7 +370,7 @@ export interface HubSummaryResortLike {
   slug: string;
   name: string;
   cond_rating: ConditionRating | null;
-  snow_report: Pick<SnowReport, "base_depth" | "new_snow_24h" | "updated_at"> | null;
+  snow_report: (Pick<SnowReport, "base_depth" | "new_snow_24h" | "updated_at"> & { source?: SnowReportSource | null }) | null;
 }
 
 const RATING_RANK: Record<ConditionRating, number> = { great: 3, good: 2, fair: 1, poor: 0 };
@@ -394,7 +396,7 @@ function maxStat<T extends HubSummaryResortLike>(
     const value = pick(resort);
     if (value == null || !Number.isFinite(value) || value <= 0) continue;
     if (!best || value > best.value || (value === best.value && compareText(resort.name, best.name) < 0)) {
-      best = { slug: resort.slug, name: resort.name, value };
+      best = { slug: resort.slug, name: resort.name, value, source: resort.snow_report?.source ?? null };
     }
   }
   return best;

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getAllResorts } from "@/lib/supabase";
 import { getRadarFrames } from "@/lib/weather-radar";
 import { isOffSeason } from "@/lib/map-utils";
+import { isModelEstimate } from "@/lib/snow-source";
 import { FullPageMap } from "./FullPageMap";
 
 import { SITE_URL } from "@/lib/site";
@@ -64,7 +65,7 @@ export default async function MapPage() {
                   {r.name} — {r.region}, {r.state}.{" "}
                   {off
                     ? "Off-season."
-                    : `${r.cond_rating} conditions${base != null ? `, ${base} inch base` : ""}.`}
+                    : `${r.cond_rating} conditions${base != null ? `, ${base} inch base${isModelEstimate(r.snow_report?.source) ? " (model estimate)" : ""}` : ""}.`}
                 </a>
               </li>
             );

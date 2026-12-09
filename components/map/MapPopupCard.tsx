@@ -6,6 +6,8 @@ import type { MouseEvent } from "react";
 import type { ResortWithData, ConditionRating } from "@/lib/types";
 import { isOffSeason, timeAgo, OFF_SEASON_COLOR } from "@/lib/map-utils";
 import { CONDITIONS_LABEL, conditionsTitle } from "@/lib/rating-labels";
+import { isModelEstimate } from "@/lib/snow-source";
+import { ModelBadge } from "@/components/ui/ModelBadge";
 import dynamic from "next/dynamic";
 import { isDropInEnabled, isDropInResort } from "@/lib/drop-in-flag";
 const DropInLink = dynamic(() => import("@/components/drop-in/DropInLink"));
@@ -147,6 +149,7 @@ export default function MapPopupCard({ resort, onViewResort }: MapPopupCardProps
         <span className="font-mono text-bark text-[11px] uppercase tracking-[0.1em]">
           {resort.cams.length} cam{resort.cams.length !== 1 ? "s" : ""}
           {updated && <> · Updated {updated}</>}
+          {isModelEstimate(snow?.source) && <> · <ModelBadge /></>}
         </span>
         <a
           href={resortHref}

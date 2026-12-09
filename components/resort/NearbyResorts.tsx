@@ -4,6 +4,7 @@ import { NEARBY_DEFAULT_MAX_MILES, formatMiles, type NearbyResortSummary } from 
 import { OFF_SEASON_COLOR } from "@/lib/map-utils";
 import { buildCompareHref } from "@/lib/compare-params";
 import { ConditionBadge } from "@/components/ui/Badge";
+import { ModelBadge } from "@/components/ui/ModelBadge";
 
 /** A hub page to link to — label as the link text, href under /ski-cams. */
 export interface HubLink {
@@ -128,6 +129,7 @@ export function NearbyResorts({ resortName, resortSlug, resorts, stateHub, regio
 
                 <div className="mt-3 flex items-center justify-between gap-2">
                   <RatingPill rating={resort.rating} offSeason={offSeason} />
+                  {resort.modelEstimate && <ModelBadge />}
                   <span className="ml-auto text-xs font-bold text-forest">
                     {resort.camCount > 0 ? "Live cams →" : "Snow report →"}
                   </span>

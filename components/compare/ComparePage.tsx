@@ -8,6 +8,7 @@ import { Header } from "@/components/layout/Header";
 import { MAX_COMPARE_RESORTS, buildCompareHref } from "@/lib/compare-params";
 import { isOffSeason, OFF_SEASON_COLOR, parseConditionsString } from "@/lib/map-utils";
 import { conditionsText, conditionsTitle } from "@/lib/rating-labels";
+import { sourceLabel } from "@/lib/snow-source";
 import type { ResortWithData, ConditionRating } from "@/lib/types";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -394,6 +395,15 @@ export function ComparePage({
       values: resorts.map((r, i) => ({
         display: r.snow_report?.new_snow_48h != null ? `${r.snow_report.new_snow_48h}"` : "—",
         isBest: isBestHigh(snow48hVals[i], snow48hVals),
+      })),
+    },
+    {
+      // Where the three numbers above come from: a station reading and a
+      // weather-model estimate are compared side by side, so each says which.
+      label: "SNOW SOURCE",
+      values: resorts.map((r) => ({
+        display: r.snow_report ? sourceLabel(r.snow_report.source) : "—",
+        isBest: false,
       })),
     },
     {

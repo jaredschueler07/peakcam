@@ -32,6 +32,7 @@ import { ResortAlertCapture } from "@/components/alerts/ResortAlertCapture";
 import { NearbyResorts, type NearbyResortsData } from "@/components/resort/NearbyResorts";
 import { HubBreadcrumb, type BreadcrumbItem } from "@/components/hubs/HubBreadcrumb";
 import type { Quotable } from "@/lib/quotable";
+import { isModelEstimate } from "@/lib/snow-source";
 import { CamTimelineStrip } from "@/components/resort/CamTimelineStrip";
 import { TimelapseTile } from "@/components/resort/TimelapseClips";
 import type { CamTimelapseClip } from "@/lib/cam-timelapse";
@@ -463,6 +464,7 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
               currentTemp={weather[0].high ?? weather[0].low}
               feelsLike={weather[0].feelsLike}
               newSnow24h={snow?.new_snow_24h}
+              newSnowEstimated={isModelEstimate(snow?.source)}
               windSpeed={weather[0].windSpeed}
               windDirection={weather[0].windDirection}
               windGust={weather[0].windGust}

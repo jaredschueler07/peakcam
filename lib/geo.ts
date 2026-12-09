@@ -1,4 +1,4 @@
-import type { Cam, ConditionRating, SnowReport } from "@/lib/types";
+import type { Cam, ConditionRating, SnowReport, SnowReportSource } from "@/lib/types";
 
 /**
  * Great-circle distance and the "Nearby resorts" ranking for /resorts/[slug]
@@ -137,6 +137,8 @@ export interface NearbyResortSummary {
   miles: number;
   baseDepth: number | null;
   newSnow24h: number | null;
+  /** Present and true when the two numbers are weather-model estimates (snow_reports.source = 'open_meteo'). */
+  modelEstimate?: true;
   /** Active cams only. */
   camCount: number;
   rating: ConditionRating | null;
@@ -145,7 +147,7 @@ export interface NearbyResortSummary {
 /** The subset of a resort row the summary needs; ResortWithData satisfies it. */
 export interface NearbySummaryResortLike extends NearbyResortLike {
   cond_rating: ConditionRating | null;
-  snow_report: Pick<SnowReport, "base_depth" | "new_snow_24h"> | null;
+  snow_report: (Pick<SnowReport, "base_depth" | "new_snow_24h"> & { source?: SnowReportSource | null }) | null;
 }
 
 const RATINGS = new Set<string>(["great", "good", "fair", "poor"]);
@@ -167,6 +169,7 @@ export function summarizeNearby<T extends NearbySummaryResortLike>(hits: readonl
     miles,
     baseDepth: finiteOrNull(resort.snow_report?.base_depth),
     newSnow24h: finiteOrNull(resort.snow_report?.new_snow_24h),
+    ...(resort.snow_report?.source === "open_meteo" ? { modelEstimate: true as const } : {}),
     camCount: resort.cams.filter((cam) => cam.is_active).length,
     rating: isRating(resort.cond_rating) ? resort.cond_rating : null,
   }));

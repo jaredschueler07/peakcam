@@ -7,7 +7,7 @@ import { SCORE_HISTORY_DAYS } from "@/lib/score";
 import { resortConditionsView } from "@/lib/public-api/conditions";
 import { pickResortTimelapse } from "@/lib/cam-timelapse";
 import { serializeStations } from "@/lib/public-api/serialize";
-import { resortSentence } from "@/lib/quotable";
+import { isModelEstimate, resortSentence } from "@/lib/quotable";
 import { stationFor } from "@/lib/stations";
 import { ResortAboutSection } from "@/components/resort/ResortAboutSection";
 import { ResortTabs } from "@/components/resort/ResortTabs";
@@ -269,12 +269,14 @@ export default async function ResortPage({
   // Build amenityFeature array for snow conditions
   const amenityFeature: object[] = [];
   if (snow) {
+    // A weather-model number says so in its name; a station reading is unchanged.
+    const est = isModelEstimate(snow.source) ? " (weather-model estimate)" : "";
     if (snow.base_depth != null)
-      amenityFeature.push({ "@type": "LocationFeatureSpecification", name: "Base Depth", value: `${snow.base_depth} inches` });
+      amenityFeature.push({ "@type": "LocationFeatureSpecification", name: `Base Depth${est}`, value: `${snow.base_depth} inches` });
     if (snow.new_snow_24h != null)
-      amenityFeature.push({ "@type": "LocationFeatureSpecification", name: "New Snow (24h)", value: `${snow.new_snow_24h} inches` });
+      amenityFeature.push({ "@type": "LocationFeatureSpecification", name: `New Snow (24h)${est}`, value: `${snow.new_snow_24h} inches` });
     if (snow.new_snow_48h != null)
-      amenityFeature.push({ "@type": "LocationFeatureSpecification", name: "New Snow (48h)", value: `${snow.new_snow_48h} inches` });
+      amenityFeature.push({ "@type": "LocationFeatureSpecification", name: `New Snow (48h)${est}`, value: `${snow.new_snow_48h} inches` });
     if (snow.trails_open != null && snow.trails_total != null)
       amenityFeature.push({ "@type": "LocationFeatureSpecification", name: "Trails Open", value: `${snow.trails_open} of ${snow.trails_total}` });
     if (snow.lifts_open != null && snow.lifts_total != null)

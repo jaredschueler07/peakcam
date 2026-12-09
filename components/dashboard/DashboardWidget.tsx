@@ -7,6 +7,8 @@ import { availableCameras, cameraPreview, cameraPreviews } from "@/lib/cam-previ
 import { camDisplayName } from "@/lib/cam-name";
 import { isOffSeason } from "@/lib/map-utils";
 import { CONDITIONS_LABEL, conditionsText } from "@/lib/rating-labels";
+import { isModelEstimate } from "@/lib/snow-source";
+import { ModelBadge } from "@/components/ui/ModelBadge";
 import type { Cam, ConditionRating, ResolvedWidget, Resort, SnowReport, WidgetConfig } from "@/lib/types";
 
 const conditionColors: Record<ConditionRating, { bg: string; text: string; border: string; label: string }> = {
@@ -483,6 +485,8 @@ function ResortBody({
                 </div>
               </div>
             )}
+            {/* On the label line: these numbers are weather-model estimates. */}
+            {isModelEstimate(snow?.source) && <ModelBadge className="self-end" />}
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {showOffSeasonBadge ? (

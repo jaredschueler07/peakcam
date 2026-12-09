@@ -15,8 +15,16 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PowderTicker } from "../components/home/PowderTicker";
+import { HubResortTable } from "../components/hubs/HubResortTable";
+import { HubSummaryStrip } from "../components/hubs/HubSummaryStrip";
+import MapBottomSheet from "../components/map/MapBottomSheet";
+import MapPopupCard from "../components/map/MapPopupCard";
+import { ConditionsHero } from "../components/resort/ConditionsHero";
+import { NearbyResorts } from "../components/resort/NearbyResorts";
 import { ModelBadge } from "../components/ui/ModelBadge";
+import type { HubSummary } from "../lib/hubs";
 import { MODEL_ESTIMATE_TITLE } from "../lib/snow-source";
+import type { ResortWithData, SnowReportSource } from "../lib/types";
 
 /** Markup with the tags and attributes removed: what a reader sees. */
 function visibleText(html: string): string {
@@ -74,6 +82,96 @@ test("the ticker renders nothing without rows", () => {
   assert.equal(renderToStaticMarkup(createElement(PowderTicker, { rows: [] })), "");
 });
 
+// ── Surfaces that print a snow number: a model row carries the mark ──────────
+
+const MARK = "Model (weather-model estimate)";
+
+function resort(source: SnowReportSource, over: Record<string, unknown> = {}): ResortWithData {
+  return {
+    id: `id-${source}`,
+    slug: source === "open_meteo" ? "shames-mountain" : "alta",
+    name: source === "open_meteo" ? "Shames Mountain" : "Alta",
+    state: source === "open_meteo" ? "BC" : "UT",
+    country: source === "open_meteo" ? "CA" : "US",
+    region: "Mountains",
+    lat: 45,
+    lng: -115,
+    cond_rating: "good",
+    cams: [],
+    snow_report: { base_depth: 68, new_snow_24h: 10, new_snow_48h: 12, trails_open: null, trails_total: null, conditions: null, snowing_now: false, source, updated_at: "2026-12-09T06:45:00Z" },
+    ...over,
+  } as unknown as ResortWithData;
+}
+
+test("the map popup and the phone sheet say when the numbers are a model estimate", () => {
+  const popup = (source: SnowReportSource) => visibleText(renderToStaticMarkup(createElement(MapPopupCard, { resort: resort(source) })));
+  assert.match(popup("open_meteo"), new RegExp(`0 cams · Updated .* · ${MARK.replace(/[()]/g, "\\$&")} View resort`));
+  assert.doesNotMatch(popup("snotel"), /Model/);
+
+  const sheet = (r: ResortWithData) => visibleText(renderToStaticMarkup(createElement(MapBottomSheet, { resort: r, onClose() {}, onViewResort() {} })));
+  assert.match(sheet(resort("open_meteo")), /Updated .* · Model estimate$/);
+  assert.doesNotMatch(sheet(resort("snotel")), /Model/);
+  assert.match(sheet(resort("snotel")), /Updated /);
+  // An undated model row still says what it is.
+  const undated = resort("open_meteo");
+  (undated.snow_report as unknown as { updated_at: string | null }).updated_at = null;
+  assert.match(sheet(undated), / Cams Model estimate$/);
+});
+
+test("the resort hero's new-snow stat says model est. for a model row only", () => {
+  const hero = (newSnowEstimated?: boolean) => visibleText(renderToStaticMarkup(createElement(ConditionsHero, { newSnow24h: 10, newSnowEstimated })));
+  assert.match(hero(true), / New snow · model est\. — mph/);
+  assert.match(hero(false), / New snow — mph/);
+  assert.match(hero(), / New snow — mph/);
+});
+
+test("the hub summary marks a model leader and is not called a live summary", () => {
+  const summary: HubSummary = {
+    count: 2,
+    deepestBase: { slug: "alta", name: "Alta", value: 80, source: "snotel" },
+    mostNewSnow24h: { slug: "shames-mountain", name: "Shames Mountain", value: 10, source: "open_meteo" },
+    bestRating: "good",
+    newestReportAt: null,
+  };
+  const html = renderToStaticMarkup(createElement(HubSummaryStrip, { summary, syncLabel: "Last data sync", offSeason: false }));
+  assert.match(html, /<dl[^>]* aria-label="Summary">/);
+  assert.doesNotMatch(html, /Live summary/);
+  const text = visibleText(html);
+  assert.match(text, new RegExp(`Most new snow · 24h 10″ ${MARK.replace(/[()]/g, "\\$&")} Shames Mountain`));
+  assert.match(text, /Deepest base 80″ Alta/);
+});
+
+test("the hub table marks a model row beside the resort name", () => {
+  const html = renderToStaticMarkup(
+    createElement(HubResortTable, {
+      resorts: [resort("snotel"), resort("open_meteo")],
+      placeColumn: "region",
+      linkedRegionSlugs: new Set<string>(),
+      now: new Date(2026, 11, 9, 12),
+    }),
+  );
+  const firstCells = [...html.matchAll(/<tr><td\b[^>]*>([\s\S]*?)<\/td>/g)].map((m) => visibleText(m[1]));
+  assert.deepEqual(firstCells, ["Alta Mountains", `Shames Mountain ${MARK} Mountains`]);
+});
+
+test("a nearby-resort card marks model numbers", () => {
+  const card = (modelEstimate?: true) =>
+    visibleText(
+      renderToStaticMarkup(
+        createElement(NearbyResorts, {
+          resortName: "Alta",
+          resortSlug: "alta",
+          resorts: [{ slug: "shames-mountain", name: "Shames Mountain", miles: 12, baseDepth: 68, newSnow24h: 10, camCount: 2, rating: "good", ...(modelEstimate ? { modelEstimate } : {}) }],
+          stateHub: null,
+          regionHub: null,
+          offSeason: false,
+        }),
+      ),
+    );
+  assert.match(card(true), new RegExp(`Conditions: Good ${MARK.replace(/[()]/g, "\\$&")} Live cams`));
+  assert.doesNotMatch(card(), /Model/);
+});
+
 // ── Source scans ─────────────────────────────────────────────────────────────
 
 test("the ticker and the Pow Day banner never say live", () => {
@@ -92,4 +190,28 @@ test("the ticker and the Pow Day banner never say live", () => {
 
 test("the resort grid is not called real-time", () => {
   assert.doesNotMatch(code("components/browse/BrowsePage.tsx"), /real-time/i);
+});
+
+test("compare names each resort's snow source, and llms.txt keeps live for webcams", () => {
+  const compare = code("components/compare/ComparePage.tsx");
+  assert.match(compare, /label: "SNOW SOURCE"/);
+  assert.match(compare, /sourceLabel\(r\.snow_report\.source\)/);
+
+  const llms = code("app/llms.txt/route.ts");
+  assert.doesNotMatch(llms, /live snow|live\s+summary|measured numbers/i);
+  assert.match(code("lib/llms-txt.ts"), /\(model est\.\)/);
+  assert.doesNotMatch(code("app/ski-cams/page.tsx"), /live summary/i);
+});
+
+test("the dashboard widget and the resort JSON-LD carry the model mark", () => {
+  assert.match(code("components/dashboard/DashboardWidget.tsx"), /isModelEstimate\(snow\?\.source\) && <ModelBadge/);
+  // Client components that cannot be rendered here: the mark is in the source.
+  assert.match(code("components/home/SnowCams.tsx"), /isModelEstimate\(snow\?\.source\) && /);
+  assert.match(code("components/hubs/HubLineup.tsx"), /option\.modelEstimate && /);
+  assert.match(code("app/ski-cams/[hub]/page.tsx"), /isModelEstimate\(r\.snow_report!\.source\) && /);
+  const page = code("app/resorts/[slug]/page.tsx");
+  assert.match(page, /isModelEstimate\(snow\.source\) \? " \(weather-model estimate\)" : ""/);
+  for (const name of ["Base Depth", "New Snow (24h)", "New Snow (48h)"]) {
+    assert.ok(page.includes(`name: \`${name}\${est}\``), `${name} takes the estimate suffix`);
+  }
 });

@@ -188,7 +188,7 @@ export function buildResortSchemaDescription(resort: ResortWithData): string {
   if (!snow) return `Live webcams and snow conditions at ${resort.name}, ${stateLabel(resort)}.`;
 
   const parts: string[] = [];
-  if (snow.base_depth != null) parts.push(`${snow.base_depth}″ base depth`);
+  if (snow.base_depth != null) parts.push(`${snow.base_depth}″ base depth${snow.source === "open_meteo" ? " (model estimate)" : ""}`);
   const narrative = conditionsNarrative(snow.conditions);
   if (narrative) parts.push(narrative);
 

@@ -301,3 +301,12 @@ test("schema description uses the narrative half of conditions with one period",
     "Live webcams and snow conditions at Testline Peak, Colorado.",
   );
 });
+
+test("schema description labels a weather-model base depth and leaves a station one alone", () => {
+  const model = makeResort({
+    snotel_station_id: null,
+    snow_report: makeSnow({ source: "open_meteo", conditions: "powder,fresh" }),
+  });
+  assert.equal(buildResortSchemaDescription(model), "Testline Peak — 62″ base depth (model estimate). 2 live webcams available.");
+  assert.doesNotMatch(buildResortSchemaDescription(makeResort()), /model estimate/);
+});
