@@ -337,6 +337,36 @@ test("resort sentence with no report: an opening is ahead or passed on the resor
   assert.equal(resortSentence(makeResort("Alyeska", null), lastHour, confirmed).text, "No snow report yet this season for Alyeska.", "no location: US Pacific, as before");
 });
 
+// review fix-2: that guard asked for a state AND a country AND a longitude, so a resort handed over with only
+// its state or only its country was judged on US Pacific's day, and `typeof NaN === "number"` let a row with
+// no usable location through to the longitude fallback (America/New_York). Any one of the three places the
+// resort now, and NaN is not a longitude.
+test("resort sentence with no report: a state, a country or a finite longitude is enough for the resort's own day; NaN is no location", () => {
+  // 01:00 EST and 03:00 in Santiago on Dec 10, 22:00 PST on Dec 9: a projection for Dec 9 has passed in
+  // Vermont and in Chile, and is still ahead on US Pacific's day.
+  const now = new Date("2026-12-10T06:00:00Z");
+  const projected = { opening: makeOpening("id-test", "2026-12-09") };
+  const sentence = (location: Partial<QuotableResort>) => resortSentence(makeResort("Test", null, location), now, projected).text;
+  const PASSED = "No snow report yet this season for Test.";
+  const AHEAD = "No snow report yet this season for Test; projected opening Dec 9.";
+  // The reviewer's three cases.
+  assert.equal(sentence({ state: "VT", lng: -72.8 }), PASSED, "a state without a country");
+  assert.equal(sentence({ country: "CL", lng: -70.13 }), PASSED, "a country without a state");
+  assert.equal(sentence({ state: "", country: "", lng: NaN }), AHEAD, "blank codes and a NaN longitude: no location, US Pacific");
+  // Any one of the three alone is enough.
+  assert.equal(sentence({ state: "VT" }), PASSED, "a state alone");
+  assert.equal(sentence({ country: "CL" }), PASSED, "a country alone");
+  assert.equal(sentence({ lng: -72.8 }), PASSED, "a finite longitude alone (eastern US)");
+  assert.equal(sentence({ state: "VT", lng: NaN }), PASSED, "the state still places it when the longitude is NaN");
+  // Nothing usable: US Pacific, as for the catalogue sentences.
+  for (const none of [{}, { lng: NaN }, { lat: 44, lng: Infinity }, { state: " ", country: "" }]) {
+    assert.equal(sentence(none), AHEAD, `no location ${JSON.stringify(none)}`);
+  }
+  // A code the tables do not know, with no longitude to place it, is US Pacific too: never the eastern default.
+  assert.equal(sentence({ state: "ZZ" }), AHEAD);
+  assert.equal(sentence({ state: "ZZ", country: "ZZ", lng: NaN }), AHEAD);
+});
+
 // review r1-7: the last branch of resortSentence() was "everything that is not SNOTEL or resort-reported is a
 // weather-model estimate". sourceLabel() already names a pipeline row "PeakCam blend" and anything else
 // "source unknown"; the sentence has to agree with it.

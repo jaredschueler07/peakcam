@@ -279,10 +279,16 @@ export function resortSentence(
   if (!snow) {
     const segments: QuotableSegment[] = [{ text: `No snow report yet this season for ${resort.name}` }];
     const opening = extras.opening ?? null;
-    // "Ahead" on the resort's own calendar day, the day its status chip uses; US Pacific for a caller with no location.
+    // "Ahead" on the resort's own calendar day, the day its status chip uses, whenever a state, a country or a
+    // finite longitude says where the resort is; US Pacific for a caller with no location. NaN is not a
+    // longitude, and an unknown one stands in as a Pacific one (-120), so a code the zone tables cannot place
+    // without it lands on US Pacific as well.
+    const state = resort.state?.trim() ?? "";
+    const country = resort.country?.trim() ?? "";
+    const lng = typeof resort.lng === "number" && Number.isFinite(resort.lng) ? resort.lng : null;
     const today =
-      resort.state != null && resort.country != null && typeof resort.lng === "number"
-        ? resortLocalDay({ state: resort.state, country: resort.country, lng: resort.lng, lat: resort.lat }, now)
+      state || country || lng != null
+        ? resortLocalDay({ state, country, lng: lng ?? -120, lat: resort.lat }, now)
         : toPacificDay(now);
     const date = opening ? upcomingOpeningDay(opening, today) : null;
     if (date) {
