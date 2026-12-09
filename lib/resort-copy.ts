@@ -341,10 +341,15 @@ export function buildResortFaq(resort: ResortWithData, now: Date): ResortFaqItem
     }
     const pctSentence = pctOfNormalSentence(resort);
     if (pctSentence) sentences.push(pctSentence);
+    // Provenance follows the report quoted above, not the resort: a station
+    // resort's report can be a model fallback, and a manual or resort-published
+    // row is neither a station reading nor a model estimate.
     sentences.push(
-      station
+      kind === "station" && station
         ? `The reading comes from the assigned NRCS station and updates every six hours.`
-        : `The figures are weather-model estimates, updated every six hours.`,
+        : kind === "model"
+          ? `The figures are weather-model estimates, updated every six hours.`
+          : `Reports update every six hours.`,
     );
     faq.push({
       question: `How much snow does ${resort.name} have right now?`,

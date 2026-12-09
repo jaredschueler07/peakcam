@@ -362,3 +362,41 @@ test("a station row keeps the measured wording, and a row from neither source cl
   const manualNow = buildResortFaq(manual, WINTER).find((f) => /have right now\?$/.test(f.question))!;
   assert.match(manualNow.answer, /^Testline Peak has a reported base depth of 62 inches\. 7 inches of new snow is reported in the last 24 hours\./);
 });
+
+// ── FAQ "right now": the provenance sentence follows the report, not the resort ──
+
+test("the right-now answer ends on the provenance of the report it quotes", () => {
+  const rightNow = (r: ResortWithData) => buildResortFaq(r, WINTER).find((f) => /have right now\?$/.test(f.question))!.answer;
+  const bare = { trails_open: null, trails_total: null, pct_of_normal: null, swe_in: null };
+
+  // Station resort, station report: the wording that shipped before the audit, byte for byte.
+  assert.equal(
+    rightNow(makeResort({ snow_report: makeSnow(bare) })),
+    "Testline Peak has a measured base depth of 62 inches. 7 inches fell in the last 24 hours. The reading comes from the assigned NRCS station and updates every six hours.",
+  );
+  assert.equal(
+    rightNow(makeResort()),
+    "Testline Peak has a measured base depth of 62 inches. 7 inches fell in the last 24 hours. Snow water equivalent is 112% of this station's 1991–2020 median for today's date. The reading comes from the assigned NRCS station and updates every six hours.",
+  );
+
+  // A hand-entered, resort-published or pipeline row is neither a model estimate nor a station reading.
+  for (const source of ["manual", "resort", "pipeline"] as const) {
+    const answer = rightNow(makeResort({ snotel_station_id: null, snow_report: makeSnow({ ...bare, source }) }));
+    assert.equal(
+      answer,
+      "Testline Peak has a reported base depth of 62 inches. 7 inches of new snow is reported in the last 24 hours. Reports update every six hours.",
+      source,
+    );
+    assert.doesNotMatch(answer, /model|sensor|measured|station|fell/i, source);
+    // The same row at a resort that has a station assigned still did not come from it.
+    assert.equal(rightNow(makeResort({ snow_report: makeSnow({ ...bare, source }) })), answer, `${source} at a station resort`);
+  }
+
+  // A station resort whose latest report fell back to the weather model: every sentence says model.
+  const fallback = rightNow(makeResort({ snow_report: makeSnow({ ...bare, source: "open_meteo" }) }));
+  assert.equal(
+    fallback,
+    "A weather model puts Testline Peak's base depth at 62 inches. It estimates 7 inches of new snow in the last 24 hours. The figures are weather-model estimates, updated every six hours.",
+  );
+  assert.doesNotMatch(fallback, /NRCS|station|reading|measured|sensor|fell/i);
+});
