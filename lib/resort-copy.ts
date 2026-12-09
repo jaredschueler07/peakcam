@@ -1,5 +1,6 @@
-import type { ResortWithData, SnowReport } from "@/lib/types";
+import type { ConditionRating, ResortWithData, SnowReport } from "@/lib/types";
 import { isOffSeason } from "@/lib/map-utils";
+import { RATING_BASIS_NOTE, explainRating, type RatingBasis } from "@/lib/conditions-engine";
 
 /**
  * Data-derived prose for resort pages: an "about" paragraph and a FAQ block
@@ -241,6 +242,39 @@ function pctOfNormalSentence(resort: ResortWithData): string | null {
   const pct = publishablePctOfNormal(resort.snow_report, hasStation(resort));
   if (pct == null) return null;
   return `Snow water equivalent is ${pct}% of this station's 1991–2020 median for today's date.`;
+}
+
+/**
+ * The rule clause behind `rating` for this report (explainRating in
+ * lib/conditions-engine.ts). It reads the stored percent of normal, not the
+ * publishable one, on purpose: that is the figure the rating read, including
+ * on days when publishablePctOfNormal withholds it from display. The API's
+ * `snow.ratingBasis` and the resort overview's one-line note both come from
+ * here.
+ */
+export function reportRatingBasis(
+  snow: Pick<SnowReport, "base_depth" | "new_snow_24h" | "new_snow_48h" | "pct_of_normal"> | null | undefined,
+  rating: ConditionRating | null | undefined,
+): RatingBasis | null {
+  if (!snow) return null;
+  return explainRating({
+    newSnow24h: snow.new_snow_24h,
+    newSnow48h: snow.new_snow_48h,
+    snowDepthIn: snow.base_depth,
+    pctOfNormal: snow.pct_of_normal,
+    rating: rating ?? null,
+  });
+}
+
+/**
+ * The resort overview's line under the snow strip: why the rating the page
+ * shows (`cond_rating`) is Fair with no percent of normal behind it, or Poor
+ * on a deep base. Null for every other basis; the caller hides it off-season,
+ * when the page shows an off-season chip in place of the rating.
+ */
+export function ratingBasisLine(resort: Pick<ResortWithData, "snow_report" | "cond_rating">): string | null {
+  const basis = reportRatingBasis(resort.snow_report, resort.cond_rating);
+  return basis ? (RATING_BASIS_NOTE[basis] ?? null) : null;
 }
 
 export function buildAboutParagraphs(resort: ResortWithData, now: Date): string[] {

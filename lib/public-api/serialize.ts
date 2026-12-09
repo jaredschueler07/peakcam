@@ -14,7 +14,7 @@ import { SCORE_VERSION, parseStoredComponents, scoreRating } from "@/lib/score";
 import { scoreSentence } from "@/lib/quotable";
 import { cameraPreview } from "@/lib/cam-preview";
 import { camDisplayName } from "@/lib/cam-name";
-import { conditionsNarrative } from "@/lib/resort-copy";
+import { conditionsNarrative, reportRatingBasis } from "@/lib/resort-copy";
 import { openingStatus, type ResortOpening } from "@/lib/openings";
 import { resortLocalDay } from "@/lib/resort-timezone";
 import { reportObservedAt, sourceKindOf } from "@/lib/provenance";
@@ -238,6 +238,8 @@ export function serializeSnow(resort: ResortWithData, options: SerializeOptions 
     observedAt: reportObservedAt(report, Boolean(station)),
     source,
     sourceKind: sourceKindOf(source, Boolean(station)),
+    // Audit #6: which rule clause the `rating` above rests on, from the stored (unclamped) numbers.
+    ratingBasis: reportRatingBasis(report, report.auto_cond_rating ?? resort.cond_rating ?? null),
   };
 }
 

@@ -350,6 +350,67 @@ test("pctOfNormal is clamped to the 10–300 band and suppressed under 2 in of S
   assert.equal(early.pctOfNormal.source, "snotel", "provenance survives suppression");
 });
 
+// ── Rating basis (audit #6) ──────────────────────────────────
+
+test("snow.ratingBasis names the clause behind the rating, from the stored numbers", () => {
+  // A weather-model resort on a 36 in base with no new snow: Fair, with no percent of normal to check.
+  const model = serializeResort(
+    resort({ snotel_station_id: null, cond_rating: "fair", snow_report: report({ source: "open_meteo", base_depth: 36, new_snow_24h: 0, new_snow_48h: 0, swe_in: null, pct_of_normal: null, auto_cond_rating: "fair" }) }),
+    { now: NOW },
+  );
+  assert.equal(model.snow!.rating, "fair");
+  assert.equal(model.snow!.ratingBasis, "base_no_normal");
+  ResortSchema.parse(model);
+
+  // The rating reads the stored 60 % although SWE 1.5 in keeps it out of pctOfNormal: Poor on a 22 in base.
+  const vetoed = serializeResort(
+    resort({ cond_rating: "poor", snow_report: report({ base_depth: 22, new_snow_24h: 0, new_snow_48h: 0, swe_in: 1.5, pct_of_normal: 60, auto_cond_rating: "poor" }) }),
+    { now: NOW },
+  ).snow!;
+  assert.equal(vetoed.pctOfNormal.value, null);
+  assert.equal(vetoed.ratingBasis, "base_below_normal_line");
+
+  // The default fixture: 6 in of new snow, rated great.
+  assert.equal(serializeResort(resort(), { now: NOW }).snow!.ratingBasis, "new_snow");
+  // A stored rating the numbers do not give (reports moved it, or a model value was rounded after rating).
+  assert.equal(serializeResort(resort({ snow_report: report({ auto_cond_rating: "good" }) }), { now: NOW }).snow!.ratingBasis, "adjusted");
+});
+
+test("snow.ratingBasis explains the same rating the document publishes, and is null without one", () => {
+  // No auto rating on the report: `rating` falls back to resorts.cond_rating, and so does the basis.
+  const fallback = serializeResort(
+    resort({ cond_rating: "fair", snow_report: report({ base_depth: 30, new_snow_24h: 0, new_snow_48h: 0, pct_of_normal: 95, auto_cond_rating: null }) }),
+    { now: NOW },
+  ).snow!;
+  assert.equal(fallback.rating, "fair");
+  assert.equal(fallback.ratingBasis, "base_above_normal_line");
+
+  const unrated = serializeResort(
+    resort({ cond_rating: null as unknown as ResortWithData["cond_rating"], snow_report: report({ auto_cond_rating: null }) }),
+    { now: NOW },
+  ).snow!;
+  assert.equal(unrated.rating, null);
+  assert.equal(unrated.ratingBasis, null);
+  assert.equal(serializeResort(resort({ snow_report: null }), { now: NOW }).snow, null);
+});
+
+test("the Snow schema publishes ratingBasis as an optional field with the RatingBasis enum", () => {
+  const doc = buildOpenApiDocument() as { components: { schemas: Record<string, { properties?: Record<string, unknown>; required?: string[]; enum?: string[]; description?: string }> } };
+  const { Snow, RatingBasis } = doc.components.schemas;
+  const field = Snow.properties!.ratingBasis as { description?: string };
+  assert.ok(field, "Snow.ratingBasis");
+  assert.ok(!Snow.required!.includes("ratingBasis"), "additive: older documents without the field still validate");
+  assert.deepEqual(RatingBasis.enum, ["new_snow", "new_snow_on_base", "new_snow_on_thin_base", "base_above_normal_line", "base_no_normal", "base_below_normal_line", "thin_base", "adjusted"]);
+  // The field's description is where the published document explains each value.
+  for (const value of RatingBasis.enum!) assert.ok(field.description!.includes(`\`${value}\``), `${value} is not described`);
+  assert.match(field.description!, /`base_no_normal`: fair, a base of 20 in or more with no percent of normal to check\./);
+  assert.match(field.description!, /`base_below_normal_line`: poor, a base of 20 in or more at a station below 70 % of normal\./);
+  // A document from before the field existed must still parse.
+  const before = serializeResort(resort(), { now: NOW });
+  delete (before.snow as { ratingBasis?: unknown }).ratingBasis;
+  ResortSchema.parse(before);
+});
+
 // ── Cams ─────────────────────────────────────────────────────
 
 test("live derives from the health columns and is null until the first check", () => {

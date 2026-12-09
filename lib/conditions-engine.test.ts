@@ -1,5 +1,7 @@
 import { computeSnotelRating } from "./conditions-engine";
 import { computeConditionRating, RATING_RULE_COPY, RATING_RULE_SUMMARY, RATING_THRESHOLDS } from "./conditions-engine";
+import { explainRating, RATING_BASES, RATING_BASIS_COPY, RATING_BASIS_NOTE, type RatingBasis } from "./conditions-engine";
+import type { ConditionRating } from "./types";
 import { test } from "node:test";
 import assert from "node:assert";
 import { readFileSync } from "node:fs";
@@ -267,6 +269,113 @@ test("two or more reports move the rating only poor→fair, fair→good and grea
   assert.equal(blend("good", [WORST, WORST]), "good"); // never lowered
   assert.equal(blend("fair", [WORST, WORST]), "fair"); // never lowered
   assert.equal(blend("poor", [WORST, WORST]), "poor");
+});
+
+// ── Which clause fired: explainRating (audit #6) ─────────────
+//
+// `snow.ratingBasis` names the clause of computeSnotelRating behind a stored
+// rating. Most resorts have no percent of normal, so the one a reader most
+// needs is `base_no_normal`: a Fair that rests on depth with nothing to check
+// it against.
+
+test("explainRating names each clause of the rule, one row per basis", () => {
+  const basis = (newSnow24h: number | null, newSnow48h: number | null, snowDepthIn: number | null, pctOfNormal: number | null, rating: ConditionRating | null) =>
+    explainRating({ newSnow24h, newSnow48h, snowDepthIn, pctOfNormal, rating });
+  // great: either new-snow line, whatever the base
+  assert.equal(basis(6, 6, 2, null, "great"), "new_snow");
+  assert.equal(basis(0, 12, null, 40, "great"), "new_snow");
+  // good: new snow on a 24 in base
+  assert.equal(basis(2, 2, 24, null, "good"), "new_snow_on_base");
+  // fair on new snow: a 12 to 23 in base, or no depth reading; the percentage is not consulted
+  assert.equal(basis(2, 2, 12, null, "fair"), "new_snow_on_thin_base");
+  assert.equal(basis(3, 3, 23, 10, "fair"), "new_snow_on_thin_base");
+  assert.equal(basis(4, 4, null, null, "fair"), "new_snow_on_thin_base");
+  // fair on base alone, with a station percentage at or above the line
+  assert.equal(basis(0, 0, 20, 70, "fair"), "base_above_normal_line");
+  assert.equal(basis(1, 1, 60, 200, "fair"), "base_above_normal_line");
+  // fair on base alone, nothing to check: the fall-through the audit asked to be named
+  assert.equal(basis(0, 0, 20, null, "fair"), "base_no_normal");
+  assert.equal(basis(0, 0, 36, null, "fair"), "base_no_normal");
+  // poor because of the veto: the same base would be fair with no percentage
+  assert.equal(basis(0, 0, 20, 69, "poor"), "base_below_normal_line");
+  assert.equal(basis(1, 1, 90, 52, "poor"), "base_below_normal_line");
+  // poor, everything else
+  assert.equal(basis(0, 0, 19, null, "poor"), "thin_base");
+  assert.equal(basis(0, 0, 19, 40, "poor"), "thin_base"); // under the base line the percentage is not why
+  assert.equal(basis(2, 2, 11, null, "poor"), "thin_base");
+  assert.equal(basis(0, 0, null, null, "poor"), "thin_base");
+});
+
+test("explainRating answers `adjusted` when the stored rating is not what the rule gives on the stored numbers", () => {
+  // Two on-mountain reports lifted a poor to fair: the numbers alone say poor.
+  assert.equal(explainRating({ newSnow24h: 0, newSnow48h: 0, snowDepthIn: 8, pctOfNormal: null, rating: "fair" }), "adjusted");
+  // A model report rated on 5.5 in and stored as 6 in (audit #2b, powder-king): the numbers say great.
+  assert.equal(explainRating({ newSnow24h: 6, newSnow48h: 7, snowDepthIn: 8, pctOfNormal: null, rating: "poor" }), "adjusted");
+  // Reports pulled a great down to good.
+  assert.equal(explainRating({ newSnow24h: 8, newSnow48h: 8, snowDepthIn: 40, pctOfNormal: 110, rating: "good" }), "adjusted");
+});
+
+test("explainRating: no rating gives null, and a missing new-snow value counts as none", () => {
+  assert.equal(explainRating({ newSnow24h: 6, newSnow48h: 6, snowDepthIn: 40, pctOfNormal: null, rating: null }), null);
+  assert.equal(explainRating({ newSnow24h: null, newSnow48h: null, snowDepthIn: 30, pctOfNormal: null, rating: "fair" }), "base_no_normal");
+  assert.equal(explainRating({ newSnow24h: null, newSnow48h: null, snowDepthIn: 5, pctOfNormal: null, rating: "poor" }), "thin_base");
+});
+
+test("every basis but `adjusted` reproduces the rating: explainRating never contradicts computeSnotelRating", () => {
+  const TIER_OF: Record<Exclude<RatingBasis, "adjusted">, ConditionRating> = {
+    new_snow: "great",
+    new_snow_on_base: "good",
+    new_snow_on_thin_base: "fair",
+    base_above_normal_line: "fair",
+    base_no_normal: "fair",
+    base_below_normal_line: "poor",
+    thin_base: "poor",
+  };
+  const RATINGS: ConditionRating[] = ["great", "good", "fair", "poor"];
+  const seen = new Set<RatingBasis>();
+  for (const new24 of [0, 1, 2, 5, 6]) {
+    for (const new48 of [0, 11, 12]) {
+      for (const depth of [null, 0, 11, 12, 19, 20, 23, 24, 60]) {
+        for (const pct of [null, 0, 69, 70, 100, 300]) {
+          const ruled = computeSnotelRating(new24, new48, depth, pct);
+          for (const rating of RATINGS) {
+            const basis = explainRating({ newSnow24h: new24, newSnow48h: new48, snowDepthIn: depth, pctOfNormal: pct, rating });
+            assert.ok(basis != null);
+            seen.add(basis);
+            const at = `(${new24}, ${new48}, ${depth}, ${pct}) stored as ${rating}`;
+            if (basis === "adjusted") {
+              assert.notEqual(ruled, rating, `adjusted although the rule agrees: ${at}`);
+            } else {
+              assert.equal(ruled, rating, `${basis} although the rule gives ${ruled}: ${at}`);
+              assert.equal(TIER_OF[basis], rating, `${basis} is not a ${rating} clause: ${at}`);
+            }
+          }
+          // The two percent-of-normal bases are told apart by whether there was a percentage to read.
+          const own = explainRating({ newSnow24h: new24, newSnow48h: new48, snowDepthIn: depth, pctOfNormal: pct, rating: ruled });
+          if (own === "base_no_normal") assert.equal(pct, null);
+          if (own === "base_above_normal_line") assert.ok(pct != null && pct >= RATING_THRESHOLDS.fair.pctOfNormal);
+          if (own === "base_below_normal_line") assert.ok(pct != null && pct < RATING_THRESHOLDS.fair.pctOfNormal && depth != null && depth >= RATING_THRESHOLDS.fair.minDepth);
+        }
+      }
+    }
+  }
+  assert.deepStrictEqual([...seen].sort(), [...RATING_BASES].sort(), "the sweep must reach every published basis");
+});
+
+test("the basis copy is built from RATING_THRESHOLDS, and only the two percent-of-normal bases get a page note", () => {
+  const t = RATING_THRESHOLDS;
+  assert.deepStrictEqual(Object.keys(RATING_BASIS_COPY).sort(), [...RATING_BASES].sort());
+  const has = (text: string, phrase: string) => assert.ok(text.includes(phrase), `"${phrase}" missing from: ${text}`);
+  has(RATING_BASIS_COPY.new_snow, `${t.great.newSnow24h} in in 24 h or ${t.great.newSnow48h} in in 48 h`);
+  has(RATING_BASIS_COPY.new_snow_on_base, `base of ${t.good.minDepth} in or more`);
+  has(RATING_BASIS_COPY.new_snow_on_thin_base, `base of ${t.fair.earlySeasonMinDepth} in or more but under ${t.good.minDepth} in`);
+  has(RATING_BASIS_COPY.base_above_normal_line, `base of ${t.fair.minDepth} in or more at a station at or above ${t.fair.pctOfNormal} % of normal`);
+  has(RATING_BASIS_COPY.base_no_normal, `base of ${t.fair.minDepth} in or more with no percent of normal to check`);
+  has(RATING_BASIS_COPY.base_below_normal_line, `base of ${t.fair.minDepth} in or more at a station below ${t.fair.pctOfNormal} % of normal`);
+  assert.deepStrictEqual(RATING_BASIS_NOTE, {
+    base_no_normal: "Conditions rating: Fair on base depth alone, with no percent of normal to check it against.",
+    base_below_normal_line: "Conditions rating: Poor despite the base, because the station is under 70% of normal.",
+  });
 });
 
 // ── User-report score maps (single source of truth) ──────────

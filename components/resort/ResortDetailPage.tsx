@@ -45,6 +45,7 @@ import { FreshnessLabels } from "@/components/resort/FreshnessLabels";
 import type { ResortConditionsView } from "@/lib/public-api/conditions";
 import { ScoreCard } from "@/components/resort/ScoreCard";
 import type { ResortScoreHistoryPublic } from "@/lib/public-api/schema";
+import { ratingBasisLine } from "@/lib/resort-copy";
 
 interface Props {
   resort: ResortWithData;
@@ -207,6 +208,8 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
   const snow = resort.snow_report;
   const forecastTime = useForecastTime();
   const [offSeason] = useState(() => isOffSeason(resort.lat, new Date()));
+  // Audit #6: says so when the rating chip is a Fair with no percent of normal behind it, or a Poor on a deep base.
+  const ratingLine = offSeason ? null : ratingBasisLine(resort);
   const isUS = resort.country === "US";
   const { user, isFavorite, toggle: toggleFav } = useFavorites();
   // Which surface raised the auth gate (resort_save, resort_nudge) — the
@@ -505,6 +508,7 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
               )}
             </div>
             <ConditionsStrip resort={resort} offSeason={offSeason} />
+            {ratingLine && <p className="text-bark text-xs mt-2">{ratingLine}</p>}
             <p className="text-bark text-xs mt-2">
               Updated <UpdatedStamp iso={snow.updated_at} /> · Source:{" "}
               {snow.source === "open_meteo"

@@ -11,7 +11,7 @@ import { buildGptInstructions } from "./gpt-instructions";
 import { SearchIndexSchema, StatusSchema } from "./schema";
 import { ASK_SUGGESTIONS } from "@/lib/ask/answer";
 import { ASK_INTENTS } from "@/lib/ask/intents";
-import { RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
+import { RATING_BASES, RATING_BASIS_COPY, RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
 import { buildOpenApiDocument, deprecationPolicyText } from "./openapi";
 import { computeConditions } from "@/lib/conditions-engine";
 import { serializeSnow } from "./serialize";
@@ -305,6 +305,19 @@ test("recommendableToday says which rating gates the verdict, as its reason stri
   assert.match(published, / and the conditions rating is not poor\.$/);
   assert.doesNotMatch(published, /\bthe rating\b/);
   assert.ok(JSON.stringify(buildOpenApiDocument()).includes(published), "the OpenAPI document carries the same description");
+});
+
+test("snow.ratingBasis is in the well-known schemas and the long guide (audit #6)", () => {
+  const files = buildJsonSchemas() as Record<string, { enum?: string[]; properties?: Record<string, { description?: string; anyOf?: Array<{ $ref?: string }> }>; required?: string[] }>;
+  assert.deepEqual(files["rating-basis"].enum, [...RATING_BASES]);
+  const field = files.snow.properties!.ratingBasis;
+  assert.ok(field.anyOf!.some((s) => s.$ref === schemaUrl("RatingBasis")), "snow.ratingBasis must point at rating-basis.json");
+  assert.ok(!files.snow.required!.includes("ratingBasis"), "the field is additive: optional in the published schema");
+  for (const basis of RATING_BASES) assert.ok(field.description!.includes(`\`${basis}\`: ${RATING_BASIS_COPY[basis]}`), `${basis} is not explained`);
+  const guide = buildLlmsFull();
+  assert.match(guide, /`snow\.ratingBasis` names the rule clause behind `snow\.rating`/);
+  assert.match(guide, /`base_no_normal` means a base of 20 in or more rated fair with no percent of normal to check/);
+  assert.match(guide, /`base_below_normal_line` means a base that deep rated poor because the station is under 70 % of normal/);
 });
 
 // ── llms-full.txt and gpt-instructions.md ────────────────────

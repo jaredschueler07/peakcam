@@ -23,7 +23,7 @@
 
 import { z } from "zod";
 import { ASK_INTENTS } from "@/lib/ask/intents";
-import { RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
+import { RATING_BASES, RATING_BASIS_COPY, RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
 import { CONDITIONS_SCHEMA_VERSION, CONDITION_FIELD_NAMES, FIELD_SOURCES, FRESHNESS_TIERS, RESORT_STATUSES } from "@/lib/conditions-contract";
 import { SOURCE_KINDS } from "@/lib/provenance";
 
@@ -94,6 +94,16 @@ export const TrendMeasurementSchema = z
 export const ConditionRatingSchema = z.enum(["great", "good", "fair", "poor"]);
 export const SnowOutlookSchema = z.enum(["more_snow", "stable", "warming", "melt_risk"]);
 
+/** Every `RatingBasis` value with its clause, built from the engine's thresholds (RATING_BASIS_COPY). */
+const RATING_BASIS_VALUES_TEXT =
+  RATING_BASES.map((basis) => `\`${basis}\`: ${RATING_BASIS_COPY[basis]}`).join(". ") +
+  ". An `open_meteo` report never has a percentage to check, and neither does a station with no SWE reading or no 1991–2020 median for the date: for those, a fair on base depth alone is always `base_no_normal`.";
+
+export const RatingBasisSchema = z.enum(RATING_BASES).register(publicApiRegistry, {
+  id: "RatingBasis",
+  description: `The clause of the conditions rating rule behind \`snow.rating\`, recomputed from the stored numbers. ${RATING_BASIS_VALUES_TEXT}`,
+});
+
 export const SnowSchema = z
   .object({
     baseDepth: MeasurementSchema.describe("Snow depth at the station or model point, inches."),
@@ -114,6 +124,9 @@ export const SnowSchema = z
     observedAt: z.string().nullable().optional().describe(OBSERVED_AT_DOC),
     source: MeasurementSourceSchema.nullable().describe("Source of the latest report as a whole (the per-field `source` values agree with it today)."),
     sourceKind: SourceKindSchema.nullable().optional().describe(SOURCE_KIND_DOC),
+    ratingBasis: RatingBasisSchema.nullable().optional().describe(
+      `Which clause of the rating rule \`rating\` rests on, recomputed from the stored numbers. ${RATING_BASIS_VALUES_TEXT} It reads the station's stored percent of normal even on a day when \`pctOfNormal.value\` is withheld, as the rating does. Null when \`rating\` is null.`,
+    ),
   })
   .register(publicApiRegistry, { id: "Snow", description: "The latest snow report, per field with provenance." });
 
