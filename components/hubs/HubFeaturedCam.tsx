@@ -37,6 +37,9 @@ export function HubFeaturedCam({ cam, resortSlug, resortName, resortUrl }: Props
   const elevation = camElevationFt(cam.elevation);
   const preview = cameraPreview(cam);
   const showPoster = Boolean(preview && !posterFailed);
+  // "Live", in the button, its label and the opened badge, is the last health
+  // check's verdict, and a poster that failed to load is newer evidence than it.
+  const live = camLive(cam) === true && !posterFailed;
 
   const handleLoad = () => {
     setLoaded(true);
@@ -49,7 +52,7 @@ export function HubFeaturedCam({ cam, resortSlug, resortName, resortUrl }: Props
         <>
           <CamEmbed cam={cam} resortSlug={resortSlug} variant="tile" resortUrl={resortUrl} surface={SURFACE} />
           {/* "Live" is the last health check's verdict, not the fact that the player mounted. */}
-          {camLive(cam) === true && (
+          {live && (
             <div
               className="pointer-events-none absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-alpen px-2.5 py-0.5
                          text-[11px] font-bold uppercase tracking-[0.14em] text-cream-50 shadow-stamp-sm"
@@ -63,7 +66,7 @@ export function HubFeaturedCam({ cam, resortSlug, resortName, resortUrl }: Props
         <button
           type="button"
           onClick={handleLoad}
-          aria-label={`Load the live ${name} cam at ${resortName}`}
+          aria-label={`Load the ${live ? "live " : ""}${name} cam at ${resortName}`}
           className="pc-grain group absolute inset-0 flex w-full flex-col items-center justify-center gap-3 bg-cream px-4 text-center overflow-hidden"
         >
           {showPoster && preview && (
@@ -103,7 +106,7 @@ export function HubFeaturedCam({ cam, resortSlug, resortName, resortUrl }: Props
                        group-hover:-translate-x-[1px] group-hover:-translate-y-[1px] group-hover:shadow-stamp-hover"
           >
             <Play size={16} aria-hidden />
-            Load live feed
+            {live ? "Load live feed" : "Load feed"}
           </span>
         </button>
       )}

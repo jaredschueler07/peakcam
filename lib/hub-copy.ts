@@ -1,4 +1,5 @@
 import type { Cam, ConditionRating, ResortWithData, SnowReportSource } from "@/lib/types";
+import { camLive } from "@/lib/cam-health";
 import { isOffSeason } from "@/lib/map-utils";
 import { POPULAR_RANK } from "@/lib/popular-resorts";
 import { hubSummary, stateLabel, type Hub, type HubSummary } from "@/lib/hubs";
@@ -184,12 +185,13 @@ export interface FeaturedHubCam {
 }
 
 /**
- * A YouTube cam the tile can actually play: active, not health-disabled, no
- * failed liveness probe on record, with a real 11-char id. The failure test
+ * A YouTube cam the tile can actually play: active, with a real 11-char id,
+ * and live by the one rule the site has (camLive: its last health check
+ * passed, so not health-disabled, not failing and not still unchecked). That
  * keeps FEATURED_HUB_CAMS_CAPTION ("live YouTube cam") true as written.
  */
 function isPlayableYoutube(cam: Cam): boolean {
-  return cam.embed_type === "youtube" && cam.is_active && !cam.auto_disabled && (cam.consecutive_failures ?? 0) === 0 && /^[\w-]{11}$/.test(cam.youtube_id ?? "");
+  return cam.embed_type === "youtube" && cam.is_active && camLive(cam) === true && /^[\w-]{11}$/.test(cam.youtube_id ?? "");
 }
 
 /**

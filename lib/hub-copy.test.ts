@@ -24,6 +24,7 @@ import {
   upcomingHubSeasonLabel,
 } from "./hub-copy";
 import { REGION_HUB_MIN_COUNT, groupByRegion, groupByState, listHubs, resolveHub, stateHub, type Hub, type RegionHub } from "./hubs";
+import { camLive } from "./cam-health";
 import type { Cam, ResortWithData, SnowReport } from "./types";
 
 const WINTER = new Date("2026-01-15T12:00:00Z");
@@ -47,7 +48,9 @@ function makeCam(overrides: Partial<Cam> = {}): Cam {
     is_active: true,
     consecutive_failures: 0,
     auto_disabled: false,
-    last_checked_at: null,
+    // A cam the daily health job has probed and passed. (This was null: featuredHubCams used to accept a cam
+    // that had never been checked, which the "live YouTube cam" caption cannot say of it.)
+    last_checked_at: "2026-01-15T06:00:00Z",
     created_at: "2026-01-01T00:00:00Z",
     ...overrides,
   };
@@ -306,6 +309,25 @@ test("featuredHubCams never features a YouTube cam that failed its last liveness
   const fine = makeResort({ slug: "fine", cond_rating: "poor", cams: [makeCam({ id: "ok" })] });
   assert.deepEqual(featuredHubCams([failing, fine]).map((item) => item.cam.id), ["ok"]);
   assert.match(FEATURED_HUB_CAMS_CAPTION, /live YouTube cam/);
+});
+
+// review r3-5: "no failed probe on record" let a cam that has never been probed sit under a caption that calls
+// every tile a "live YouTube cam". A cam is live when its last health check passed (lib/cam-health.ts camLive).
+test("featuredHubCams never features a YouTube cam that has not been health-checked yet", () => {
+  const CHECKED = "2026-01-15T12:00:00Z";
+  const fresh = makeResort({
+    slug: "fresh",
+    cond_rating: "great",
+    cams: [makeCam({ id: "just-imported", last_checked_at: null }), makeCam({ id: "checked", last_checked_at: CHECKED })],
+  });
+  assert.equal(featuredHubCams([fresh])[0]?.cam.id, "checked");
+  // A resort whose only YouTube cam is unchecked is skipped until the daily job has probed it.
+  const unchecked = makeResort({ slug: "unchecked", cond_rating: "great", cams: [makeCam({ id: "new", last_checked_at: null })] });
+  const fine = makeResort({ slug: "fine", cond_rating: "poor", cams: [makeCam({ id: "ok", last_checked_at: CHECKED })] });
+  assert.deepEqual(featuredHubCams([unchecked, fine]).map((item) => item.cam.id), ["ok"]);
+  assert.deepEqual(featuredHubCams([unchecked]), []);
+  // Every featured cam is one camLive() calls live.
+  for (const { cam } of featuredHubCams([fresh, fine, ...coloradoResorts()])) assert.equal(camLive(cam), true, cam.id);
 });
 
 test("hubCamStats, hubProvenance and hubSyncLabel count what the data says", () => {
