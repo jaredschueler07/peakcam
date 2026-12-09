@@ -319,27 +319,103 @@ function paintsRatingChip(source: string): boolean {
   return ["bg-great", "bg-good", "bg-fair", "bg-poor"].every((cls) => new RegExp(`${cls}(?![\\w/-])`).test(source));
 }
 
+/** The source without its comments: one may spell `{resort.cond_rating}`, or name a label, and put neither on screen. A line comment starts its line or follows a space, so the `//` of a URL stays. */
+function withoutComments(source: string): string {
+  return source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
+}
+
+/** A JSX value that is one quoted string (`{"{snow.rating}"}`): fixed text, whatever it spells. */
+const QUOTED_VALUE = /\{\s*(?:"[^"\n]*"|'[^'\n]*')\s*\}/g;
+
+/** A `{…}` value with braces nested three deep at most; a template literal with a call in a hole is two. */
+const BRACES = String.raw`\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}`;
+/** One JSX attribute: a name, a name with a quoted or braced value, or a `{...spread}`. */
+const ATTRIBUTE = new RegExp(String.raw`\s+(?:[\w:.-]+(?:=(?:"[^"]*"|'[^']*'|${BRACES}))?|${BRACES})`, "g");
+/** An opening tag as far as its attributes parse. */
+const OPENING_TAG = new RegExp(String.raw`<[A-Za-z][\w.]*(?:${ATTRIBUTE.source})*`, "g");
+
+/**
+ * The source without the attribute text a reader never sees: an `aria-label`,
+ * and a `title` on an HTML element (a tooltip). On a component `title` can be
+ * a heading (`<HubIndexSection title=…>`), so there it stays and is scanned.
+ */
+function withoutTooltips(source: string): string {
+  return source.replace(OPENING_TAG, (tag) =>
+    tag.replace(ATTRIBUTE, (attribute) => (/^\s+aria-label=\{/.test(attribute) || (/^<[a-z]/.test(tag) && /^\s+title=\{/.test(attribute)) ? "" : attribute)),
+  );
+}
+
+/**
+ * `{today.rating}`, `{doc.today?.rating}`: a member read alone in braces, not
+ * after `=` or `$`, where the name before `.rating` holds a conditions or
+ * score object in this codebase: a resort row (`resort`, `nearbyResort`, the
+ * loop variable `r`), the API's `snow` block, a `conditions` object, a score
+ * (`score`, `resortScore`) or the score of the day (`today`). `.rating` on any
+ * other name (`review.rating`, `product.rating`) is another thing's field.
+ */
+const RATING_OBJECT_PRINT = /(?<![=$])\{\s*(?:[\w.?!]*[.?!])?(?:r|\w*(?:resort|snow|conditions|score|today))[?!]?\.rating\s*\}/i;
+
 /**
  * A rating turned into display text: `resort.cond_rating.toUpperCase()`,
  * `score.rating.charAt(0)…`, `ratingWord(…)`, or a JSX child that prints the
  * value as it is (`{today.rating}`, upper-cased by CSS). Passing the value on
  * is not a print: an attribute (`rating={r.cond_rating}`), a template hole
- * (`${r.rating}`), a destructured `{ rating }`.
+ * (`${r.rating}`), a destructured `{ rating }`. Neither is `ratingWord(…)` in
+ * tooltip text, nor fixed text that only spells a field name.
  */
 function printsRatingWord(source: string): boolean {
+  const code = source.replace(QUOTED_VALUE, "");
   return (
-    /(cond_rating|\.rating)\b[^\n]{0,40}\.(toUpperCase\(|charAt\(0\))/.test(source) ||
-    /\bratingWord\(/.test(source) ||
-    // {x.rating}, {x?.cond_rating}: a member read alone in braces, not after `=` or `$`.
-    /(?<![=$])\{\s*[\w.?!]*\.(cond_rating|rating)\s*\}/.test(source) ||
+    /(cond_rating|\.rating)\b[^\n]{0,40}\.(toUpperCase\(|charAt\(0\))/.test(code) ||
+    /\bratingWord\(/.test(withoutTooltips(code)) ||
+    // {x.cond_rating}, {x?.cond_rating}: a member read alone in braces, not after `=` or `$`.
+    /(?<![=$])\{\s*[\w.?!]*\.cond_rating\s*\}/.test(code) ||
+    RATING_OBJECT_PRINT.test(code) ||
     // {rating}: the bare name only where it touches a tag, so `({ rating })` stays a parameter.
-    />\s*\{\s*(cond_rating|rating)\s*\}|\{\s*(cond_rating|rating)\s*\}\s*</.test(source)
+    />\s*\{\s*(cond_rating|rating)\s*\}|\{\s*(cond_rating|rating)\s*\}\s*</.test(code)
   );
 }
 
+const BADGE = /<ConditionBadge\b[\s\S]*?\/>/g;
+const isBareBadge = (badge: string) => /\sbare\b/.test(badge);
+
 /** The source without its `<ConditionBadge … />` elements: the badge names its own system (or is checked as a bare pill below), so a rating word in its props is not a bare print. */
 function withoutBadges(source: string): string {
-  return source.replace(/<ConditionBadge\b[\s\S]*?\/>/g, "");
+  return source.replace(BADGE, "");
+}
+
+/** The rest of the block a declaration sits in (the whole file at the top level): everywhere its name can be read. */
+function blockAround(source: string, start: number, end: number): string {
+  let open = start;
+  for (let depth = 0; open > 0; ) {
+    const ch = source[--open];
+    if (ch === "}") depth++;
+    else if (ch === "{" && depth-- === 0) break;
+  }
+  let close = end;
+  for (let depth = 0; close < source.length; close++) {
+    if (source[close] === "{") depth++;
+    else if (source[close] === "}" && depth-- === 0) break;
+  }
+  return source.slice(open, start) + source.slice(end, close);
+}
+
+/**
+ * The source without a one-line `const label = …;` whose name is read only
+ * inside `<ConditionBadge>` elements that are not `bare`: the badge prints
+ * "Conditions:" in front of it, exactly as when the expression is written in
+ * the `label` prop. Read anywhere else in its block, or handed to a bare
+ * badge, the declaration stays and is scanned like any other line.
+ */
+function withoutBadgeLabels(source: string): string {
+  return source.replace(/\b(?:const|let)\s+([A-Za-z_]\w*)\s*(?::[^=;{}<>\n]*)?=[^;{}<>\n]*;/g, (declaration, name: string, at: number) => {
+    // The name as a value: not a property (`x.label`), an attribute name (`label=…`, `aria-label`) or a tag (`<label>`).
+    const read = new RegExp(String.raw`(?<![\w$.<\/-])${name}(?![\w$-]|=[{"'])`);
+    const scope = blockAround(source, at, at + declaration.length);
+    const labelled = (scope.match(BADGE) ?? []).filter((badge) => !isBareBadge(badge));
+    const elsewhere = scope.replace(BADGE, (badge) => (isBareBadge(badge) ? badge : ""));
+    return labelled.some((badge) => read.test(badge)) && !read.test(elsewhere) ? "" : declaration;
+  });
 }
 
 /** A pill that prints the word alone and so needs a header beside it. */
@@ -350,11 +426,13 @@ function rendersBarePill(source: string): boolean {
 /**
  * Why a component source would show a rating word without its system's name,
  * or null when it is labelled. `<ConditionBadge>` labels itself unless `bare`.
+ * Comments are not scanned.
  */
 export function unlabelledRating(source: string): string | null {
-  if (VISIBLE_LABELS.test(source)) return null;
-  if (paintsRatingChip(source)) return "paints a four-tier rating chip";
-  if (printsRatingWord(withoutBadges(source))) return "prints a rating word";
+  const code = withoutComments(source);
+  if (VISIBLE_LABELS.test(code)) return null;
+  if (paintsRatingChip(code)) return "paints a four-tier rating chip";
+  if (printsRatingWord(withoutBadges(withoutBadgeLabels(code)))) return "prints a rating word";
   return null;
 }
 
@@ -387,6 +465,65 @@ test("unlabelledRating tells a named chip from a bare one", () => {
   assert.equal(rendersBarePill(`<ConditionBadge\n  rating={r}\n  label={l}\n  bare\n/>`), true);
   assert.equal(rendersBarePill(`<ConditionBadge rating={r} label={l} />`), false);
   assert.equal(rendersBarePill(`<HubRatingPill rating={r} offSeason={false} />`), true);
+});
+
+test("unlabelledRating leaves alone what puts no bare rating word on screen", () => {
+  // The second-round review's snippets. Each was flagged; none shows a rating word without its system.
+  // 1. The label worked out on its own line, then handed to a badge that prints "Conditions:" in front of it.
+  const card = (label: string, badge: string) =>
+    `import { ConditionBadge } from "@/components/ui/Badge";\nimport { ratingWord } from "@/lib/rating-labels";\nexport function Card({ r }: { r: any }) {\n  const label = ${label};\n  return ${badge};\n}`;
+  const labelled = `<ConditionBadge rating={r.cond_rating} label={label} />`;
+  assert.equal(unlabelledRating(card("ratingWord(r.cond_rating)", labelled)), null);
+  assert.equal(unlabelledRating(card("r.cond_rating.charAt(0).toUpperCase() + r.cond_rating.slice(1)", labelled)), null);
+  // The same in NearbyResorts' pill, beside that file's other "label"s: an interface field, an aria-label, a hub's name.
+  const nearby = [
+    `export interface NearbyHubLink {\n  label: string;\n  href: string;\n}`,
+    `function RatingPill({ rating }: { rating: ConditionRating | null }) {\n  if (!rating) return null;\n  const label = ratingWord(rating);\n  return <ConditionBadge rating={rating} label={label} size="sm" />;\n}`,
+    `export function NearbyResorts({ stateHub }: { stateHub: NearbyHubLink }) {\n  return <nav aria-label="More resorts"><Link href={stateHub.href}>More in {stateHub.label} →</Link></nav>;\n}`,
+  ].join("\n\n");
+  assert.equal(unlabelledRating(nearby), null);
+  // 2. A comment that spells the field.
+  assert.equal(unlabelledRating(`/** Shows the resort card. Renders {resort.cond_rating} inside ConditionBadge. */\nexport function Card({ resort }: { resort: any }) {\n  return <ConditionBadge rating={resort.cond_rating} label="Fair" />;\n}`), null);
+  assert.equal(unlabelledRating(`// prints {today.rating} through the badge\n<i /> // was <b>{rating}</b>\n{/* {resort.cond_rating.toUpperCase()} */}`), null);
+  assert.equal(unlabelledRating(`/* bg-great bg-good bg-fair bg-poor */\nconst tone = { OPEN: "bg-great", CLOSED_TODAY: "bg-poor" };`), null);
+  // 3. The word in text a reader never sees: an aria-label, or a tooltip on an HTML element.
+  assert.equal(unlabelledRating("import { ratingWord } from \"@/lib/rating-labels\";\nexport function Dot({ r }: { r: any }) {\n  return <span aria-label={`Conditions: ${ratingWord(r.cond_rating)}`} className=\"w-2 h-2 rounded-full\" />;\n}"), null);
+  assert.equal(unlabelledRating("<span\n  className={dot[r.cond_rating]}\n  title={`Conditions: ${ratingWord(r.cond_rating)}`}\n  aria-label={ratingWord(r.cond_rating)}\n/>"), null);
+  assert.equal(unlabelledRating("<Link href={`/resorts/${r.slug}`} aria-label={`${r.name}, conditions ${ratingWord(r.cond_rating)}`}>{r.name}</Link>"), null);
+  // 4. Another object's `rating`, and fixed text that only spells a field name.
+  assert.equal(unlabelledRating(`<span>{review.rating}</span>`), null);
+  assert.equal(unlabelledRating(`<li>{product?.rating} of 5 · {item.user.rating}</li>`), null);
+  assert.equal(unlabelledRating(`export function ApiDoc() {\n  return <code>{"{snow.rating}"}</code>;\n}`), null);
+});
+
+test("unlabelledRating still flags a bare print beside each thing it leaves alone", () => {
+  const flagged = "prints a rating word";
+  // A comment does not hide the code under it, and the `//` of a URL is not a comment.
+  assert.equal(unlabelledRating(`/** Renders {resort.cond_rating}. */\n<td>{resort.cond_rating}</td>`), flagged);
+  assert.equal(unlabelledRating(`<a href="https://www.peakcam.io/methodology">{resort.cond_rating}</a>`), flagged);
+  assert.equal(unlabelledRating(`<b>{today.rating}</b> // the score's word`), flagged);
+  // A label named only in a comment is not on screen.
+  assert.equal(unlabelledRating(`// TODO: put CONDITIONS_LABEL in front\n<td>{resort.cond_rating.toUpperCase()}</td>`), flagged);
+  // The same word as a tooltip and as the chip's text; a component's `title` may be a heading.
+  assert.equal(unlabelledRating("<span title={`Conditions: ${ratingWord(r.cond_rating)}`}>{ratingWord(r.cond_rating)}</span>"), flagged);
+  assert.equal(unlabelledRating(`<span aria-label={ratingWord(a.cond_rating)} />\n<td>{ratingWord(b.cond_rating)}</td>`), flagged);
+  assert.equal(unlabelledRating(`<HubIndexSection title={ratingWord(r.cond_rating)} />`), flagged);
+  // A label variable that also reaches the page on its own, or goes to a badge that prints the word alone.
+  const card = (body: string) => `function Card({ r }: { r: any }) {\n  const label = ratingWord(r.cond_rating);\n  return ${body};\n}`;
+  assert.equal(unlabelledRating(card(`<><ConditionBadge rating={r.cond_rating} label={label} /><td>{label}</td></>`)), flagged);
+  assert.equal(unlabelledRating(card(`<td>{offSeason ? "Off-season" : label}</td>`)), flagged);
+  assert.equal(unlabelledRating(card(`<ConditionBadge rating={r.cond_rating} label={label} bare />`)), flagged);
+  assert.equal(unlabelledRating(card(`<Chip label={label} />`)), flagged);
+  assert.equal(unlabelledRating(`function Card({ r }: { r: any }) {\n  const cell = () => <td>{label}</td>;\n  const label = ratingWord(r.cond_rating);\n  return <>{cell()}<ConditionBadge rating={r.cond_rating} label={label} /></>;\n}`), flagged);
+  assert.equal(unlabelledRating(`const label = ratingWord(a.cond_rating);\nfunction Card() {\n  return <ConditionBadge rating="fair" label="Fair" />;\n}`), flagged);
+  // `.rating` on a conditions or score object, whatever the path to it; a bare `rating` is the tier everywhere in this codebase.
+  for (const read of ["today.rating", "doc.today?.rating", "score.rating", "entry.score!.rating", "snow.rating", "resort.rating", "nearbyResort.rating", "r.rating", "props.conditions.rating"]) {
+    assert.equal(unlabelledRating(`<span className="uppercase">{${read}}</span>`), flagged, read);
+  }
+  assert.equal(unlabelledRating(`<span>{rating}</span>`), flagged);
+  assert.equal(unlabelledRating(`<span>{review.cond_rating}</span>`), flagged);
+  // Fixed text is skipped only when the braces hold nothing else.
+  assert.equal(unlabelledRating(`<code>{"snow.rating: " + snow.rating.toUpperCase()}</code>`), flagged);
 });
 
 /**
