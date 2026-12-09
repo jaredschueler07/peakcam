@@ -252,8 +252,16 @@ test("the published schemas document measuredAt as the fetch time and keep the a
   const snow = doc.components.schemas.Snow;
   assert.ok("observedAt" in snow.properties && !snow.required?.includes("observedAt"));
   assert.match(snow.properties.reportedAt.description ?? "", /written by the sync/);
-  assert.match(JSON.stringify(doc.components.schemas.ResortLight), /"fetchedAt"/);
-  assert.doesNotMatch(JSON.stringify(doc.components.schemas.ResortLight.required ?? []), /fetchedAt|observedAt/);
+  // The list row's snow object is nested (`snow: {...} | null`), so its additive fields are checked on that
+  // object's own `required`. (This used to read ResortLight.required, the row's top level, which can never
+  // name a field of `snow`: the assertion could not fail.)
+  const lightSnow = doc.components.schemas.ResortLight.properties.snow.anyOf?.find((variant) => variant.properties);
+  assert.ok(lightSnow?.properties && lightSnow.required, "ResortLight.snow is an object schema with its own required list");
+  assert.ok(lightSnow.required.includes("measuredAt"), "ResortLight.snow still requires measuredAt");
+  for (const added of ["fetchedAt", "observedAt", "sourceKind"]) {
+    assert.ok(added in lightSnow.properties, `ResortLight.snow.${added} is documented`);
+    assert.ok(!lightSnow.required.includes(added), `ResortLight.snow.${added} is not required: an edge-cached body may predate it`);
+  }
 });
 
 // audit #5: `source` names the feed and differs by object (open_meteo on the
