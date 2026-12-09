@@ -663,6 +663,33 @@ test("deriveSeasonState reads the season off deriveStatus: a feed can open what 
   }
 });
 
+// review r4-4: `operator_feed` was documented as "today's lift feed alone (no opening date on file, or one
+// still ahead)". The rule is wider: it is the basis whenever the feed says the resort is running and the dates
+// on file do not say the season has started, which includes a projection that has passed and a closing date
+// already behind. (The published wording is pinned in lib/public-api/serialize.test.ts.)
+test("statusBasis operator_feed covers every date shape that does not say the season has started", () => {
+  const D = "2026-12-08";
+  const ran = [rd("09:05", 4, 0, 12, D), rd("10:35", 5, 0, 12, D)];
+  const newest = ran[ran.length - 1];
+  const feed = operator({ observedAt: newest.observedAt, liftsOpen: newest.liftsOpen, liftsScheduled: newest.liftsScheduled, liftsTotal: newest.liftsTotal, readings: ran });
+  const basis = (open: ResortOpening | null) => {
+    const s = deriveSeasonState({ hemisphere: "north", localDate: D, now: mt("11:00", D), timeZone: DAY_ZONE, opening: open, operator: feed });
+    return [s.season, s.basis, s.openedOn];
+  };
+  const cases: Array<[string, ResortOpening | null]> = [
+    ["no date on file", null],
+    ["a row with no dates", opening()],
+    ["a confirmed opening date still ahead", opening({ confirmed_open: "2026-12-18" })],
+    ["a projection still ahead", opening({ projected_open: "2026-12-10" })],
+    ["a projection that has passed without confirmation", opening({ projected_open: "2026-11-20" })],
+    ["a closing date already behind", opening({ closing_date: "2026-04-12" })],
+  ];
+  for (const [label, row] of cases) assert.deepEqual(basis(row), ["open", "operator_feed", null], label);
+  // Once the dates do say the season is on, the basis is theirs, feed or no feed.
+  assert.deepEqual(basis(opening({ confirmed_open: "2026-11-21" })), ["open", "confirmed_date", "2026-11-21"]);
+  assert.deepEqual(basis(opening({ projected_open: "2026-11-26", feed_open: "2026-11-26" })), ["open", "feed_open", "2026-11-26"]);
+});
+
 test("deriveSeasonState without a feed is the old date-only mapping, case by case", () => {
   // What serializeSeason did before audit #10: open → open, confirmed and closed → closed, projected and tba → unknown.
   const expected: Record<string, "open" | "closed" | "unknown"> = { open: "open", confirmed: "closed", closed: "closed", projected: "unknown", tba: "unknown" };

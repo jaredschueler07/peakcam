@@ -661,6 +661,12 @@ test("the published Season schema documents the new fields, keeps them out of `r
   assert.ok(season.required?.includes("status"));
   assert.deepEqual(season.properties.status.enum, ["open", "closed", "unknown"], "the three-value enum is unchanged");
   assert.deepEqual(season.properties.statusBasis.enum, ["operator_feed", "feed_open", "confirmed_date", "closing_date", "projected_date", "none"]);
+  // review r4-4: `operator_feed` is the basis whenever the dates do not say the season has started, not only for
+  // "no opening date on file, or one still ahead" (lib/conditions-contract.test.ts runs the six date shapes).
+  assert.equal(
+    (season.properties.statusBasis.description ?? "").match(/`operator_feed`:[^.]*\./)?.[0],
+    "`operator_feed`: today's lift feed alone, where the dates on file do not say the season has started (no date on file, an opening date still ahead, a projection that has passed without confirmation, or a closing date already behind).",
+  );
   assert.match(season.properties.status.description ?? "", /no opening date on file.*can read `unknown` again on a day its lifts do not run/);
   assert.match(JSON.stringify(season.properties.operatingStatus), /ResortStatus/);
   const light = doc.components.schemas.ResortLight;

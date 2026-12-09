@@ -413,7 +413,8 @@ export function deriveStatus(input: StatusInput): StatusResult {
 
 /**
  * What a season status rests on:
- *   operator_feed   today's lift feed alone (no opening on file, or one still ahead)
+ *   operator_feed   today's lift feed alone: the dates on file do not say the season has started (none on file,
+ *                   an opening still ahead, a projection that passed unconfirmed, or a closing date behind)
  *   feed_open       a sustained lift day the feed showed earlier this season (`resort_openings.feed_open`)
  *   confirmed_date  the resort's confirmed opening date (passed: open; ahead: closed)
  *   closing_date    a published closing date (Southern rows in season: open; passed: closed)
