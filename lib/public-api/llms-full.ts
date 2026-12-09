@@ -97,6 +97,7 @@ export function buildLlmsFull(baseUrl: string = SITE_URL): string {
     "- Check for the `Deprecation` and `Sunset` headers on the operations you call; while neither is present the operation is current. The OpenAPI document carries the same commitment as `info.x-deprecation-policy`.",
     "- Added 2026-12-09 (API 1.2.0), nothing renamed or removed: `observedAt`, `fetchedAt` and `sourceKind` on every snow number and on the list rows; `sourceKind` on Snow Score components and leaderboard rows; `meta.snowReport` on the conditions document. `measuredAt` and `snow.reportedAt` keep their values and are documented as the time PeakCam last read the source.",
     "- Also added 2026-12-09: `season.operatingStatus`, `season.statusBasis`, `season.openedOn` and `season.projectionPassed` on the resort document, and `operatingStatus` beside `seasonStatus` on list rows. `season.status` keeps its three values and now follows the same derivation as the conditions status: a resort whose lift feed shows lifts running reads `open` even with no opening date on file (`statusBasis: operator_feed`), and that resort can read `unknown` again on a day its lifts do not run.",
+    "- Also added 2026-12-09: `snow.ratingBasis` (which clause of the rating rule `snow.rating` rests on) and `snow.pctOfNormalStatus` (why `snow.pctOfNormal.value` is or is not there) on the resort document's `snow` object. Neither changes a rating; both are described under \"What the data is\" above.",
     "",
     "## REST API (`/api/v1`)",
     "",

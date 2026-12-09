@@ -580,6 +580,11 @@ was renamed or removed.
   and `meta.snowReport`. The three `source` vocabularies stay as they are (`open_meteo` on a snow report,
   `model` on a score component and a conditions field); `sourceKindOf()` in `lib/provenance.ts` maps all
   of them, computed on read, so `resort_scores.components` and `SCORE_VERSION` are untouched.
+- The same release carries the additive fields from audit issues 6 and 10. `snow.ratingBasis` (schema file
+  `rating-basis.json`) and `snow.pctOfNormalStatus` (`pct-of-normal-status.json`) are computed on read in
+  `lib/resort-copy.ts` (`reportRatingBasis()`, `pctOfNormalStatus()`): no stored column, no rating change.
+  `season.operatingStatus`, `season.statusBasis`, `season.openedOn`, `season.projectionPassed` and
+  `operatingStatus` on the list rows come from `deriveSeasonState()`; see "Operator status" below.
 
 Code: `lib/public-api/{schema,serialize,headers,openapi,data}.ts`, routes under
 `app/api/v1/` and `app/.well-known/api-catalog/`. `proxy.ts` excludes

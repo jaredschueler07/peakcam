@@ -364,6 +364,12 @@ test("llms-full.txt documents every REST route, what the answer endpoint answers
   assert.match(text, /a Snow Score component and a conditions field say `snotel` or `model`/);
   // The additive release is announced where the deprecation policy says changes are announced.
   assert.match(text, /Added 2026-12-09 \(API 1\.2\.0\), nothing renamed or removed: `observedAt`, `fetchedAt` and `sourceKind`/);
+  // Integration of the audit tracks: every field added that day is in the announcement, whichever track added it
+  // (audit #10 season fields, audit #6 `snow.ratingBasis` and `snow.pctOfNormalStatus`).
+  const added = text.split("\n").filter((line) => /^- (Also added|Added) 2026-12-09/.test(line)).join("\n");
+  for (const field of ["`season.operatingStatus`", "`season.statusBasis`", "`season.openedOn`", "`season.projectionPassed`", "`operatingStatus` beside `seasonStatus`", "`snow.ratingBasis`", "`snow.pctOfNormalStatus`", "`meta.snowReport`"]) {
+    assert.ok(added.includes(field), `the 2026-12-09 announcement does not name ${field}`);
+  }
 });
 
 // The public MCP server was retired on 2026-11-21: nothing an agent reads may
