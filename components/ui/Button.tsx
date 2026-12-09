@@ -23,8 +23,8 @@ const base = `
 const variants: Record<Variant, string> = {
   // Primary: forest green with cream text
   primary: `bg-forest text-cream-50 shadow-stamp hover:shadow-stamp-hover active:shadow-stamp-sm`,
-  // Accent: alpenglow persimmon with cream text
-  accent:  `bg-alpen text-cream-50 shadow-stamp hover:shadow-stamp-hover active:shadow-stamp-sm`,
+  // Accent: the darker alpen with cream text (5.6:1; on bright alpen it is 3.6:1)
+  accent:  `bg-alpen-dk text-cream-50 shadow-stamp hover:shadow-stamp-hover active:shadow-stamp-sm`,
   // Outline: white paper bg, ink border, ink text (the default pc-btn)
   outline: `bg-snow text-ink shadow-stamp hover:shadow-stamp-hover active:shadow-stamp-sm`,
   // Ghost: transparent, no shadow, no lift

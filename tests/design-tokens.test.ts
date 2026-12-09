@@ -1,9 +1,13 @@
 // Colour contrast of the design tokens (audit #17).
 //
 // WCAG 2.x AA asks 4.5:1 for text under 24px (18.66px when bold) and 3:1 for
-// larger text and for graphics. On 2026-12-09 the cream-50 label of every GOOD
-// chip sat on the moss #6d8a4a at 3.56:1, and so did the cream numerals on the
-// GOOD map markers.
+// larger text and for graphics. On 2026-12-09:
+//   17a  the cream-50 label of every GOOD chip, and the cream numerals on the
+//        GOOD map markers, sat on the moss #6d8a4a at 3.56:1;
+//   17b  sixteen buttons, badges and pills (and two icon circles beside them)
+//        set cream-50 on bright alpen #d9552f at 3.62:1. No text colour in the
+//        palette passes on that fill, so text goes on alpen-dk and bright alpen
+//        keeps the large numerals, dots, bars and the logo.
 //
 // The ratios here are computed from tailwind.config.ts, so a token edit that
 // takes a pair under AA fails. The scans keep the hand-kept copies of a hex
@@ -181,10 +185,10 @@ function scan(mentions: RegExp): ClassString[] {
   });
 }
 
-/** The text colours a class string sets with no variant: `{ name: "cream-50", alpha: 1 }`. */
-export function textColours(text: string): { name: string; alpha: number }[] {
+/** The text colours a class string sets under one variant ("" for none): `{ name: "cream-50", alpha: 1 }`. */
+export function textColours(text: string, under = ""): { name: string; alpha: number }[] {
   return classesOf(text).flatMap(({ variant, utility }) => {
-    const match = variant === "" ? utility.match(/^text-([a-z0-9-]+?)(?:\/(\d+))?$/) : null;
+    const match = variant === under ? utility.match(/^text-([a-z0-9-]+?)(?:\/(\d+))?$/) : null;
     return match && findToken(match[1]) ? [{ name: match[1], alpha: match[2] ? Number(match[2]) / 100 : 1 }] : [];
   });
 }
@@ -209,7 +213,7 @@ export function fillPairs(entry: ClassString, fills: readonly string[]): FillPai
   const pair = (holder: string, others: string[]) => {
     for (const fill of fillsIn(holder)) {
       const own = textColours(holder);
-      for (const { name, alpha } of own.length ? own : others.flatMap(textColours)) {
+      for (const { name, alpha } of own.length ? own : others.flatMap((other) => textColours(other))) {
         const ratio = contrast(blend(token(name), alpha, token(fill)), token(fill));
         pairs.push({ where: entry.where, fill, text: alpha === 1 ? name : `${name}/${alpha * 100}`, ratio });
       }
@@ -228,18 +232,22 @@ test("classStrings reads strings, templates, concatenations and bg/text objects,
       '   text-cream-50">it\'s {/* bg-fair text-white */} here</p>;',
       "const b = `px-2 ${on ? \"bg-great text-cream-50\" : \"bg-fair text-ink\"} rounded`;",
       'const c = "border " + "bg-poor " + "text-cream-50";',
-      'const d = { bg: "bg-good", text: "text-cream-50", label: "GOOD" };',
+      'const d = { bg: "bg-fair", text: "text-bark-dk", label: "FAIR" };',
+      "const e = `rounded bg-poor ${on ? \"text-white\" : \"text-cream\"}`;",
     ].join("\n"),
     "x.tsx",
   );
   assert.deepEqual(found.find((entry) => entry.text.startsWith("bg-good\n")), { where: "x.tsx:2", text: "bg-good\n   text-cream-50", companions: [] });
   assert.deepEqual(found.find((entry) => entry.text.startsWith("px-2")), { where: "x.tsx:4", text: "px-2   rounded", companions: ["bg-great text-cream-50", "bg-fair text-ink"] });
   assert.deepEqual(found.find((entry) => entry.text.startsWith("border  ")), { where: "x.tsx:5", text: "border  bg-poor  text-cream-50", companions: [] });
-  assert.deepEqual(found.find((entry) => entry.where === "x.tsx:6" && entry.companions.length > 0), { where: "x.tsx:6", text: "bg-good", companions: ["text-cream-50"] });
+  assert.deepEqual(found.find((entry) => entry.where === "x.tsx:6" && entry.companions.length > 0), { where: "x.tsx:6", text: "bg-fair", companions: ["text-bark-dk"] });
   assert.equal(found.some((entry) => /comment|bg-fair text-white/.test(entry.text)), false);
 
+  // One pair per form: the JSX string, the two template branches, the `+`
+  // chain, the bg/text object, and a fill in a template's fixed text whose
+  // text colour is in its branches.
   const pairs = found.flatMap((entry) => fillPairs(entry, RATINGS)).map(({ fill, text }) => `${text} on ${fill}`);
-  assert.deepEqual([...new Set(pairs)].sort(), ["cream-50 on good", "cream-50 on great", "cream-50 on poor", "ink on fair"]);
+  assert.deepEqual([...new Set(pairs)].sort(), ["bark-dk on fair", "cream on poor", "cream-50 on good", "cream-50 on great", "cream-50 on poor", "ink on fair", "white on poor"]);
 });
 
 test("splitClass and textColours tell a variant, an alpha and a text size apart", () => {
@@ -251,6 +259,7 @@ test("splitClass and textColours tell a variant, an alpha and a text size apart"
     { name: "cream-50", alpha: 1 },
     { name: "ink", alpha: 0.8 },
   ]);
+  assert.deepEqual(textColours("text-cream-50 hover:text-ink", "hover:"), [{ name: "ink", alpha: 1 }]);
 });
 
 // ── 17a: the rating fills ────────────────────────────────────────────────────
@@ -319,4 +328,77 @@ test("the map paints each rating in its token colour, with a readout that clears
   assert.deepEqual([...legend.matchAll(/<circle cx="\d" cy="\d" r="2" fill="(#[0-9a-f]{6})"/g)].map((match) => match[1]), tokens, "MapLegend button dots");
 
   assert.deepEqual(RATINGS.map(conditionColor), tokens, "lib/map-utils conditionColor");
+});
+
+// ── 17b: text on the alpen fills ─────────────────────────────────────────────
+
+const LIGHT_TEXT = ["cream-50", "cream", "white", "snow"];
+
+/**
+ * The variants ("" for none, "hover:", …) under which a class string sets
+ * cream or white text on solid bright alpen. A fill that arrives with a
+ * variant and no text colour of its own keeps the resting text colour. A
+ * translucent tint (bg-alpen/10) is not judged: its colour depends on what is
+ * behind it.
+ */
+export function lightTextOnBrightAlpen(text: string): string[] {
+  const light = (under: string) => textColours(text, under).some(({ name }) => LIGHT_TEXT.includes(name));
+  return classesOf(text)
+    .filter(({ utility }) => utility === "bg-alpen" || utility === "bg-alpenglow")
+    .map(({ variant }) => variant)
+    .filter((variant) => light(variant) || (variant !== "" && textColours(text, variant).length === 0 && light("")));
+}
+
+// A cream icon is a graphic and needs 3:1, which bright alpen gives (3.62:1).
+// The one such control: the round remove button of a compare column, on hover.
+const ICON_ONLY_ON_BRIGHT_ALPEN = [{ file: "components/compare/ComparePage.tsx", variant: "hover:" }];
+
+test("cream and white text clear AA on alpen-dk and cannot on bright alpen", () => {
+  for (const name of LIGHT_TEXT) {
+    const onDark = contrast(token(name), token("alpen-dk"));
+    const onBright = contrast(token(name), token("alpen"));
+    assert.ok(onDark >= AA_TEXT, `${name} on alpen-dk is ${onDark.toFixed(2)}:1`);
+    // The reason for the scan below. If bright alpen ever carries one of these, the scan can go.
+    assert.ok(onBright < AA_TEXT, `${name} on alpen is ${onBright.toFixed(2)}:1`);
+  }
+  assert.equal(contrast(token("cream-50"), token("alpen")).toFixed(2), "3.62");
+  assert.equal(contrast(token("cream-50"), token("alpen-dk")).toFixed(2), "5.60");
+  // A cream icon on bright alpen is a graphic: 3:1.
+  assert.ok(contrast(token("cream-50"), token("alpen")) >= 3);
+});
+
+test("lightTextOnBrightAlpen reads the text colour that applies with the fill", () => {
+  assert.deepEqual(lightTextOnBrightAlpen("px-5 bg-alpen text-cream-50"), [""]);
+  assert.deepEqual(lightTextOnBrightAlpen("border-ink bg-alpen\n   px-6 text-[13px] text-white"), [""]);
+  assert.deepEqual(lightTextOnBrightAlpen("bg-alpenglow text-snow/90"), [""]);
+  assert.deepEqual(lightTextOnBrightAlpen("bg-cream-50 text-ink hover:bg-alpen hover:text-cream-50"), ["hover:"]);
+  assert.deepEqual(lightTextOnBrightAlpen("bg-ink text-cream-50 hover:bg-alpen"), ["hover:"]);
+  assert.deepEqual(lightTextOnBrightAlpen("bg-ink text-cream-50 hover:bg-alpen hover:text-ink"), []);
+  assert.deepEqual(lightTextOnBrightAlpen("bg-cream-50 text-ink hover:bg-alpen"), []);
+  assert.deepEqual(lightTextOnBrightAlpen("bg-alpen-dk text-cream-50"), []);
+  assert.deepEqual(lightTextOnBrightAlpen("bg-alpen/10 text-cream-50"), []);
+  assert.deepEqual(lightTextOnBrightAlpen("bg-alpen rounded-full h-2 w-2"), []);
+  assert.deepEqual(lightTextOnBrightAlpen("text-cream-50 hover:bg-alpen-dk border-alpen"), []);
+});
+
+test("no class string sets cream or white text on bright alpen", () => {
+  const offenders = new Set<string>();
+  for (const entry of scan(/\bbg-alpen(?:glow)?\b/)) {
+    const file = entry.where.replace(/:\d+$/, "");
+    const variants = [entry.text, ...entry.companions.map((companion) => `${entry.text} ${companion}`)].flatMap(lightTextOnBrightAlpen);
+    for (const variant of variants) {
+      if (ICON_ONLY_ON_BRIGHT_ALPEN.some((allowed) => allowed.file === file && allowed.variant === variant)) continue;
+      offenders.add(`${entry.where}: ${variant}bg-alpen with cream or white text (3.62:1); use bg-alpen-dk`);
+    }
+  }
+  assert.deepEqual([...offenders], []);
+});
+
+test("every class string that puts text on alpen-dk uses a pair that clears AA", () => {
+  const pairs = scan(/\bbg-alpen-dk\b/).flatMap((entry) => fillPairs(entry, ["alpen-dk"]));
+  assert.ok(pairs.length > 0, "the scan is not reading the alpen-dk class strings");
+  assert.deepEqual(
+    pairs.filter((found) => found.ratio < AA_TEXT).map((found) => `${found.where}: text-${found.text} on bg-${found.fill} is ${found.ratio.toFixed(2)}:1`),
+    [],
+  );
 });

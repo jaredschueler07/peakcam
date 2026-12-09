@@ -389,9 +389,10 @@ function PowderAlert({ rows }: { rows: PowderTickerRow[] }) {
   if (alerts.length === 0) return null;
 
   return (
-    /* pc-on-ink: saturated alpenglow fill — the default ember focus ring is
-       1.3:1 against it, so links inside get the cream ring (3.6:1) instead. */
-    <div className="pc-on-ink flex items-center gap-3 px-5 py-3 bg-alpen text-cream-50 border-[1.5px] border-ink rounded-full shadow-stamp mb-8">
+    /* pc-on-ink: alpen-dk fill (cream text is 5.6:1 on it, 3.6:1 on bright
+       alpen) — the default ember focus ring is 1.2:1 against it, so links
+       inside get the cream ring (5.6:1) instead. */
+    <div className="pc-on-ink flex items-center gap-3 px-5 py-3 bg-alpen-dk text-cream-50 border-[1.5px] border-ink rounded-full shadow-stamp mb-8">
       <span className="relative flex h-3 w-3 shrink-0">
         <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-cream-50 opacity-75" />
         <span className="relative inline-flex rounded-full h-3 w-3 bg-cream-50" />
@@ -709,7 +710,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
               <SlidersHorizontal size={14} />
               Filters
               {activeFilterCount > 0 && (
-                <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1 rounded-full bg-alpen text-cream-50 font-mono text-[11px] font-bold">
+                <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1 rounded-full bg-alpen-dk text-cream-50 font-mono text-[11px] font-bold">
                   {activeFilterCount}
                 </span>
               )}

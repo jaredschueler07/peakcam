@@ -213,7 +213,7 @@ function WebcamTile({
           <button
             onClick={onLoad}
             className="relative z-10 inline-flex items-center gap-2 px-5 py-2.5 pointer-coarse:min-h-11
-                       bg-alpen text-cream-50 font-semibold text-[14px]
+                       bg-alpen-dk text-cream-50 font-semibold text-[14px]
                        rounded-full border-[1.5px] border-ink shadow-stamp
                        hover:shadow-stamp-hover hover:-translate-x-[1px] hover:-translate-y-[1px]
                        transition-[transform,box-shadow] duration-100"
@@ -227,7 +227,7 @@ function WebcamTile({
       {/* Indicator on loaded cams — alpen stamp pill; the dot pulses only on a live claim */}
       {badge && (
         <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-0.5
-                        bg-alpen text-cream-50 border-[1.5px] border-ink rounded-full
+                        bg-alpen-dk text-cream-50 border-[1.5px] border-ink rounded-full
                         shadow-[2px_2px_0_#2a1f14] font-bold text-[11px] uppercase tracking-[0.14em]">
           {badge === "live" && <span className="w-1.5 h-1.5 bg-cream-50 rounded-full motion-safe:animate-pulse-live" />}
           {badge === "live" ? "Live" : "Still"}

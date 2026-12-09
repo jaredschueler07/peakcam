@@ -188,7 +188,7 @@ export default function ResultsDialog({
 
         <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
           <button
-            className="rounded-full border-[1.5px] border-ink bg-alpen px-5 py-2 font-bold text-cream-50 shadow-stamp-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+            className="rounded-full border-[1.5px] border-ink bg-alpen-dk px-5 py-2 font-bold text-cream-50 shadow-stamp-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
             onClick={onRestart}
           >
             Drop again

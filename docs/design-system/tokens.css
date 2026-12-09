@@ -144,7 +144,7 @@ html, body {
 .pc-btn:active { transform: translate(2px,2px); box-shadow: 1px 1px 0 var(--pc-ink); }
 
 .pc-btn--primary { background: var(--pc-forest); color: var(--pc-cream-50); }
-.pc-btn--accent  { background: var(--pc-alpen);  color: var(--pc-cream-50); }
+.pc-btn--accent  { background: var(--pc-alpen-dk); color: var(--pc-cream-50); } /* cream text needs the darker alpen: 5.6:1, against 3.6:1 on --pc-alpen */
 .pc-btn--ghost   { background: transparent; box-shadow: none; }
 .pc-btn--ghost:hover { background: rgba(42,31,20,.06); transform: none; box-shadow: none; }
 .pc-btn--sm { padding: 7px 14px; font-size: 13px; }

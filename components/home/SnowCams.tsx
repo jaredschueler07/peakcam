@@ -42,7 +42,7 @@ export function SnowCams({ snowCams: candidates }: SnowCamsProps) {
         <div className="flex items-end justify-between mb-8 flex-wrap gap-4">
           <div className="flex items-center gap-3">
             <span className="inline-flex items-center justify-center w-11 h-11 rounded-full
-                             bg-alpen text-cream-50 border-[1.5px] border-ink shadow-stamp-sm">
+                             bg-alpen-dk text-cream-50 border-[1.5px] border-ink shadow-stamp-sm">
               <Snowflake size={20} strokeWidth={2.25} />
             </span>
             <div>
@@ -202,7 +202,7 @@ function SnowCamCard({
               </>
             )}
             <span className="relative z-10 inline-flex items-center justify-center w-12 h-12 rounded-full
-                             bg-alpen text-cream-50 border-[1.5px] border-ink shadow-stamp-sm
+                             bg-alpen-dk text-cream-50 border-[1.5px] border-ink shadow-stamp-sm
                              group-hover:shadow-stamp transition-shadow">
               <Play className="w-5 h-5 ml-0.5" />
             </span>
@@ -214,7 +214,7 @@ function SnowCamCard({
 
         {/* Snow forecast badge — alpen stamp */}
         <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-0.5
-                        bg-alpen text-cream-50 border-[1.5px] border-ink rounded-full
+                        bg-alpen-dk text-cream-50 border-[1.5px] border-ink rounded-full
                         shadow-[2px_2px_0_#2a1f14] font-bold text-[11px] uppercase tracking-[0.14em]">
           <Snowflake size={11} strokeWidth={2.5} />
           Snow forecast

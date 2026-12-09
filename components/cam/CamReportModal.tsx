@@ -191,7 +191,7 @@ export function CamReportModal({
               transition-[transform,box-shadow] duration-100
               ${!reason || submitting
                 ? "bg-cream text-bark border-bark cursor-not-allowed shadow-none"
-                : "bg-alpen text-cream-50 shadow-stamp hover:shadow-stamp-hover hover:-translate-x-[1px] hover:-translate-y-[1px]"
+                : "bg-alpen-dk text-cream-50 shadow-stamp hover:shadow-stamp-hover hover:-translate-x-[1px] hover:-translate-y-[1px]"
               }`}
           >
             {submitting ? "Sending…" : "Send report"}

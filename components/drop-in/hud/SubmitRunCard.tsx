@@ -113,7 +113,7 @@ export default function SubmitRunCard({
           onClick={submit}
           disabled={submitting}
           data-testid="drop-in-submit"
-          className="rounded-full border-[1.5px] border-ink bg-alpen px-5 py-2 font-bold uppercase tracking-wide text-cream-50 shadow-stamp-sm disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+          className="rounded-full border-[1.5px] border-ink bg-alpen-dk px-5 py-2 font-bold uppercase tracking-wide text-cream-50 shadow-stamp-sm disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
         >
           {submitting ? "Submitting…" : "Submit run"}
         </button>

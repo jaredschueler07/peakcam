@@ -109,7 +109,7 @@ export default function DropInHubPage() {
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <a
                 href="#pilot-resorts"
-                className="inline-flex items-center gap-2 rounded-full border-[1.5px] border-ink bg-alpen
+                className="inline-flex items-center gap-2 rounded-full border-[1.5px] border-ink bg-alpen-dk
                            px-6 py-3 text-[13px] font-bold uppercase tracking-[0.06em] text-cream-50
                            shadow-stamp transition-[transform,box-shadow] duration-100
                            hover:-translate-x-[1px] hover:-translate-y-[1px] hover:shadow-stamp-lg
