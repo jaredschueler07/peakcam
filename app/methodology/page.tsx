@@ -1,8 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { RATING_RULE_COPY, RATING_THRESHOLDS } from "@/lib/conditions-engine";
 import { SITE_URL } from "@/lib/site";
 
 const PAGE_URL = `${SITE_URL}/methodology`;
+// The rating's numbers are read from the engine, never retyped, so this page
+// cannot state a threshold the code no longer uses.
+const RATING = RATING_THRESHOLDS;
 
 export const metadata: Metadata = {
   title: "How PeakCam Measures Snow — Data & Methodology",
@@ -148,15 +152,42 @@ export default function MethodologyPage() {
 
         <H2 id="conditions">Ratings, trends, and outlook</H2>
         <p className="mb-4">
-          The condition rating is a fixed function of the measured data, not editorial
-          judgment: <strong>Great</strong> is 6 inches of new snow in 24 hours or 12 in 48;
-          <strong> Good</strong> is 2 inches new, or a 24-inch base at 100% of normal or
-          better; <strong>Fair</strong> is a 20-inch base at 70% of normal;
-          otherwise <strong>Poor</strong>. Temperature does not move the rating. The 7-day
-          trend arrow tracks whether the station&apos;s SWE is building or shrinking. The
-          outlook label combines that trend with the next 48 hours of forecast snowfall and
-          high temperature — National Weather Service forecasts in the U.S., Open-Meteo
-          elsewhere.
+          The conditions rating is a fixed function of the day&apos;s numbers, not editorial
+          judgment. The tests run in this order and the first one that passes wins.{" "}
+          <strong>Great</strong> is {RATING_RULE_COPY.great}. <strong>Good</strong> is{" "}
+          {RATING_RULE_COPY.good}. <strong>Fair</strong> is {RATING_RULE_COPY.fair}.{" "}
+          <strong>Poor</strong> is {RATING_RULE_COPY.poor}. A deep base on its own never
+          rates above Fair, however far above normal it sits: Good and Great both need new
+          snow, and the Snow Score below is where depth against normal is counted. If the
+          depth reading is missing, {RATING.good.newSnow24h} inches of new snow still rates
+          Fair.
+        </p>
+        <p className="mb-4">
+          Percent of normal enters the rating in that one place, as a veto: at a station
+          below {RATING.fair.pctOfNormal}% of its 1991&ndash;2020 median for the date, a base
+          of {RATING.fair.minDepth} inches or more that would have rated Fair on depth alone
+          rates Poor. Where there is no percentage to check (every weather-model resort, a
+          station that reports no snow water equivalent, a station with no usable
+          1991&ndash;2020 median for the date), that base rates Fair. The rating reads the
+          station&apos;s percentage whenever one exists, including on days when the figure
+          is withheld from the page as too unstable to print. Temperature does not move the
+          rating, and neither does the calendar or the lift status: a mountain closed for
+          the summer still computes a rating from whatever base it holds, so the site shows
+          an off-season chip in place of the rating during the local warm half of the year,
+          while the API&apos;s rating field carries the computed value.
+        </p>
+        <p className="mb-4">
+          For resorts on the weather model, depth and new snow are stored and shown to the
+          nearest whole inch, but the rating is computed from the model&apos;s
+          tenth-of-an-inch values before rounding. A model resort can therefore show{" "}
+          {RATING.great.newSnow24h} inches of new snow and not rate Great, because the model
+          estimate was {RATING.great.newSnow24h - 0.5}. Station depth arrives in whole inches
+          and station new snow is rounded before it is rated, so this gap is specific to
+          model resorts. The 7-day trend arrow tracks whether the station&apos;s SWE is
+          building or shrinking (modelled depth where there is no station). The outlook
+          label combines that trend with the next 48 hours of forecast snowfall and high
+          temperature: National Weather Service forecasts where a station feeds the report,
+          Open-Meteo for weather-model resorts.
         </p>
 
         <H2 id="instruments">Nearby instruments by elevation</H2>
@@ -272,7 +303,9 @@ export default function MethodologyPage() {
           groomers held up. Signed-in users can file condition reports. Once a resort has
           at least two unflagged reports within 24 hours, they are blended into the rating
           at 30% weight against the sensor&apos;s 70%, capped at moving it one tier. A lone
-          report never moves the number, and no report ever changes a measured depth.
+          report never moves the number, and no report ever changes a measured depth. In
+          practice two or more reports can lift a Poor to Fair or a Fair to Good, or pull a
+          Great down to Good; they cannot lower a Fair or a Good, or raise a Good to Great.
         </p>
 
         <H2 id="freshness">Freshness</H2>

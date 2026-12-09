@@ -73,11 +73,40 @@ export interface ConditionsOutput {
 
 export const RATING_THRESHOLDS = {
   great: { newSnow24h: 6, newSnow48h: 12 },
+  // `good.pctOfNormal` has not been read by the rating since #68 (GOOD needs
+  // new snow on a `good.minDepth` base). It stays as the Snow Score's 100 %
+  // anchor (lib/score.ts DEPTH_PCT_ANCHORS): changing it moves scores, not
+  // ratings.
   good:  { newSnow24h: 2, pctOfNormal: 100, minDepth: 24 },
   // An early-season pack this deep rates FAIR on 2in+ of fresh snow alone,
   // below `fair.minDepth` (the no-fresh-snow FAIR floor) but deep enough that
   // a warm spike on a dusting cannot read as skiable.
   fair:  { pctOfNormal: 70, minDepth: 20, earlySeasonMinDepth: 12 },
+} as const;
+
+/**
+ * The rating rule in words: one clause per tier, in the order
+ * computeSnotelRating runs its tests (first match wins). Built from
+ * RATING_THRESHOLDS so /methodology cannot drift from the code again; it
+ * renders these four clauses, and lib/conditions-engine.test.ts pins each one
+ * against computeSnotelRating at its boundaries. A change to the rule's shape
+ * (not just a number) must change the wording here in the same commit.
+ */
+export const RATING_RULE_COPY = {
+  great:
+    `at least ${RATING_THRESHOLDS.great.newSnow24h} inches of new snow in 24 hours, ` +
+    `or at least ${RATING_THRESHOLDS.great.newSnow48h} in 48 hours, whatever the base`,
+  good:
+    `at least ${RATING_THRESHOLDS.good.newSnow24h} inches of new snow in 24 hours ` +
+    `on a base of ${RATING_THRESHOLDS.good.minDepth} inches or more`,
+  fair:
+    `at least ${RATING_THRESHOLDS.good.newSnow24h} inches of new snow in 24 hours ` +
+    `on a base of ${RATING_THRESHOLDS.fair.earlySeasonMinDepth} inches or more; failing that, ` +
+    `a base of ${RATING_THRESHOLDS.fair.minDepth} inches or more, unless the station's snowpack ` +
+    `is below ${RATING_THRESHOLDS.fair.pctOfNormal}% of normal for the date`,
+  poor:
+    `everything else, including new snow short of the Great amounts ` +
+    `on a base thinner than ${RATING_THRESHOLDS.fair.earlySeasonMinDepth} inches`,
 } as const;
 
 const TREND_THRESHOLD_IN = 0.5;  // SWE change in inches
@@ -241,7 +270,11 @@ function indexToRating(i: number): ConditionRating {
   return RATING_ORDER[Math.max(0, Math.min(3, Math.round(i)))];
 }
 
-/** SNOTEL-only rating based on snow depth, new snow, and % of normal. */
+/**
+ * Sensor/model rating from new snow, snow depth and % of normal: called by
+ * snotel-sync with station values and by model-sync with model estimates
+ * (always a null % of normal). RATING_RULE_COPY states it in words.
+ */
 export function computeSnotelRating(
   newSnow24h: number,
   newSnow48h: number,
