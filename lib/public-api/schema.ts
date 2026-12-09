@@ -24,7 +24,7 @@
 import { z } from "zod";
 import { ASK_INTENTS } from "@/lib/ask/intents";
 import { RATING_BASES, RATING_BASIS_COPY, RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
-import { CONDITIONS_SCHEMA_VERSION, CONDITION_FIELD_NAMES, FIELD_SOURCES, FRESHNESS_TIERS, RESORT_STATUSES } from "@/lib/conditions-contract";
+import { CONDITIONS_SCHEMA_VERSION, CONDITION_FIELD_NAMES, FIELD_SOURCES, FRESHNESS_TIERS, RESORT_STATUSES, SEASON_BASES } from "@/lib/conditions-contract";
 import { SOURCE_KINDS } from "@/lib/provenance";
 import { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN, PCT_OF_NORMAL_STATUSES } from "@/lib/resort-copy";
 
@@ -154,11 +154,32 @@ export const SnowSchema = z
 export const SeasonStatusSchema = z.enum(["open", "closed", "unknown"]);
 export const HemisphereSchema = z.enum(["north", "south"]);
 
+// Defined here, above its P6 neighbours further down, because the season object carries it too (audit #10).
+export const ResortStatusSchema = z.enum(RESORT_STATUSES).register(publicApiRegistry, {
+  id: "ResortStatus",
+  description:
+    "Operating status, derived. `OPEN`: a fresh operator feed shows lifts open or scheduled, or a resort-confirmed opening date has passed with no closing date behind it. `CLOSED_TODAY`: inside the season but the operator feed shows every lift closed or on hold. `PRE_SEASON`: a confirmed or projected opening date is still ahead. `OFF_SEASON`: the closing date has passed. `UNKNOWN`: nothing usable on file; the calendar alone never opens a resort.",
+});
+
+export const SeasonBasisSchema = z.enum(SEASON_BASES);
+
 export const SeasonSchema = z
   .object({
     status: SeasonStatusSchema.describe(
-      "`open` once a resort-confirmed opening date has passed (or a Southern-hemisphere season is still inside its closing date); `closed` before a confirmed opening date or after a closing date; `unknown` when PeakCam has only a projection or no date.",
+      "Has the season started. `open`: a resort-confirmed opening date has passed, the operator's lift feed showed a sustained lift day earlier this season (`statusBasis: feed_open`, the day in `openedOn`), today's lift feed shows lifts running (`statusBasis: operator_feed`), or a Southern-hemisphere season is still inside its closing date. `closed`: before a confirmed opening date or after a closing date. `unknown`: PeakCam has only a projection (still ahead, or passed without confirmation: see `projectionPassed`) or no date and no lift feed on file. For a resort with no opening date on file the status reflects today's lift feed alone (`operator_feed`): it reads `open` on a day the feed shows lifts running and can read `unknown` again on a day its lifts do not run. An open season can still be closed today: read `operatingStatus`.",
     ),
+    operatingStatus: ResortStatusSchema.optional().describe(
+      "Is the resort running today: the same derivation as `data.status.value` on `/resorts/{slug}/conditions`, evaluated when this document was built. `status` is read off it (`OPEN` and `CLOSED_TODAY` are an open season), so the two never disagree.",
+    ),
+    statusBasis: SeasonBasisSchema.optional().describe(
+      "What `status` rests on. `operator_feed`: today's lift feed alone (no opening date on file, or one still ahead). `feed_open`: a sustained lift day the feed showed earlier this season. `confirmed_date`: the resort's confirmed opening date (passed: open; ahead: closed). `closing_date`: a published closing date (in season: open; passed: closed). `projected_date`: only a projection is on file. `none`: nothing on file.",
+    ),
+    openedOn: z
+      .string()
+      .nullable()
+      .optional()
+      .describe("YYYY-MM-DD the season started, when the dates on file say it has: the earlier of the confirmed opening date and the first day the lift feed showed a sustained lift day. Null when the season has not started, and when only today's lift feed says open (`statusBasis: operator_feed`)."),
+    projectionPassed: z.boolean().optional().describe("True when the only date on file is a projection that has passed without confirmation from the resort or a lift-feed reading; `status` is then `unknown` and `openDate` still carries the projection."),
     openDate: z.string().nullable().describe("YYYY-MM-DD opening date for the current season, confirmed or projected."),
     openDateKind: z.enum(["confirmed", "projected"]).nullable().describe("Whether `openDate` was announced by the resort or is a third-party projection."),
     closingDate: z.string().nullable().describe("YYYY-MM-DD; mainly Southern-hemisphere rows."),
@@ -446,7 +467,7 @@ export const ScoreComponentsSchema = z
     recentSnow7d: ScoreComponentSchema.describe("25: measured or modelled new snow over the last 7 days (24 in is full marks)."),
     forecast7d: ScoreComponentSchema.describe("20: the blended next-7-day forecast total (20 in is full marks)."),
     snowQuality: ScoreComponentSchema.describe("15: days since the last snow day × the 3-day high temperature × the engine's surface tags."),
-    operatingStatus: ScoreComponentSchema.describe("10: OPEN full, PRE_SEASON and CLOSED_TODAY half, OFF_SEASON and UNKNOWN none."),
+    operatingStatus: ScoreComponentSchema.describe("10: OPEN full, PRE_SEASON and CLOSED_TODAY half, OFF_SEASON and UNKNOWN none. The status as of the scoring run (twice a day), so it can lag `season.operatingStatus`, which is evaluated when the document is built."),
   })
   .register(publicApiRegistry, {
     id: "ScoreComponents",
@@ -586,7 +607,8 @@ export const ResortLightSchema = z
       .nullable(),
     rating: ConditionRatingSchema.nullable().describe("The conditions rating (the same value as `snow.rating` on the resort document). A different system from the Snow Score's `score.rating`; the two may disagree."),
     score: ScoreLightSchema.nullable().optional().describe("Today's Snow Score (P7); null before the first scoring run, absent when the table is not served. Components at `/resorts/{slug}/score-components`."),
-    seasonStatus: SeasonStatusSchema,
+    seasonStatus: SeasonStatusSchema.describe("`season.status` of the resort document: `open`, `closed`, or `unknown` when PeakCam has only a projection or no date and no lift feed on file. For a resort with no opening date on file it rests on today's lift feed and can read `unknown` again on a day its lifts do not run."),
+    operatingStatus: ResortStatusSchema.optional().describe("`season.operatingStatus` of the resort document: is the resort running today."),
     camCount: z.number().int(),
     liveCamCount: z.number().int().describe("Cams whose last health check passed."),
   })
@@ -1166,12 +1188,6 @@ export const FreshnessTierSchema = z.enum(FRESHNESS_TIERS).register(publicApiReg
   id: "FreshnessTier",
   description:
     "`live`: ≤ 3 h old from a source that publishes at least hourly (operator feed, NWS / ECCC / BC ASWS observations). `recent`: ≤ 30 h old otherwise, including a daily station reading inside its cadence and a static profile fact. `estimated`: a model value ≤ 30 h old. `stale`: older than 30 h, any source. `unknown`: no value, source or observation time.",
-});
-
-export const ResortStatusSchema = z.enum(RESORT_STATUSES).register(publicApiRegistry, {
-  id: "ResortStatus",
-  description:
-    "Operating status, derived. `OPEN`: a fresh operator feed shows lifts open or scheduled, or a resort-confirmed opening date has passed with no closing date behind it. `CLOSED_TODAY`: inside the season but the operator feed shows every lift closed or on hold. `PRE_SEASON`: a confirmed or projected opening date is still ahead. `OFF_SEASON`: the closing date has passed. `UNKNOWN`: nothing usable on file; the calendar alone never opens a resort.",
 });
 
 export const ConditionFreshnessSchema = z

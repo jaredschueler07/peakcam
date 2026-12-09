@@ -226,6 +226,29 @@ test("resortMarkdown carries the table, season, cams with capture provenance, li
   assert.ok(md.includes("| Percent of normal | 118% |"));
   assert.ok(md.includes("7-day trend: rising; outlook: more snow."));
   assert.ok(md.includes("Season: open (2026-27 season); opening date Nov 10, 2026, as of 2026-12-20."));
+  // audit #10: an open status that does not rest on a date says so, and a passed projection is called unconfirmed.
+  const season = resort().season;
+  const withSeason = (over: Partial<ResortPublic["season"]>) => resortMarkdown(resort({ season: { ...season, ...over } }));
+  assert.ok(
+    withSeason({ openDate: "2026-11-26", openDateKind: "projected", statusBasis: "feed_open", openedOn: "2026-11-26", operatingStatus: "OPEN", projectionPassed: false }).includes(
+      "Season: open (2026-27 season); lift feed first showed lifts running Nov 26, 2026; projected opening Nov 26, 2026, as of 2026-12-20.",
+    ),
+  );
+  assert.ok(
+    withSeason({ openDate: null, openDateKind: null, seasonLabel: null, statusBasis: "operator_feed", openedOn: null, operatingStatus: "OPEN", projectionPassed: false }).includes(
+      "Season: open; per the operator lift feed, as of 2026-12-20.",
+    ),
+  );
+  assert.ok(
+    withSeason({ status: "unknown", openDate: "2026-11-26", openDateKind: "projected", statusBasis: "projected_date", openedOn: null, operatingStatus: "UNKNOWN", projectionPassed: true }).includes(
+      "Season: unknown (2026-27 season); projected opening Nov 26, 2026 has passed without confirmation, as of 2026-12-20.",
+    ),
+  );
+  assert.ok(
+    withSeason({ statusBasis: "confirmed_date", openedOn: "2026-11-10", operatingStatus: "CLOSED_TODAY", projectionPassed: false }).includes(
+      "Season: open (2026-27 season); opening date Nov 10, 2026; closed today per the operator lift feed, as of 2026-12-20.",
+    ),
+  );
 
   assert.ok(md.includes("## Webcams (3)"));
   assert.ok(md.includes("- Summit (11,000 ft): live, provider still, capture time unknown; watch at https://www.peakcam.io/resorts/breckenridge"));

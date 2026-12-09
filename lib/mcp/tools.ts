@@ -198,7 +198,9 @@ function lightRow(index: number, r: ReturnType<typeof serializeResortLight>): st
   const snow = r.snow
     ? `24 h ${formatInches(r.snow.newSnow24h)} · base ${formatInches(r.snow.baseDepth)} · ${sourceLabel(r.snow.source, true)}${r.snow.measuredAt ? ` ${formatInstant(r.snow.measuredAt)}` : ""}`
     : "no snow report";
-  return `${index + 1}. **${r.name}** (\`${r.slug}\`, ${r.location.state}, ${r.location.country}) — ${snow} · season ${r.seasonStatus} · ${r.liveCamCount}/${r.camCount} cams live · ${r.canonicalUrl}`;
+  // audit #10: an open season that is not running today says so on the row.
+  const today = r.operatingStatus === "CLOSED_TODAY" ? ", closed today" : "";
+  return `${index + 1}. **${r.name}** (\`${r.slug}\`, ${r.location.state}, ${r.location.country}) — ${snow} · season ${r.seasonStatus}${today} · ${r.liveCamCount}/${r.camCount} cams live · ${r.canonicalUrl}`;
 }
 
 /**
@@ -834,7 +836,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
     name: "get_opening_dates",
     title: "Opening dates",
     description:
-      "Season opening and closing dates with status (open / closed / unknown) for every resort, or those in one state/province, soonest opening first. Confirmed dates come from the resort; projected ones are third-party estimates.",
+      "Season opening and closing dates with status (open / closed / unknown) for every resort, or those in one state/province, soonest opening first. Confirmed dates come from the resort; projected ones are third-party estimates. `season.status` follows the same derivation as the conditions status (`season.operatingStatus`): the operator's lift feed can open a season the dates do not (`season.statusBasis` says which), and a projection alone, ahead or passed (`season.projectionPassed`), stays unknown.",
     inputSchema: z.object({
       state: StateInput,
       limit: z.number().int().min(1).max(MAX_OPENING_ROWS).default(50).describe(`Rows to return, 1–${MAX_OPENING_ROWS}.`),
@@ -876,7 +878,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
           ? rows.map((r) => `- **${r.name}** (\`${r.slug}\`, ${r.state}): ${seasonSummary(r.season)}${r.season.sourceUrl ? ` · source ${r.season.sourceUrl}` : ""} · ${r.canonicalUrl}`)
           : [`No resorts${state ? ` in ${state}` : ""}.`]),
         "",
-        "`confirmed` = announced by the resort; `projected` = third-party estimate; `unknown` = no usable date on file.",
+        "`confirmed` = announced by the resort; `projected` = third-party estimate; `open` without a confirmed date rests on the operator's lift feed; `unknown` = only a projection or nothing on file.",
       ];
       return ok(lines.join("\n"), {
         asOf,

@@ -21,6 +21,7 @@ import type { SnowHistoryRow } from "@/lib/mcp/types";
 import { DESCRIPTION_SOURCE_LABELS, type ResortDescription } from "@/lib/resort-profile";
 import { CONDITION_FIELD_NAMES, baseDepthLabel, type ConditionsContract, type Field, type FieldSource } from "@/lib/conditions-contract";
 import type { ResortConditionsView } from "./conditions";
+import { seasonStatusNotes } from "./markdown";
 import { schemaUrl } from "./json-schemas";
 import { RESORT_SUBPAGES, resortTabMarkdownPath, resortTabPath } from "@/lib/resort-pages";
 import { publicApiHeaders } from "./headers";
@@ -177,13 +178,16 @@ function camLine(cam: CamPublic): string {
 
 function seasonLine(season: SeasonPublic): string {
   const label = season.seasonLabel ? ` (${season.seasonLabel} season)` : "";
+  // audit #10: say what an open status rests on when it is not a date, and that a passed projection is unconfirmed.
+  const notes = seasonStatusNotes(season, formatDay);
   const parts: string[] = [];
   if (season.openDate) {
     const verb = season.openDateKind === "confirmed" ? "opening date" : "projected opening";
-    parts.push(`${verb} ${formatDay(season.openDate)}`);
+    parts.push(`${verb} ${formatDay(season.openDate)}${notes.passed}`);
   }
   if (season.closingDate) parts.push(`closing ${formatDay(season.closingDate)}`);
-  const detail = parts.length ? `; ${parts.join(", ")}` : "";
+  const all = [notes.basis, parts.join(", "), notes.today].filter(Boolean);
+  const detail = all.length ? `; ${all.join("; ")}` : "";
   const src = season.sourceUrl ? ` Source: ${season.sourceUrl}` : "";
   return `Season: ${season.status}${label}${detail}, as of ${season.asOf}.${src}`;
 }

@@ -4,6 +4,7 @@ import type { Cam, OperatorStatusRow, ResortStationJoined, ResortWithData, SnowR
 import type { ResortOpening } from "@/lib/openings";
 import { ResortConditionsSchema } from "./schema";
 import { buildResortConditions, operatorReportFromRow, serializeConditions } from "./conditions";
+import { serializeResort } from "./serialize";
 import { buildJsonSchemas, schemaUrl } from "./json-schemas";
 import { buildOpenApiDocument } from "./openapi";
 import { conditionsStatusSentence } from "@/lib/quotable";
@@ -309,4 +310,39 @@ test("sentences over the lift day: scheduled, after the last chair, and the carr
   assert.equal(early.data.status.value, "OPEN");
   assert.equal(early.data.liftDay, null);
   assert.match(early.sentence, /is open: confirmed opening/);
+});
+
+// ── audit #10: the resort document's season and the contract's status are one derivation ──
+
+test("season.operatingStatus on the resort document is data.status.value on the conditions document, and season.status is open exactly when that is OPEN or CLOSED_TODAY", () => {
+  // The same fixture catalogue plus the two shapes it lacks: an open season closed for the day, and a feed with no date on file.
+  const closedToday = resort("china-peak", "China Peak", { state: "CA", lng: -119.2 });
+  const feedOnly = resort("sunday-river", "Sunday River", { state: "ME", lng: -70.9 });
+  const openings: Record<string, ResortOpening> = { ...OPENINGS, "id-china-peak": opening("id-china-peak", { confirmed_open: "2026-11-21" }) };
+  const operators: Record<string, OperatorStatusRow> = {
+    ...OPERATORS,
+    "id-china-peak": operatorRow("id-china-peak", { source_id: "china-peak", lifts_open: 0, lifts_hold: 0, lifts_scheduled: 0, lifts_closed: 7, lifts_total: 7 }),
+    "id-sunday-river": operatorRow("id-sunday-river", { source_id: "sunday-river", lifts_open: 9, lifts_total: 15, lifts_closed: 6, lifts_hold: 0 }),
+  };
+  const seen: Record<string, string[]> = {};
+  for (const r of [...CATALOGUE, closedToday, feedOnly]) {
+    // 20:00 UTC is 12:00 Pacific, inside every resort's core hours, so China Peak's 0-of-7 reading counts as closed.
+    const options = { now: new Date("2026-12-20T20:00:00Z"), opening: openings[r.id] ?? null, operator: operators[r.id] ? { ...operators[r.id], observed_at: "2026-12-20T19:30:00Z" } : null };
+    const season = serializeResort(r, options).season;
+    const status = serializeConditions(r, options).data.status.value;
+    assert.equal(season.operatingStatus, status, `${r.slug}: one status on both documents`);
+    assert.equal(season.status === "open", status === "OPEN" || status === "CLOSED_TODAY", `${r.slug}: season ${season.status} vs ${status}`);
+    seen[r.slug] = [season.status, String(status), String(season.statusBasis)];
+  }
+  assert.deepEqual(seen, {
+    alta: ["open", "OPEN", "operator_feed"], // the 24-resort mismatch of the audit: a feed, lifts open, only a passed projection on file
+    breckenridge: ["open", "OPEN", "confirmed_date"],
+    vail: ["closed", "PRE_SEASON", "confirmed_date"],
+    keystone: ["open", "OPEN", "operator_feed"], // its feed is fresh in this test (it is stale in the fixture catalogue)
+    "ski-portillo": ["closed", "OFF_SEASON", "closing_date"],
+    "big-sky": ["unknown", "UNKNOWN", "none"],
+    loveland: ["open", "OPEN", "confirmed_date"],
+    "china-peak": ["open", "CLOSED_TODAY", "confirmed_date"],
+    "sunday-river": ["open", "OPEN", "operator_feed"],
+  });
 });

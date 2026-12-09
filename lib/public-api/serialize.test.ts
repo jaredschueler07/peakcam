@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { Cam, ResortWithData, SnowReport } from "@/lib/types";
+import type { Cam, OperatorStatusRow, ResortWithData, SnowReport } from "@/lib/types";
 import type { ResortOpening } from "@/lib/openings";
 import {
   CamListSchema,
@@ -556,6 +556,78 @@ test("the day is read in the resort's own calendar day, so a resort does not rea
   assert.equal(ca.status, "closed");
 });
 
+// audit #10: the season object used to read resort_openings alone, so a resort
+// whose lift feed showed lifts open (and whose score said "open") read
+// "unknown" here. It now follows deriveStatus, the function behind
+// /conditions, and says what the answer rests on.
+function feedRow(over: Partial<OperatorStatusRow> = {}): OperatorStatusRow {
+  return {
+    resort_id: "r", id: "os", source: "liftie", source_id: "x", observed_at: "2026-12-20T17:00:00Z", fetched_at: "2026-12-20T17:05:00Z",
+    lifts_open: 7, lifts_hold: 0, lifts_scheduled: 0, lifts_closed: 4, lifts_total: 11, trails_open: null, trails_total: null, base_depth_in: null, surface: null, opening_date: null,
+    source_url: "https://example.com/lifts", verified: false,
+    ...over,
+  };
+}
+
+test("season follows the operator feed: lifts open with no date on file reads open on the feed, and unknown again without it", () => {
+  const r = resort();
+  const fed = serializeSeason(r, { now: NOW, opening: null, operator: feedRow() });
+  assert.deepEqual([fed.status, fed.operatingStatus, fed.statusBasis, fed.openedOn, fed.projectionPassed], ["open", "OPEN", "operator_feed", null, false]);
+  assert.equal(fed.openDate, null, "the feed does not invent an opening date");
+  // The same resort on a day the feed shows nothing open: with no date on file the status is unknown again.
+  const quiet = serializeSeason(r, { now: NOW, opening: null, operator: feedRow({ lifts_open: 0, lifts_closed: 11 }) });
+  assert.deepEqual([quiet.status, quiet.operatingStatus, quiet.statusBasis], ["unknown", "UNKNOWN", "none"]);
+  // A feed older than 30 h decides nothing.
+  const stale = serializeSeason(r, { now: NOW, opening: null, operator: feedRow({ observed_at: "2026-12-18T17:00:00Z" }) });
+  assert.deepEqual([stale.status, stale.operatingStatus, stale.statusBasis], ["unknown", "UNKNOWN", "none"]);
+});
+
+test("season says what it rests on: a stored feed opening, a confirmed date, a closed day inside the season, a projection ahead or passed", () => {
+  const r = resort();
+  const feedOpened = serializeSeason(r, { now: NOW, opening: opening({ projected_open: "2026-11-26", feed_open: "2026-11-26" }) });
+  assert.deepEqual([feedOpened.status, feedOpened.operatingStatus, feedOpened.statusBasis, feedOpened.openedOn], ["open", "OPEN", "feed_open", "2026-11-26"]);
+  assert.equal(feedOpened.openDateKind, "projected", "openDate and its kind are unchanged; statusBasis explains the open status");
+
+  const confirmed = serializeSeason(r, { now: NOW, opening: opening({ confirmed_open: "2026-11-13" }) });
+  assert.deepEqual([confirmed.status, confirmed.operatingStatus, confirmed.statusBasis, confirmed.openedOn], ["open", "OPEN", "confirmed_date", "2026-11-13"]);
+
+  // 11:00 Mountain, 0 of 11 lifts: the season is on, the resort is closed today.
+  const closedToday = serializeSeason(r, { now: NOW, opening: opening({ confirmed_open: "2026-11-13" }), operator: feedRow({ lifts_open: 0, lifts_closed: 11 }) });
+  assert.deepEqual([closedToday.status, closedToday.operatingStatus, closedToday.statusBasis], ["open", "CLOSED_TODAY", "confirmed_date"]);
+
+  const ahead = serializeSeason(r, { now: NOW, opening: opening({ projected_open: "2026-12-28" }) });
+  assert.deepEqual([ahead.status, ahead.operatingStatus, ahead.statusBasis, ahead.projectionPassed], ["unknown", "PRE_SEASON", "projected_date", false]);
+  const passed = serializeSeason(r, { now: NOW, opening: opening({ projected_open: "2026-11-20" }) });
+  assert.deepEqual([passed.status, passed.operatingStatus, passed.statusBasis, passed.projectionPassed], ["unknown", "UNKNOWN", "projected_date", true]);
+  const preSeason = serializeSeason(r, { now: NOW, opening: opening({ confirmed_open: "2026-12-25" }) });
+  assert.deepEqual([preSeason.status, preSeason.operatingStatus, preSeason.statusBasis], ["closed", "PRE_SEASON", "confirmed_date"]);
+
+  // Every variant still parses, and the document carries the same object.
+  for (const options of [{ opening: null, operator: feedRow() }, { opening: opening({ projected_open: "2026-11-26", feed_open: "2026-11-26" }) }, { opening: opening({ projected_open: "2026-11-20" }) }]) {
+    const doc = ResortSchema.parse(serializeResort(r, { now: NOW, ...options }));
+    assert.deepEqual(doc.season, serializeSeason(r, { now: NOW, ...options }));
+    for (const key of ["operatingStatus", "statusBasis", "openedOn", "projectionPassed"]) assert.ok(key in doc.season, `season.${key} is always emitted`);
+  }
+});
+
+test("the published Season schema documents the new fields, keeps them out of `required`, and says an undated resort can read unknown again", () => {
+  const doc = buildOpenApiDocument() as { components: { schemas: Record<string, { required?: string[]; properties: Record<string, { description?: string; enum?: string[]; $ref?: string }> }> } };
+  const season = doc.components.schemas.Season;
+  for (const added of ["operatingStatus", "statusBasis", "openedOn", "projectionPassed"]) {
+    assert.ok(added in season.properties, `Season.${added} is documented`);
+    assert.ok(!season.required?.includes(added), `Season.${added} is not required: an edge-cached body may predate it`);
+  }
+  assert.ok(season.required?.includes("status"));
+  assert.deepEqual(season.properties.status.enum, ["open", "closed", "unknown"], "the three-value enum is unchanged");
+  assert.deepEqual(season.properties.statusBasis.enum, ["operator_feed", "feed_open", "confirmed_date", "closing_date", "projected_date", "none"]);
+  assert.match(season.properties.status.description ?? "", /no opening date on file.*can read `unknown` again on a day its lifts do not run/);
+  assert.match(JSON.stringify(season.properties.operatingStatus), /ResortStatus/);
+  const light = doc.components.schemas.ResortLight;
+  assert.ok("operatingStatus" in light.properties && !light.required?.includes("operatingStatus"));
+  assert.ok(light.required?.includes("seasonStatus"));
+  assert.match(doc.components.schemas.ScoreComponents.properties.operatingStatus.description ?? "", /as of the scoring run/);
+});
+
 // ── List ─────────────────────────────────────────────────────
 
 test("the light list is alphabetical, counts cams and threads the opening rows by id", () => {
@@ -582,6 +654,33 @@ test("the light list is alphabetical, counts cams and threads the opening rows b
   });
   assert.equal(list.resorts[1].snow, null);
   assert.equal(list.generatedAt, NOW.toISOString());
+  // audit #10: each row carries today's operating status beside the season status.
+  assert.deepEqual(list.resorts.map((r) => r.operatingStatus), ["OPEN", "UNKNOWN"]);
+});
+
+test("list rows read the operator feed by resort id, so the list and the resort document give one status", () => {
+  const a = resort({ id: "a", name: "Alta", slug: "alta" });
+  const b = resort({ id: "b", name: "Breckenridge", slug: "breckenridge" });
+  const c = resort({ id: "c", name: "Copper", slug: "copper" });
+  const openings = new Map([["b", opening({ resort_id: "b", confirmed_open: "2026-11-13" })]]);
+  const operators = { a: feedRow({ resort_id: "a" }), b: feedRow({ resort_id: "b", lifts_open: 0, lifts_closed: 11 }) };
+  const list = ResortListSchema.parse(serializeResortList([c, b, a], { now: NOW, openings, operators }));
+  assert.deepEqual(
+    list.resorts.map((r) => [r.slug, r.seasonStatus, r.operatingStatus]),
+    [
+      ["alta", "open", "OPEN"],
+      ["breckenridge", "open", "CLOSED_TODAY"],
+      ["copper", "unknown", "UNKNOWN"],
+    ],
+  );
+  for (const r of [a, b, c]) {
+    const doc = serializeResort(r, { now: NOW, opening: openings.get(r.id) ?? null, operator: operators[r.id as "a" | "b"] ?? null });
+    const row = list.resorts.find((x) => x.slug === r.slug)!;
+    assert.equal(row.seasonStatus, doc.season.status);
+    assert.equal(row.operatingStatus, doc.season.operatingStatus);
+  }
+  // Without the operator rows the list is the date-only answer, as before.
+  assert.deepEqual(serializeResortList([c, b, a], { now: NOW, openings }).resorts.map((r) => r.seasonStatus), ["unknown", "open", "unknown"]);
 });
 
 // ── Powder ───────────────────────────────────────────────────

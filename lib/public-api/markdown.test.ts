@@ -123,6 +123,36 @@ test("seasonSummary covers confirmed, projected, closing and empty rows", () => 
   assert.equal(seasonSummary({ ...resort.season, status: "unknown", openDate: null, openDateKind: null }), "unknown (no date on file; as of 2026-12-20)");
 });
 
+// audit #10: the season line says what an open status rests on when it is not a date.
+test("seasonSummary names the lift feed behind an open status, a closed day inside the season and a projection that has passed", () => {
+  const projected = { ...resort.season, openDateKind: "projected" as const, openDate: "2026-11-26" };
+  assert.equal(
+    seasonSummary({ ...projected, status: "open", operatingStatus: "OPEN", statusBasis: "feed_open", openedOn: "2026-11-26", projectionPassed: false }),
+    "open (lift feed first showed lifts running 2026-11-26; projected opening 2026-11-26; as of 2026-12-20)",
+  );
+  assert.equal(
+    seasonSummary({ ...resort.season, status: "open", openDate: null, openDateKind: null, operatingStatus: "OPEN", statusBasis: "operator_feed", openedOn: null, projectionPassed: false }),
+    "open (per the operator lift feed; no date on file; as of 2026-12-20)",
+  );
+  assert.equal(
+    seasonSummary({ ...projected, status: "unknown", operatingStatus: "UNKNOWN", statusBasis: "projected_date", openedOn: null, projectionPassed: true }),
+    "unknown (projected opening 2026-11-26 has passed without confirmation; as of 2026-12-20)",
+  );
+  assert.equal(
+    seasonSummary({ ...resort.season, operatingStatus: "CLOSED_TODAY", statusBasis: "confirmed_date", openedOn: "2026-11-13", projectionPassed: false }),
+    "open (confirmed opening 2026-11-13; closed today per the operator lift feed; as of 2026-12-20)",
+  );
+  // A status the dates explain reads as it always did, and so does a document served before the fields existed.
+  assert.equal(
+    seasonSummary({ ...resort.season, operatingStatus: "OPEN", statusBasis: "confirmed_date", openedOn: "2026-11-13", projectionPassed: false }),
+    seasonSummary(resort.season),
+  );
+  assert.equal(
+    seasonSummary({ ...projected, status: "unknown", operatingStatus: "PRE_SEASON", statusBasis: "projected_date", openedOn: null, projectionPassed: false }),
+    "unknown (projected opening 2026-11-26; as of 2026-12-20)",
+  );
+});
+
 test("snowSection and camLine carry provenance", () => {
   const lines = snowSection(resort.snow);
   assert.equal(lines[0], "Latest report: SNOTEL-measured (USDA NRCS), station Copper Mountain at 10,550 ft, 2026-12-20 12:00 UTC.");

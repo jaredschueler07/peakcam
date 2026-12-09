@@ -500,7 +500,7 @@ cached catalogue (`getAllResorts()`, 1 h) plus `resort_openings` and
 
 | Route | What | Cache |
 | --- | --- | --- |
-| `GET /api/v1/resorts` | Light list: every active resort, headline numbers, rating, season status, cam counts | ISR 900 s |
+| `GET /api/v1/resorts` | Light list: every active resort, headline numbers, rating, season status (`seasonStatus`) with today's `operatingStatus` beside it (both from `deriveSeasonState()` in `lib/conditions-contract.ts`, the same `deriveStatus` as `/conditions`), cam counts | ISR 900 s |
 | `GET /api/v1/resorts/{slug}` | Full document: location, snow report per field with provenance (`source`, `observedAt` for the reading, `fetchedAt` for PeakCam's last read), season, cams | ISR 900 s |
 | `GET /api/v1/resorts/{slug}/cams` | Active cams: `live` health, still URL, `capturedAt` (PeakCam captures only) | ISR 900 s |
 | `GET /api/v1/resorts/{slug}/conditions` | P6 conditions contract v2: versioned envelope (`schemaVersion` 1.0.0, `schemaUrl` → `/.well-known/schemas/resort-conditions-v1.json`), `data` with every field as `{value, source, observedAt, confidence, freshness: {tier, ageHours}}`, derived `status` (OPEN / CLOSED_TODAY / PRE_SEASON / OFF_SEASON / UNKNOWN, never defaulting to open), `recommendableToday` + `reasons`, `depthDisagreement`, `measuredNow`, a quotable `sentence`; `lib/public-api/conditions.ts` over `lib/conditions-contract.ts` | 900 s |

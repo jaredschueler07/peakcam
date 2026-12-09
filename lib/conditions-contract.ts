@@ -37,8 +37,9 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { ResortOpening } from "./openings";
-import { openingStatus } from "./openings";
+import { openingStatus, seasonStartDay } from "./openings";
 import { DEFAULT_OPERATOR_TIME_ZONE, localClock, summarizeOperatorDay, type OperatorDay, type OperatorReading } from "./operator-day";
+import type { OperatorStatusRow } from "./types";
 
 export const CONDITIONS_SCHEMA_VERSION = "1.0.0";
 
@@ -193,6 +194,40 @@ export interface OperatorReport {
    * is the only reading.
    */
   readings?: readonly OperatorReading[] | null;
+}
+
+const rowNumber = (v: number | string | null | undefined): number | null => {
+  if (v == null) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+/**
+ * A `latest_operator_status` row → the contract's operator report. Lives here
+ * (not in lib/public-api/conditions.ts, which re-exports it) so the resort
+ * document's season object can read the same feed without an import cycle.
+ */
+export function operatorReportFromRow(row: OperatorStatusRow | null | undefined): OperatorReport | null {
+  if (!row || !row.observed_at) return null;
+  return {
+    source: row.source,
+    sourceId: row.source_id,
+    observedAt: row.observed_at,
+    liftsOpen: rowNumber(row.lifts_open),
+    liftsHold: rowNumber(row.lifts_hold),
+    liftsScheduled: rowNumber(row.lifts_scheduled),
+    liftsClosed: rowNumber(row.lifts_closed),
+    liftsTotal: rowNumber(row.lifts_total),
+    trailsOpen: rowNumber(row.trails_open),
+    trailsTotal: rowNumber(row.trails_total),
+    baseDepthIn: rowNumber(row.base_depth_in),
+    surface: row.surface ?? null,
+    openingDate: row.opening_date ?? null,
+    verified: Boolean(row.verified),
+    readings: row.recent?.length
+      ? row.recent.filter((r) => r.observed_at).map((r) => ({ observedAt: r.observed_at, liftsOpen: rowNumber(r.lifts_open), liftsScheduled: rowNumber(r.lifts_scheduled), liftsTotal: rowNumber(r.lifts_total) }))
+      : null,
+  };
 }
 
 // ── Status ───────────────────────────────────────────────────
@@ -368,6 +403,67 @@ export function deriveStatus(input: StatusInput): StatusResult {
     default:
       reasons.push("no sourced opening or closing date for this season");
       return { status: "UNKNOWN", source: "none", basis: "none", observedAt: null, reasons };
+  }
+}
+
+// ── Season state (audit #10) ─────────────────────────────────
+
+/**
+ * What a season status rests on:
+ *   operator_feed   today's lift feed alone (no opening on file, or one still ahead)
+ *   feed_open       a sustained lift day the feed showed earlier this season (`resort_openings.feed_open`)
+ *   confirmed_date  the resort's confirmed opening date (passed: open; ahead: closed)
+ *   closing_date    a published closing date (Southern rows in season: open; passed: closed)
+ *   projected_date  only a projection is on file (ahead or passed), so the season is unknown
+ *   none            nothing on file
+ */
+export const SEASON_BASES = ["operator_feed", "feed_open", "confirmed_date", "closing_date", "projected_date", "none"] as const;
+export type SeasonBasis = (typeof SEASON_BASES)[number];
+
+export interface SeasonState {
+  /** deriveStatus's answer for the same inputs: is the resort running today. */
+  operatingStatus: ResortStatus;
+  /** Has the season started: the three-value answer the API has always served. */
+  season: "open" | "closed" | "unknown";
+  basis: SeasonBasis;
+  /** The day the season started (the earlier of the confirmed date and the stored feed opening), when the dates say it has; null when only today's feed says open. */
+  openedOn: string | null;
+  /** True when the only date on file is a projection that has passed without confirmation. */
+  projectionPassed: boolean;
+  result: StatusResult;
+}
+
+/**
+ * The season answer, derived from deriveStatus so the two can never disagree
+ * (the API's season object used to read the dates alone and said "unknown"
+ * for a resort the lift feed showed open). OPEN and CLOSED_TODAY mean the
+ * season is on; OFF_SEASON and a confirmed date still ahead mean closed; a
+ * projection, ahead or passed, and nothing on file stay unknown. Without an
+ * operator report this is exactly the old date-only mapping; a feed only ever
+ * moves unknown or closed to open.
+ */
+export function deriveSeasonState(input: StatusInput): SeasonState {
+  const result = deriveStatus(input);
+  const { opening, localDate } = input;
+  const dates = openingStatus(opening, localDate);
+  const passed = result.status === "UNKNOWN" && dates === "projected" && opening?.projected_open != null && opening.projected_open < localDate;
+  const base = { operatingStatus: result.status, openedOn: null, projectionPassed: false, result };
+  switch (result.status) {
+    case "OPEN":
+    case "CLOSED_TODAY": {
+      // The dates do not say the season is on: only today's feed does.
+      if (dates !== "open" || !opening) return { ...base, season: "open", basis: "operator_feed" };
+      const start = seasonStartDay(opening);
+      const basis: SeasonBasis =
+        opening.feed_open && (!opening.confirmed_open || opening.feed_open < opening.confirmed_open) ? "feed_open" : opening.confirmed_open ? "confirmed_date" : "closing_date";
+      return { ...base, season: "open", basis, openedOn: start && start <= localDate ? start : null };
+    }
+    case "OFF_SEASON":
+      return { ...base, season: "closed", basis: "closing_date" };
+    case "PRE_SEASON":
+      return result.source === "operator" ? { ...base, season: "closed", basis: "confirmed_date" } : { ...base, season: "unknown", basis: "projected_date" };
+    default:
+      return { ...base, season: "unknown", basis: dates === "projected" ? "projected_date" : "none", projectionPassed: passed };
   }
 }
 

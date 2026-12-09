@@ -253,7 +253,8 @@ test("the conditions rating and the Snow Score's rating each say they are not th
   }
   const llms = buildLlmsFull();
   assert.ok(llms.includes("The two are separate systems and can disagree on the same day; when quoting, name the one you mean"));
-  assert.ok(llms.includes("headline snow numbers, source, conditions rating, season status, cam counts"));
+  // audit #10 added the season wording to the same summary; the rating is still named as the conditions rating.
+  assert.ok(llms.includes("headline snow numbers, source, conditions rating, season status (`seasonStatus`: has the season started) with today's `operatingStatus` beside it, cam counts"));
 });
 
 test("snow.rating is published with the rule it follows and the model-rounding caveat (audit #2)", () => {

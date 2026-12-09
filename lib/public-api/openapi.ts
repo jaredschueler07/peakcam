@@ -178,7 +178,7 @@ export function buildOpenApiDocument(baseUrl: string = SITE_URL): JsonObject {
           operationId: "listResorts",
           tags: ["resorts"],
           summary: "List every active resort with headline snow numbers",
-          description: "Alphabetical by default; `sort=score` puts the highest Snow Score first. One row per resort with base depth and new snow, the report source, conditions rating, today's Snow Score (`score`, P7), season status and cam counts. Fetch `/resorts/{slug}` for provenance per field, the season detail and the cam list.",
+          description: "Alphabetical by default; `sort=score` puts the highest Snow Score first. One row per resort with base depth and new snow, the report source, conditions rating, today's Snow Score (`score`, P7), season status (`seasonStatus`: has the season started; `operatingStatus`: is the resort running today, the same derivation as `/resorts/{slug}/conditions`) and cam counts. Fetch `/resorts/{slug}` for provenance per field, the season detail and the cam list.",
           parameters: [{ name: "sort", in: "query", description: "`name` (default) or `score` (today's Snow Score, unscored resorts last).", schema: { type: "string", enum: ["name", "score"], default: "name" } }],
           responses: { "200": jsonResponse("The resort list.", "ResortList"), "400": ERROR_400, "403": ERROR_403 },
         },
@@ -213,6 +213,8 @@ export function buildOpenApiDocument(baseUrl: string = SITE_URL): JsonObject {
           operationId: "getResort",
           tags: ["resorts"],
           summary: "One resort: location, latest snow report with provenance, season, cams",
+          description:
+            "`season.status` says whether the season has started and `season.operatingStatus` whether the resort is running today. Both come from the one derivation behind `/resorts/{slug}/conditions` (`data.status`), which merges the opening dates on file with the operator's lift feed, so they never disagree; `season.statusBasis` names what the status rests on, `season.openedOn` the day the season started when the dates say so, and `season.projectionPassed` marks a projected date that has passed without confirmation.",
           parameters: [SLUG_PARAM],
           responses: {
             "200": jsonResponse("The resort document.", "Resort"),

@@ -18,9 +18,9 @@ import {
   buildConditions,
   freshnessMap,
   newestObservation,
+  operatorReportFromRow,
   type ConditionsContract,
   type FieldSource,
-  type OperatorReport,
 } from "@/lib/conditions-contract";
 import { resortLocalDay, resortTimeZone } from "@/lib/resort-timezone";
 import { conditionsStatusSentence } from "@/lib/quotable";
@@ -43,29 +43,8 @@ const num = (v: number | string | null | undefined): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
-/** A `latest_operator_status` row → the contract's operator report. */
-export function operatorReportFromRow(row: OperatorStatusRow | null | undefined): OperatorReport | null {
-  if (!row || !row.observed_at) return null;
-  return {
-    source: row.source,
-    sourceId: row.source_id,
-    observedAt: row.observed_at,
-    liftsOpen: num(row.lifts_open),
-    liftsHold: num(row.lifts_hold),
-    liftsScheduled: num(row.lifts_scheduled),
-    liftsClosed: num(row.lifts_closed),
-    liftsTotal: num(row.lifts_total),
-    trailsOpen: num(row.trails_open),
-    trailsTotal: num(row.trails_total),
-    baseDepthIn: num(row.base_depth_in),
-    surface: row.surface ?? null,
-    openingDate: row.opening_date ?? null,
-    verified: Boolean(row.verified),
-    readings: row.recent?.length
-      ? row.recent.filter((r) => r.observed_at).map((r) => ({ observedAt: r.observed_at, liftsOpen: num(r.lifts_open), liftsScheduled: num(r.lifts_scheduled), liftsTotal: num(r.lifts_total) }))
-      : null,
-  };
-}
+// Moved to lib/conditions-contract.ts so the resort document's season object can read the feed too (audit #10); re-exported for lib/hub-lifts.ts and the tests.
+export { operatorReportFromRow };
 
 const SOURCE_RANK: FieldSource[] = ["snotel", "station:snotel", "station:ghcn", "station:nws", "station:bc_asws", "station:eccc", "operator", "derived", "model", "profile", "none"];
 

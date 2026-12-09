@@ -81,13 +81,43 @@ export function formatStation(station: Station | null | undefined): string | nul
 
 // ── Sections ─────────────────────────────────────────────────
 
-/** `open (confirmed opening 2026-11-14; as of 2026-12-20)` */
+/**
+ * Why the season status reads as it does when the dates beside it do not
+ * already say so (audit #10): `basis` goes before the dates (the lift feed
+ * opened the season, or only today's feed says open), `today` after them (an
+ * open season that is closed today), and `passed` follows a projected date
+ * that has come and gone (set only when no confirmed date is on file). All
+ * empty for a status the dates explain.
+ */
+export function seasonStatusNotes(season: SeasonPublic, formatDay: (day: string) => string = (day) => day): { basis: string | null; passed: string; today: string | null } {
+  const basis =
+    season.status !== "open"
+      ? null
+      : season.statusBasis === "feed_open" && season.openedOn
+        ? `lift feed first showed lifts running ${formatDay(season.openedOn)}`
+        : season.statusBasis === "operator_feed"
+          ? "per the operator lift feed"
+          : null;
+  return {
+    basis,
+    passed: season.projectionPassed ? " has passed without confirmation" : "",
+    today: season.operatingStatus === "CLOSED_TODAY" ? "closed today per the operator lift feed" : null,
+  };
+}
+
+/**
+ * `open (confirmed opening 2026-11-14; as of 2026-12-20)`,
+ * `open (lift feed first showed lifts running 2026-11-26; projected opening 2026-11-26; as of …)`,
+ * `open (per the operator lift feed; no date on file; as of …)`,
+ * `unknown (projected opening 2026-11-26 has passed without confirmation; as of …)`.
+ */
 export function seasonSummary(season: SeasonPublic): string {
+  const notes = seasonStatusNotes(season);
   const parts: string[] = [];
-  if (season.openDate) parts.push(`${season.openDateKind === "confirmed" ? "confirmed" : "projected"} opening ${season.openDate}`);
+  if (season.openDate) parts.push(`${season.openDateKind === "confirmed" ? "confirmed" : "projected"} opening ${season.openDate}${notes.passed}`);
   if (season.closingDate) parts.push(`closing ${season.closingDate}`);
   if (!parts.length) parts.push("no date on file");
-  return `${season.status} (${parts.join(", ")}; as of ${season.asOf})`;
+  return `${season.status} (${[notes.basis, parts.join(", "), notes.today].filter(Boolean).join("; ")}; as of ${season.asOf})`;
 }
 
 /** The station a snow document was read from, when any field carries one. */
