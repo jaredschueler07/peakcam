@@ -129,6 +129,8 @@ test("snowSection and camLine carry provenance", () => {
   assert.ok(lines.includes("| New snow 24 h | 6 in |"));
   assert.ok(lines.includes("| SWE % of normal | 118 % |"));
   assert.ok(lines.includes("| Outlook | more snow |"));
+  // The row names its system: the Snow Score has a rating in the same four words.
+  assert.ok(lines.includes("| Conditions rating | great |"));
   assert.ok(lines.includes("Tags: powder, fresh"));
   assert.deepEqual(snowSection(null), ["No snow report on file for this resort."]);
   assert.equal(

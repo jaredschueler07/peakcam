@@ -19,6 +19,7 @@ import type {
   SnowPublic,
   Station,
 } from "./schema";
+import { CONDITIONS_RATING_LABEL } from "@/lib/rating-labels";
 
 // ── Source labels ────────────────────────────────────────────
 
@@ -110,7 +111,7 @@ export function snowSection(snow: SnowPublic | null): string[] {
     ["SWE % of normal", formatMeasurement(snow.pctOfNormal)],
     ["7-day SWE trend", snow.trend7d.value ?? "n/a"],
     ["Outlook", snow.outlook ? snow.outlook.replace(/_/g, " ") : "n/a"],
-    ["PeakCam rating", snow.rating ?? "n/a"],
+    [CONDITIONS_RATING_LABEL, snow.rating ?? "n/a"],
   ];
   const lines = [snowProvenance(snow), "", "| Metric | Value |", "| --- | --- |", ...rows.map(([k, v]) => `| ${k} | ${v} |`)];
   if (snow.tags.length) lines.push("", `Tags: ${snow.tags.join(", ")}`);

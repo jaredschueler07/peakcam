@@ -677,7 +677,7 @@ test("compare_resorts builds a side-by-side table and refuses unknown slugs", as
   assert.equal(doc.resorts[1].camCount, MAX_CAMS + 3);
   assert.equal(doc.resorts[1].cams, undefined, "compare entries carry counts, not cam lists");
   const md = text(res);
-  assert.match(md, /\| Resort \| Score \| 24 h \| 48 h \| Base \| SWE % normal \| Rating \| Season \| Source \| Cams live \|/);
+  assert.match(md, /\| Resort \| Score \| 24 h \| 48 h \| Base \| SWE % normal \| Conditions rating \| Season \| Source \| Cams live \|/);
   assert.match(md, /\| \[Alta\]\(https:\/\/www\.peakcam\.io\/resorts\/alta\) \| 82 \(great\) \| 12 in \| 20 in \| 60 in \| 118 % \| great \| unknown \| SNOTEL 2026-12-20 12:00 UTC \| 15\/15 \|/);
   assert.match(md, /\| \[Ski Portillo\]\(https:\/\/www\.peakcam\.io\/resorts\/ski-portillo\) \| n\/a \| 3 in \| 4 in \| 20 in \| n\/a \| great \| closed \| model 2026-12-20 12:00 UTC \| 1\/1 \|/);
   assert.match(md, /Score = PeakCam Snow Score 0–100 as of 2026-12-20/);

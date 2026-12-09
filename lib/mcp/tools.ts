@@ -26,6 +26,7 @@ import { baseDepthLabel, type FieldSource } from "@/lib/conditions-contract";
 import { PCT_OF_NORMAL_RULE, buildPctOfNormalPage } from "@/lib/percent-of-normal";
 import { answerQuestion } from "@/lib/ask/answer";
 import { MAX_QUESTION_LENGTH } from "@/lib/ask/router";
+import { CONDITIONS_RATING_LABEL } from "@/lib/rating-labels";
 
 import {
   AskAnswerSchema,
@@ -416,7 +417,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
         const { cams, ...rest } = doc;
         return { ...rest, camCount: cams.length, liveCamCount: cams.filter((c) => c.live === true).length };
       });
-      const header = "| Resort | Score | 24 h | 48 h | Base | SWE % normal | Rating | Season | Source | Cams live |";
+      const header = `| Resort | Score | 24 h | 48 h | Base | SWE % normal | ${CONDITIONS_RATING_LABEL} | Season | Source | Cams live |`;
       const rows = entries.map((e) => {
         const s = e.snow;
         const score = e.score ? `${e.score.score} (${e.score.rating})` : "n/a";

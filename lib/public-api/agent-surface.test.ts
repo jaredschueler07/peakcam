@@ -228,6 +228,30 @@ test("well-known schemas: every $ref points at a file the directory serves, with
   }
 });
 
+// `rating` is the conditions rating and `score.rating` is the Snow Score's
+// word: two systems, the same four values, and they disagree on purpose
+// (87 of 318 resorts on 2026-12-09). Each description has to name the other
+// so a client cannot read them as one field.
+test("the conditions rating and the Snow Score's rating each say they are not the other", () => {
+  const files = buildJsonSchemas();
+  const ratingDescription = (stem: string): string => {
+    const properties = files[stem].properties as Record<string, { description?: string }>;
+    return properties.rating.description ?? "";
+  };
+  for (const stem of ["snow", "resort-light"]) {
+    assert.match(ratingDescription(stem), /conditions rating/, `${stem}.json names its own system`);
+    assert.match(ratingDescription(stem), /Snow Score's `score\.rating`/, `${stem}.json points at the score's rating`);
+    assert.match(ratingDescription(stem), /may disagree/, `${stem}.json says the two can differ`);
+  }
+  for (const stem of ["resort-score", "score-light"]) {
+    assert.match(ratingDescription(stem), /^The score's four-tier label/, `${stem}.json names its own system`);
+    assert.match(ratingDescription(stem), /conditions (`rating`|rating)/, `${stem}.json points at the conditions rating`);
+  }
+  const llms = buildLlmsFull();
+  assert.ok(llms.includes("The two are separate systems and can disagree on the same day; when quoting, name the one you mean"));
+  assert.ok(llms.includes("headline snow numbers, source, conditions rating, season status, cam counts"));
+});
+
 // ── llms-full.txt and gpt-instructions.md ────────────────────
 
 test("llms-full.txt documents every REST route, what the answer endpoint answers, the attribution line and the real rate limit", () => {
