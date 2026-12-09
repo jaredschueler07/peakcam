@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CAM_PROMPT_LIVE, camLive, camPlayPrompt, dashboardCamBadge, openedCamBadge } from "./cam-health";
 import { camLive as camLiveFromSerializer } from "./public-api/serialize";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const CHECKED = "2026-12-08T12:00:00Z";
 
@@ -88,4 +90,40 @@ test("dashboardCamBadge: live needs a mounted player, a passed probe and a still
     const badge = dashboardCamBadge({ playerMounted, health, stillFailed, stillShown, refreshingStill });
     assert.equal(badge === "live", playerMounted && health === true && !stillFailed);
   }
+});
+
+// review r3-4: the two homepage strips show a provider still before a cam is opened. When that still 404s the
+// tile dropped the broken image and kept "Load live feed" and, once opened, the pulsing "Live" badge: the
+// click-to-play tiles already let a failed still outrank yesterday's probe.
+test("openedCamBadge: a still that failed to load takes the live claim away; an operator still stays a still", () => {
+  const cam = (embed_type: "youtube" | "iframe" | "image" | "link", over: { consecutive_failures?: number; last_checked_at?: string | null } = {}) => ({
+    embed_type,
+    auto_disabled: false,
+    consecutive_failures: 0,
+    last_checked_at: CHECKED as string | null,
+    ...over,
+  });
+  for (const type of ["youtube", "iframe"] as const) {
+    assert.equal(openedCamBadge(cam(type), false), "live");
+    assert.equal(openedCamBadge(cam(type), true), null, `${type}: the poster failed`);
+    assert.equal(openedCamBadge(cam(type)), "live", "the argument is optional: a tile with no poster is judged on health");
+    assert.equal(openedCamBadge(cam(type, { consecutive_failures: 1 }), false), null);
+    assert.equal(openedCamBadge(cam(type, { last_checked_at: null }), true), null);
+  }
+  assert.equal(openedCamBadge(cam("image"), true), "still");
+  assert.equal(openedCamBadge(cam("link"), true), null);
+  // It agrees with the click-to-play prompt on when "live" may be said.
+  for (const health of [0, 1] as const) for (const stillDown of [true, false]) {
+    const c = cam("iframe", { consecutive_failures: health });
+    assert.equal(openedCamBadge(c, stillDown) === "live", camPlayPrompt(camLive(c), stillDown).claimLive);
+  }
+
+  // Both strips hand their poster state to the rule wherever they say "live".
+  const read = (file: string) => readFileSync(join(__dirname, "..", "components", "home", file), "utf8");
+  const live = read("LiveWebcams.tsx");
+  assert.match(live, /const badge = isLoaded && !imageFailed && embedSrc \? openedCamBadge\(cam, posterFailed\) : null;/);
+  assert.match(live, /openedCamBadge\(cam, posterFailed\) === "live" \? "Load live feed" : "Load feed"/);
+  const snow = read("SnowCams.tsx");
+  assert.match(snow, /const badge = isLoaded && !imageFailed && embedSrc \? openedCamBadge\(cam, posterFailed\) : null;/);
+  for (const source of [live, snow]) assert.doesNotMatch(source, /openedCamBadge\(cam\)/, "no live claim that ignores a failed poster");
 });

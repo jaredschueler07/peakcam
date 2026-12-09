@@ -52,11 +52,19 @@ export function camPlayPrompt(health: boolean | null, stillDown: boolean): CamPl
  *   "still" an operator's refreshing image: PeakCam does not know its age,
  *           so it is named for what it is and never called live
  *   null    a link-out, or a player whose last probe failed or has not run
+ *
+ * `stillDown` is "the tile showed a still before it was opened and that
+ * still failed to load" (as in camPlayPrompt): newer evidence than the daily
+ * probe, so it takes the live claim away. The same call words the strip's
+ * "Load live feed" button.
  */
-export function openedCamBadge(cam: Pick<Cam, "embed_type" | "auto_disabled" | "consecutive_failures" | "last_checked_at">): "live" | "still" | null {
+export function openedCamBadge(
+  cam: Pick<Cam, "embed_type" | "auto_disabled" | "consecutive_failures" | "last_checked_at">,
+  stillDown = false,
+): "live" | "still" | null {
   if (cam.embed_type === "image") return "still";
   if (cam.embed_type === "link") return null;
-  return camLive(cam) === true ? "live" : null;
+  return camLive(cam) === true && !stillDown ? "live" : null;
 }
 
 /**

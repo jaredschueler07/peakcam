@@ -120,7 +120,7 @@ function SnowCamCard({
   const isImage = cam.embed_type === "image";
   // "Live" needs a player that passed its last health check; an operator's
   // still is labelled "Still" (lib/cam-health.ts). Opening a card proves nothing.
-  const badge = isLoaded && !imageFailed && embedSrc ? openedCamBadge(cam) : null;
+  const badge = isLoaded && !imageFailed && embedSrc ? openedCamBadge(cam, posterFailed) : null;
 
   // The feed actually showing (still or player document loaded), as opposed
   // to the "Load cam" click. Once per card.

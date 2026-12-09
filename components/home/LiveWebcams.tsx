@@ -104,7 +104,7 @@ function WebcamTile({
   const isImage = cam.embed_type === "image";
   // "Live" needs a player that passed its last health check; an operator's
   // still is labelled "Still" (lib/cam-health.ts). Opening a tile proves nothing.
-  const badge = isLoaded && !imageFailed && embedSrc ? openedCamBadge(cam) : null;
+  const badge = isLoaded && !imageFailed && embedSrc ? openedCamBadge(cam, posterFailed) : null;
 
   // The feed actually showing (player document loaded), as opposed to the
   // "Load live feed" click. Once per tile: a player that navigates internally
@@ -219,7 +219,7 @@ function WebcamTile({
                        transition-[transform,box-shadow] duration-100"
           >
             <Play size={16} />
-            {isImage ? "Load latest still" : openedCamBadge(cam) === "live" ? "Load live feed" : "Load feed"}
+            {isImage ? "Load latest still" : openedCamBadge(cam, posterFailed) === "live" ? "Load live feed" : "Load feed"}
           </button>
         </motion.div>
       )}
