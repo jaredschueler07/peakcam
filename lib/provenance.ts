@@ -67,23 +67,29 @@ function isIsoDay(value: unknown): value is string {
  *
  * Null unless the report is a station report (`source === "snotel"` on a
  * resort with a station): a model estimate observes nothing. A day already
- * on the report wins. Otherwise, from `days`, the newest station day that
- * is not after the report's own UTC day and was first written no later
- * than the report (plus clock slack), so a report served from an hour-old
- * cache never takes a day that arrived after it. When `indexReadAt` is
- * given and the report is newer than that snapshot, the day it was built
- * from may not be in the snapshot yet, and the answer is null rather than
- * the day before.
+ * on the report wins. Otherwise, from `days`, the newest day of the
+ * resort's current station that is not after the report's own UTC day and
+ * was first written no later than the report (plus clock slack), so a
+ * report served from an hour-old cache never takes a day that arrived
+ * after it. When `indexReadAt` is given and the report is newer than that
+ * snapshot, the day it was built from may not be in the snapshot yet, and
+ * the answer is null rather than the day before.
+ *
+ * `station` is the resort's `snotel_station_id`, or a boolean when only the
+ * day already on the report is wanted. The join needs the id: `days` holds
+ * one row per (resort, date), so after a station change the old station's
+ * rows sit beside the new one's, and a row another station wrote is not
+ * this report's reading. Without the id there is no join.
  */
 export function reportObservedDate(
   report: ObservedReport | null | undefined,
-  hasStation: boolean,
+  station: boolean | string | null | undefined,
   days?: readonly SnowpackDayRef[] | null,
   indexReadAt?: string | null,
 ): string | null {
-  if (!report || report.source !== "snotel" || !hasStation) return null;
+  if (!report || report.source !== "snotel" || !station) return null;
   if (isIsoDay(report.observed_date)) return report.observed_date;
-  if (!days?.length) return null;
+  if (typeof station !== "string" || !days?.length) return null;
   const reportMs = Date.parse(report.updated_at);
   if (Number.isNaN(reportMs)) return null;
   if (indexReadAt) {
@@ -93,7 +99,7 @@ export function reportObservedDate(
   const reportDay = new Date(reportMs).toISOString().slice(0, 10);
   let best: string | null = null;
   for (const day of days) {
-    if (day.stationId === MODEL_STATION_ID || !isIsoDay(day.date) || day.date > reportDay) continue;
+    if (day.stationId !== station || day.stationId === MODEL_STATION_ID || !isIsoDay(day.date) || day.date > reportDay) continue;
     if (day.createdAt != null) {
       const createdMs = Date.parse(day.createdAt);
       if (Number.isNaN(createdMs) || createdMs > reportMs + OBSERVED_DAY_CLOCK_SLACK_MS) continue;
@@ -119,7 +125,7 @@ type ResortWithReport = { id: string; snotel_station_id?: string | null; snow_re
 export function withObservedDate<T extends ResortWithReport>(resort: T, index: SnowpackDaysIndex | null | undefined): T {
   const report = resort.snow_report;
   if (!report || !index || isIsoDay(report.observed_date)) return resort;
-  const day = reportObservedDate(report, Boolean(resort.snotel_station_id), index.byResort[resort.id], index.readAt);
+  const day = reportObservedDate(report, resort.snotel_station_id, index.byResort[resort.id], index.readAt);
   return day ? { ...resort, snow_report: { ...report, observed_date: day } } : resort;
 }
 
