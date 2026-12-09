@@ -365,6 +365,8 @@ export function ComparePage({
     const t = r.snow_report?.lifts_total;
     return o != null && t != null && t > 0 ? o / t : null;
   });
+  const hasTrails = resorts.some((r) => r.snow_report?.trails_open != null && r.snow_report?.trails_total != null);
+  const hasLifts = resorts.some((r) => r.snow_report?.lifts_open != null && r.snow_report?.lifts_total != null);
   const showNotice = !dismissedNotice && (loadFailed || missingSlugs.length > 0);
   const offSeasonFlags = resorts.map((r) => isOffSeason(r.lat, now));
 
@@ -408,7 +410,9 @@ export function ComparePage({
         isBest: false,
       })),
     },
-    {
+    // A count row is left out when no compared resort reports the count
+    // (audit #16; the same gate as SnowReportPage's hasTrails / hasLifts).
+    ...(hasTrails ? [{
       label: "TRAILS OPEN",
       values: resorts.map((r, i) => {
         const o = r.snow_report?.trails_open;
@@ -418,8 +422,8 @@ export function ComparePage({
           isBest: isBestHigh(trailsRatios[i], trailsRatios),
         };
       }),
-    },
-    {
+    }] : []),
+    ...(hasLifts ? [{
       label: "LIFTS OPEN",
       values: resorts.map((r, i) => {
         const o = r.snow_report?.lifts_open;
@@ -429,7 +433,7 @@ export function ComparePage({
           isBest: isBestHigh(liftsRatios[i], liftsRatios),
         };
       }),
-    },
+    }] : []),
     {
       label: "CONDITIONS",
       values: resorts.map((r, i) => ({

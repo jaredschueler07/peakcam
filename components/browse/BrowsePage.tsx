@@ -312,6 +312,8 @@ export function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; sc
           const score = scores?.scores[resort.id] ?? null;
           const rating = byScore && score ? score.rating : resort.cond_rating;
           const chip = chipClass[rating] ?? "bg-cream-50 text-ink border-bark";
+          // Hidden when unknown, like the resort cards (audit #16).
+          const hasRuns = snow?.trails_open != null && snow?.trails_total != null;
           return (
             <Link
               key={resort.id}
@@ -343,7 +345,7 @@ export function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; sc
                 </div>
 
                 {snow && (
-                  <div className="grid grid-cols-3 gap-2 pt-3 border-t-[1.5px] border-dashed border-bark/60">
+                  <div className={`grid ${hasRuns ? "grid-cols-3" : "grid-cols-2"} gap-2 pt-3 border-t-[1.5px] border-dashed border-bark/60`}>
                     <div className="text-center">
                       <div className="font-display font-black text-ink text-2xl leading-none tabular-nums">
                         {snow.base_depth ?? "\u2014"}
@@ -356,13 +358,14 @@ export function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; sc
                       </div>
                       <div className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>24h&quot;</div>
                     </div>
-                    <div className="text-center">
-                      <div className="font-display font-black text-ink text-2xl leading-none tabular-nums">
-                        {snow.trails_open != null && snow.trails_total != null
-                          ? `${snow.trails_open}/${snow.trails_total}` : "\u2014"}
+                    {hasRuns && (
+                      <div className="text-center">
+                        <div className="font-display font-black text-ink text-2xl leading-none tabular-nums">
+                          {`${snow.trails_open}/${snow.trails_total}`}
+                        </div>
+                        <div className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>Runs</div>
                       </div>
-                      <div className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>Runs</div>
-                    </div>
+                    )}
                   </div>
                 )}
                 {isModelEstimate(snow?.source) && <p className="mt-2 text-right"><ModelBadge /></p>}

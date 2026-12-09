@@ -83,6 +83,10 @@ export function SummitResortCard({ resort, favorited, onToggleFavorite, animate 
   const snow48h = snow?.new_snow_48h ?? 0;
   const trailsOpen = snow?.trails_open;
   const trailsTotal = snow?.trails_total;
+  // No production feed writes trail counts (operator lift data lives in
+  // operator_status, not snow_reports), so the Runs stat is hidden when the
+  // count is unknown instead of printing a dash on every card (audit #16).
+  const hasRuns = trailsOpen != null && trailsTotal != null;
   const cams = availableCameras(resort.cams);
   const router = useRouter();
   const [cameraIndex, setCameraIndex] = useState<number | null>(null);
@@ -143,7 +147,7 @@ export function SummitResortCard({ resort, favorited, onToggleFavorite, animate 
             {(isFresh || hasSnowForecast) && <span className="inline-flex items-center gap-1 rounded-full border border-alpen-dk bg-alpen-dk px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wide text-white"><Snowflake size={11} aria-hidden />{isFresh ? (isModelEstimate(snow?.source) ? "Fresh snow · est." : "Fresh snow") : "Snow forecast"}</span>}
 
             {/* Data strip — dashed bark rule top/bottom, mono numbers */}
-            <div className="grid grid-cols-4 gap-2 py-3 border-t border-b border-dashed border-bark/60">
+            <div data-testid="resort-card-stats" className={`grid ${hasRuns ? "grid-cols-4" : "grid-cols-3"} gap-2 py-3 border-t border-b border-dashed border-bark/60`}>
               <div className="text-center">
                 <div className="font-mono font-bold text-lg text-ink tabular-nums">{snow?.base_depth != null ? `${baseDepth}″` : "—"}</div>
                 <div className="font-mono text-[10px] text-bark uppercase tracking-widest mt-0.5">Base</div>
@@ -156,14 +160,14 @@ export function SummitResortCard({ resort, favorited, onToggleFavorite, animate 
                 <div className="font-mono font-bold text-lg text-ink tabular-nums">{snow?.new_snow_48h != null ? `${snow48h}″` : "—"}</div>
                 <div className="font-mono text-[10px] text-bark uppercase tracking-widest mt-0.5">48H</div>
               </div>
-              <div className="text-center">
-                <div className="font-mono font-bold text-lg text-ink tabular-nums">
-                  {trailsOpen != null && trailsTotal != null
-                    ? `${trailsOpen}/${trailsTotal}`
-                    : "\u2014"}
+              {hasRuns && (
+                <div className="text-center">
+                  <div className="font-mono font-bold text-lg text-ink tabular-nums">
+                    {`${trailsOpen}/${trailsTotal}`}
+                  </div>
+                  <div className="font-mono text-[10px] text-bark uppercase tracking-widest mt-0.5">Runs</div>
                 </div>
-                <div className="font-mono text-[10px] text-bark uppercase tracking-widest mt-0.5">Runs</div>
-              </div>
+              )}
             </div>
 
             {/* Condition chip and outlook. The caption names the system: the

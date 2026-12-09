@@ -136,6 +136,26 @@ test('"The Goods" says what it filters, reports its state and shows it on the re
   await expect(chip).toHaveAccessibleDescription('Resorts whose conditions rating is Great or Good.');
 });
 
+// Audit #16: no production feed writes trail counts, so "Runs" was an em dash
+// on every card. The stat is shown when the report has the count (Breckenridge
+// in the fixture) and left out when it does not (Beaver Creek).
+test('home cards show Runs only for a resort whose report carries the count', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/');
+  const counted = page.locator('[data-resort-slug="breckenridge"]').getByTestId('resort-card-stats');
+  await expect(counted.locator('> div')).toHaveCount(4);
+  await expect(counted).toContainText('27/34');
+  await expect(counted).toContainText('Runs');
+  const unknown = page.locator('[data-resort-slug="beaver-creek"]').getByTestId('resort-card-stats');
+  await expect(unknown.locator('> div')).toHaveCount(3);
+  await expect(unknown).toContainText('Base');
+  await expect(unknown).not.toContainText('Runs');
+  await expect(unknown).not.toContainText('—');
+  // The three cells share the row: the strip is as wide as its four-cell neighbour's.
+  const [wide, narrow] = await Promise.all([counted.boundingBox(), unknown.boundingBox()]);
+  expect(Math.abs((wide?.width ?? 0) - (narrow?.width ?? -99))).toBeLessThan(1);
+});
+
 for (const width of [360, 390]) {
   test(`auth heading fits at 200 percent root text size at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
