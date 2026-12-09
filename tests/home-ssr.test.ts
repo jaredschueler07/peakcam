@@ -9,6 +9,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PeakHero } from "../components/home/PeakHero";
 import { LiveWebcams } from "../components/home/LiveWebcams";
+import { FeatureShowcase } from "../components/home/FeatureShowcase";
 import type { Cam } from "../lib/types";
 
 function cam(over: Partial<Cam> = {}): Cam {
@@ -65,4 +66,14 @@ test("live-feed tiles are visible in the server HTML", () => {
   assert.equal(html.match(/motion-safe:animate-enter-rise/g)?.length, 2, "one entrance class per tile");
   assert.match(html, />Mt Baldy<\/h3>/);
   assert.match(html, />Collins<\/h3>/);
+});
+
+// Audit #12: BrowsePage renders the showcase slot twice (one copy per
+// breakpoint), so the section itself may carry nothing that has to be unique.
+// The two wrappers in BrowsePage hold the test ids.
+test("the feature showcase carries no id or test id of its own", () => {
+  const html = renderToStaticMarkup(createElement(FeatureShowcase, { resort: { slug: "alta", name: "Alta Ski Area" } }));
+  assert.match(html, /^<section aria-label="More PeakCam features"/);
+  assert.doesNotMatch(html, /data-testid=/);
+  assert.doesNotMatch(html, /\sid="/);
 });

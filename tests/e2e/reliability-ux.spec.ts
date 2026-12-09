@@ -79,6 +79,23 @@ test('home entrances are CSS animations that reduced motion switches off', async
   await expect.poll(() => effectiveOpacity(heading)).toBe(1);
 });
 
+// Audit #12: the "Dig deeper" showcase is in the DOM twice on purpose, under
+// the "Best right now" strip from md up and after the second card on phones.
+// Exactly one copy may be displayed at any width.
+for (const [width, shown, hidden] of [[390, 'feature-showcase-inline', 'feature-showcase-wide'], [1440, 'feature-showcase-wide', 'feature-showcase-inline']] as const) {
+  test(`home shows exactly one copy of the feature showcase at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+    await page.goto('/');
+    const sections = page.locator('section[aria-label="More PeakCam features"]');
+    await expect(sections).toHaveCount(2);
+    await expect(sections.filter({ visible: true })).toHaveCount(1);
+    await expect(page.getByTestId(shown)).toBeVisible();
+    await expect(page.getByTestId(shown).locator('section[aria-label="More PeakCam features"]')).toBeVisible();
+    await expect(page.getByTestId(hidden)).toBeHidden();
+    await expect(page.getByRole('region', { name: 'More PeakCam features' })).toHaveCount(1);
+  });
+}
+
 for (const width of [360, 390]) {
   test(`auth heading fits at 200 percent root text size at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });

@@ -16,7 +16,10 @@ export function FeatureShowcase({ resort }: FeatureShowcaseProps) {
   const cards = buildShowcaseCards(resort);
 
   return (
-    <section aria-label="More PeakCam features" className="mb-10" data-testid="feature-showcase">
+    /* No test id here: BrowsePage renders this slot twice (one copy per
+       breakpoint, the other display:none) and its two wrappers carry the ids
+       `feature-showcase-wide` and `feature-showcase-inline`. */
+    <section aria-label="More PeakCam features" className="mb-10">
       <div className="pc-eyebrow mb-1" style={{ color: "var(--pc-bark)" }}>
         Beyond the cams
       </div>

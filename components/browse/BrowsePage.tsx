@@ -808,7 +808,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
         <FeaturedRow resorts={resorts} scores={featured} />
         {/* This block sits under the grid on phones (order-last), so the slot is
             repeated inside the grid there; see the md:hidden copy below. */}
-        {afterFeatured ? <div className="hidden md:block">{afterFeatured}</div> : null}
+        {afterFeatured ? <div className="hidden md:block" data-testid="feature-showcase-wide">{afterFeatured}</div> : null}
         <PowderAlert rows={powderRows} />
 
         <div className="hidden md:block"><AlertSignupBanner resorts={resorts} /></div>
@@ -869,7 +869,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
                         animate={i < 12}
                       />
                     </div>
-                    {afterFeatured && i === Math.min(1, visibleResorts.length - 1) && <div className="md:hidden min-w-0">{afterFeatured}</div>}
+                    {afterFeatured && i === Math.min(1, visibleResorts.length - 1) && <div className="md:hidden min-w-0" data-testid="feature-showcase-inline">{afterFeatured}</div>}
                     {i === Math.min(3, visibleResorts.length - 1) && <div className="md:hidden"><AlertSignupBanner resorts={resorts} /></div>}
                     </Fragment>
                   ))}
