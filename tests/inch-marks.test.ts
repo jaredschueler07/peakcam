@@ -13,6 +13,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
+import ts from "typescript";
 
 function tsxFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -51,6 +52,27 @@ function unpairedQuoteAfter(text: string, before: RegExp): boolean {
   return false;
 }
 
+/**
+ * Every single-quoted string literal in `source`, as written. Read from the
+ * parsed file, not with a regex over the text: an apostrophe in a comment, in
+ * JSX prose ("It's open") or inside a double-quoted string ("Season's top 25")
+ * delimits nothing, and a regex that starts at one runs on to the next `'` on
+ * the line and reports whatever straight quote lies between.
+ */
+function singleQuotedLiterals(source: string): string[] {
+  const file = ts.createSourceFile("scan.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isStringLiteral(node)) {
+      const written = node.getText(file);
+      if (written.startsWith("'")) found.push(written);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
+
 /** The straight-quote inch marks in a source file, as short excerpts. */
 export function straightQuoteInchMarks(source: string): string[] {
   const hits: string[] = [];
@@ -67,8 +89,8 @@ export function straightQuoteInchMarks(source: string): string[] {
     if (from >= 0 && unpairedQuoteAfter(source.slice(from + 1, match.index + match[0].length), /\}/)) hits.push(match[0]);
   }
   // '100"+': a single-quoted string, where the straight quote needs no escape.
-  for (const match of source.matchAll(/'[^'\n]*\d"[^'\n]*'/g)) {
-    if (unpairedQuoteAfter(match[0], /\d/)) hits.push(match[0]);
+  for (const literal of singleQuotedLiterals(source)) {
+    if (unpairedQuoteAfter(literal, /\d/)) hits.push(literal);
   }
   return hits;
 }
@@ -96,6 +118,21 @@ test("straightQuoteInchMarks finds every spelling and leaves real quotations alo
   assert.deepEqual(straightQuoteInchMarks(`const icon = '<svg width="14" height="14">';`), []);
   assert.deepEqual(straightQuoteInchMarks(`pick('a') + "12" + pick('b')`), []);
   assert.deepEqual(straightQuoteInchMarks(`["concat", ["to-string", ["get", "baseDepth"]], '"']`), [], "MapView's marker expression: see ALLOWED");
+});
+
+test("an apostrophe that delimits nothing does not start a single-quoted string", () => {
+  // JSX prose and a double-quoted attribute that ends in a digit.
+  assert.deepEqual(straightQuoteInchMarks(`const a = <span aria-label="Resort's top 10">It's open</span>;`), []);
+  // Two statements on one line: the apostrophe sits inside a double-quoted string.
+  assert.deepEqual(straightQuoteInchMarks(`const label = "Season's top 25"; const fallback = 'none';`), []);
+  // A comment that quotes the old spelling.
+  assert.deepEqual(straightQuoteInchMarks(`// Use the double prime, not '100"+'\nconst max = "100″+";`), []);
+  // The real thing is still found beside them, in a statement and in a JSX attribute.
+  assert.deepEqual(
+    straightQuoteInchMarks(`const label = "Season's top 25"; const max = '25"+';`),
+    [`'25"+'`],
+  );
+  assert.deepEqual(straightQuoteInchMarks(`const a = <span title='6" deep'>It's open</span>;`), [`'6" deep'`]);
 });
 
 test("no component prints inches with a straight quote", () => {
