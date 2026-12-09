@@ -1130,6 +1130,16 @@ test("get_season_stats says model data and model day for a weather-model resort,
   assert.match(text(station), /\. Dated 2026-12-19 \(station day\)\. JSON: /);
 });
 
+test("get_season_stats for a resort with no station and no daily rows yet says neither measured nor station day", async () => {
+  // Portillo has no station and the default fixture has no daily rows for it: the document's source is null.
+  const res = await call("get_season_stats", { slug: "ski-portillo" });
+  assert.notEqual(res.isError, true);
+  assert.equal((res.structuredContent as { source: string | null }).source, null);
+  assert.match(text(res), /^- Snowfall since 2026-04-01: 0 in \(0 days on file, 0 snow days, /m);
+  assert.match(text(res), /^Source: no daily record\. Dated n\/a\. JSON: /m);
+  assert.doesNotMatch(text(res), /measured|station day|model/i);
+});
+
 test("get_monthly_climatology: months in season order, both baselines, the January note", async () => {
   const res = await call("get_monthly_climatology", { slug: "breckenridge" });
   assert.notEqual(res.isError, true);

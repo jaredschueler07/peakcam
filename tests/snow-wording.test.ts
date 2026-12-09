@@ -252,22 +252,28 @@ test("the season curve's legend and its text alternative say model estimate for 
     { date: "2026-12-08", dayOfSeason: 69, cumulativeIn: 110, snowDepthIn: 38 },
     { date: "2026-12-09", dayOfSeason: 70, cumulativeIn: 120, snowDepthIn: 40 },
   ];
-  const chart = (modelEstimated?: boolean) =>
-    renderToStaticMarkup(createElement(SeasonCurveChart, { season, points, band: [], normalYears: null, recentYears: null, modelEstimated }));
+  const chart = (source: "snotel" | "open_meteo" | null) =>
+    renderToStaticMarkup(createElement(SeasonCurveChart, { season, points, band: [], normalYears: null, recentYears: null, source }));
 
-  const model = chart(true);
+  const model = chart("open_meteo");
   assert.match(model, /<\/span> 2026–27 model estimate<\/span>/);
   assert.match(model, /<desc id="season-curve-desc">Cumulative model-estimated snowfall for 2026–27: 120 inches by 2026-12-09\.<\/desc>/);
   assert.match(model, /<p class="sr-only">Cumulative model-estimated snowfall for 2026–27: 120 inches by 2026-12-09\.<\/p>/);
   assert.doesNotMatch(model, /measured/i);
 
-  // A station curve keeps its wording, with the prop false or left out.
-  for (const station of [chart(false), chart()]) {
-    assert.match(station, /<\/span> 2026–27 measured<\/span>/);
-    assert.match(station, /<desc id="season-curve-desc">Cumulative measured snowfall for 2026–27: 120 inches by 2026-12-09\.<\/desc>/);
-    assert.doesNotMatch(station, /model/i);
-  }
-  assert.match(code("app/resorts/[slug]/history/page.tsx"), /<SeasonCurveChart [^>]*modelEstimated=\{history\.source === "open_meteo"\}/);
+  // A station curve keeps its wording.
+  const station = chart("snotel");
+  assert.match(station, /<\/span> 2026–27 measured<\/span>/);
+  assert.match(station, /<desc id="season-curve-desc">Cumulative measured snowfall for 2026–27: 120 inches by 2026-12-09\.<\/desc>/);
+  assert.doesNotMatch(station, /model/i);
+
+  // No daily record (source null): neither word.
+  const none = chart(null);
+  assert.match(none, /<\/span> 2026–27 snowfall<\/span>/);
+  assert.match(none, /<desc id="season-curve-desc">Cumulative snowfall for 2026–27: 120 inches by 2026-12-09\.<\/desc>/);
+  assert.doesNotMatch(none, /measured|model/i);
+  // The page hands the chart the document's own three-valued source.
+  assert.match(code("app/resorts/[slug]/history/page.tsx"), /<SeasonCurveChart [^>]*source=\{history\.source\}/);
 });
 
 test("the history markdown alternate does not call model days measured", () => {
@@ -290,6 +296,34 @@ test("the history markdown alternate does not call model days measured", () => {
   assert.match(station, /^Source: NRCS SNOTEL station /m);
   assert.match(station, /^- Snow since 2026-10-01: \d+ in \(104 days measured, \d+ snow days, /m);
   assert.match(station, /^\| Date \| Day \| Measured so far \| 30-winter mean \|/m);
+});
+
+test("a resort with no station and no daily rows yet is called neither measured nor a model estimate on the history surface", () => {
+  // history.source is null here, not "open_meteo": the snow report is a model
+  // row, but the daily archive has nothing for the resort yet. The curve still
+  // carries a zero-valued point per day, so the chart and the table do render.
+  const now = new Date("2026-12-09T18:00:00Z");
+  const data = { rows: [], normals: [], monthly: [] };
+  const r = { ...resort("open_meteo"), lat: 54.5, is_active: true, snotel_station_id: null } as ResortWithData;
+  const history = buildResortHistory(r, data, { now });
+  const stats = buildSeasonStats(r, data, { now });
+  assert.equal(history.source, null);
+  assert.equal(stats.source, null);
+  assert.equal(history.curve.points.length, 70);
+
+  const chart = renderToStaticMarkup(
+    createElement(SeasonCurveChart, { season: history.season, points: history.curve.points, band: history.curve.band, normalYears: history.curve.normalYears, recentYears: history.curve.recentYears, source: history.source }),
+  );
+  assert.match(chart, /<\/span> 2026-27 snowfall<\/span>/);
+  assert.match(chart, /<desc id="season-curve-desc">Cumulative snowfall for 2026-27: 0 inches by 2026-12-09\.<\/desc>/);
+  assert.match(chart, /<p class="sr-only">Cumulative snowfall for 2026-27: 0 inches by 2026-12-09\.<\/p>/);
+  assert.doesNotMatch(chart, /measured|model/i);
+
+  const markdown = historyMarkdown(history, stats, buildMonthlyClimatology(r, data, { now }));
+  assert.match(markdown, /^No daily record yet\.$/m);
+  assert.match(markdown, /^- Snow since 2026-10-01: 0 in \(0 days on file, 0 snow days, /m);
+  assert.match(markdown, /^\| Date \| Day \| Snowfall so far \| 30-winter mean \|/m);
+  assert.doesNotMatch(markdown, /measured|station day|model/i);
 });
 
 test("pages that cover model resorts too do not promise measured or sensor data in their body copy", () => {
