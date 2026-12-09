@@ -156,7 +156,8 @@ export default async function OpeningDatesPage() {
         </p>
 
         {/* Season-aware note: pre-season the whole table is projections and
-            says so; in season it points at who is already spinning. */}
+            says so; in season it says Open means the season has started, not
+            that lifts are running today (a resort can be closed midweek). */}
         <aside
           className={`mt-6 flex items-start gap-3 rounded-[18px] border-[1.5px] border-ink px-5 py-3 text-sm shadow-stamp ${
             preSeason ? "bg-fair text-ink" : "pc-on-ink bg-forest text-cream-50"
@@ -183,8 +184,8 @@ export default async function OpeningDatesPage() {
               </>
             ) : (
               <>
-                The season is on: resorts marked <strong className="font-bold">Open</strong> are spinning lifts today —
-                check the cams — and the rest are listed by their announced or projected date.
+                The season is on: resorts marked <strong className="font-bold">Open</strong> have started their season.
+                Check a resort&apos;s page for today&apos;s lifts; the rest are listed by their announced or projected date.
               </>
             )}
           </p>

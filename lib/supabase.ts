@@ -769,7 +769,8 @@ export async function getHubLiftsIndex(now: Date, resorts: readonly HubLiftsReso
       .filter((o) => openingStatus(o, localDay(now, zones.get(o.resort_id) ?? "America/Denver")) === "open")
       .map((o) => o.resort_id),
   );
-  return buildHubLiftsIndex(operatorIndex, now, resorts, inSeason);
+  // The rows themselves go along for the pre-season glitch guard (a near-full count before opening day shows no chip).
+  return buildHubLiftsIndex(operatorIndex, now, resorts, inSeason, new Map(openings.map((o) => [o.resort_id, o])));
 }
 
 // ─────────────────────────────────────────────────────────────

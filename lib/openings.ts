@@ -64,7 +64,7 @@ export interface OpeningRow<R extends OpeningResort = OpeningResort> {
 }
 
 export interface OpeningGroups<R extends OpeningResort = OpeningResort> {
-  /** Northern resorts whose confirmed date has passed — spinning lifts. */
+  /** Northern resorts whose season has started (a confirmed date or a lift-feed opening has passed). A resort here can still be closed today. */
   open: OpeningRow<R>[];
   /** Announced by the resort, soonest first. */
   confirmed: OpeningRow<R>[];
@@ -77,7 +77,7 @@ export interface OpeningGroups<R extends OpeningResort = OpeningResort> {
 }
 
 export interface OpeningSummary<R extends OpeningResort = OpeningResort> {
-  /** Resorts with a confirmed date (already open or announced). */
+  /** Open resorts plus confirmed dates still ahead. Not a count of confirmed dates: an open resort may have opened on the lift feed with none. */
   confirmed: number;
   /** Every row in the projected group, the ones past their date included. */
   projected: number;

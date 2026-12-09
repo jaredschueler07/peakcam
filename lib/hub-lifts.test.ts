@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { OperatorStatusRow } from "./types";
 import { buildHubLiftsIndex, hasOpenLifts, hubDisplayRating, hubLiftsFromRow, liftsCellLabel, liftsCellText, liftsFootnote, liftsMobileText, opensToday } from "./hub-lifts";
+import { deriveStatus, operatorReportFromRow } from "./conditions-contract";
+import type { ResortOpening } from "./openings";
 
 const NOW = new Date("2026-11-20T18:00:00Z");
 
@@ -141,4 +143,44 @@ test("a feed that only lists lifts as scheduled is shown only for a resort whose
   assert.equal(buildHubLiftsIndex({ sv: standing }, NOW, resorts, new Set(["sv"])).sv.state, "scheduled");
   // No season set passed: the earlier behaviour.
   assert.equal(buildHubLiftsIndex({ sv: standing }, NOW, resorts).sv.state, "scheduled");
+});
+
+// audit #10: the "near-full lift count before opening day is not believed" rule lived only in deriveStatus, so a
+// hub row could show an Open chip (Beaver Creek, 25 of 25 two days before its opening) while the resort page read
+// pre-season. The hub helper now asks the same guard when it is given the opening row.
+test("a near-full lift count before opening day shows no chip when the opening row is passed; a plausible early opening still does", () => {
+  const opening = (over: Partial<ResortOpening>): ResortOpening => ({ id: "o", resort_id: "bc", season: "2026-27", projected_open: null, confirmed_open: null, closing_date: null, source_url: null, notes: null, updated_at: "2026-10-01T00:00:00Z", ...over });
+  // Beaver Creek, 2026-11-23 (Mountain = UTC−7): 24 then 25 of 25 "open" at 14:05 and 15:05, opening 2026-11-25.
+  const glitch = row({ resort_id: "bc", observed_at: "2026-11-23T22:05:00Z", lifts_open: 25, lifts_scheduled: 0, lifts_closed: 0, lifts_total: 25, recent: [reading("2026-11-23T22:05:00Z", 25, 0, 25), reading("2026-11-23T21:05:00Z", 24, 0, 25)] });
+  const at = new Date("2026-11-23T22:10:00Z");
+  assert.equal(hubLiftsFromRow(glitch, at, "America/Denver", false, opening({ projected_open: "2026-11-25" })), null);
+  assert.equal(hubLiftsFromRow(glitch, at, "America/Denver", false, opening({ confirmed_open: "2026-11-25" })), null);
+  // Without the row the helper behaves as before (existing callers that pass only the boolean).
+  assert.equal(hubLiftsFromRow(glitch, at, "America/Denver", false)?.open, 25);
+  assert.equal(hubLiftsFromRow(glitch, at, "America/Denver", false, null)?.open, 25);
+  // Once the season has started, a full count is just a good day.
+  assert.equal(hubLiftsFromRow(glitch, at, "America/Denver", true, opening({ confirmed_open: "2026-11-14" }))?.open, 25);
+  assert.equal(hubLiftsFromRow(glitch, at, "America/Denver", true, opening({ projected_open: "2026-11-25", feed_open: "2026-11-20" }))?.open, 25);
+  // A projection that has already passed is not "ahead": the feed is believed.
+  assert.equal(hubLiftsFromRow(glitch, at, "America/Denver", false, opening({ projected_open: "2026-11-20" }))?.open, 25);
+  // A plausible early opening (Vail's 5 of 34) before the date still shows.
+  const early = row({ resort_id: "vail", observed_at: "2026-11-23T17:05:00Z", lifts_open: 5, lifts_scheduled: 0, lifts_closed: 29, lifts_total: 34 });
+  assert.deepEqual(hubLiftsFromRow(early, at, "America/Denver", false, opening({ resort_id: "vail", confirmed_open: "2026-11-25" }))?.open, 5);
+
+  // The index applies it per resort from the openings map, and is unchanged without one.
+  const resorts = [{ id: "bc", state: "CO", country: "US", lng: -106.5 }, { id: "vail", state: "CO", country: "US", lng: -106.4 }];
+  const openings = new Map([["bc", opening({ projected_open: "2026-11-25" })], ["vail", opening({ resort_id: "vail", confirmed_open: "2026-11-25" })]]);
+  assert.deepEqual(Object.keys(buildHubLiftsIndex({ bc: glitch, vail: early }, at, resorts, new Set(), openings)), ["vail"]);
+  assert.deepEqual(Object.keys(buildHubLiftsIndex({ bc: glitch, vail: early }, at, resorts, new Set())).sort(), ["bc", "vail"]);
+});
+
+test("the hub guard and the resort page agree: whenever deriveStatus refuses a pre-season count, the hub shows no chip", () => {
+  const opening: ResortOpening = { id: "o", resort_id: "bc", season: "2026-27", projected_open: "2026-11-25", confirmed_open: null, closing_date: null, source_url: null, notes: null, updated_at: "2026-10-01T00:00:00Z" };
+  const at = new Date("2026-11-23T22:10:00Z");
+  for (const [open, total] of [[25, 25], [20, 25], [19, 25], [3, 25]] as const) {
+    const r = row({ resort_id: "bc", observed_at: "2026-11-23T22:05:00Z", lifts_open: open, lifts_scheduled: 0, lifts_closed: total - open, lifts_total: total });
+    const status = deriveStatus({ opening, hemisphere: "north", localDate: "2026-11-23", operator: operatorReportFromRow(r), now: at, timeZone: "America/Denver" });
+    const chip = hubLiftsFromRow(r, at, "America/Denver", false, opening);
+    assert.equal(hasOpenLifts(chip), status.status === "OPEN", `${open} of ${total}: hub chip ${chip ? "shown" : "hidden"}, page ${status.status}`);
+  }
 });

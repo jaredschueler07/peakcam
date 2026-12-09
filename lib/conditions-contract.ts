@@ -295,8 +295,11 @@ function count(n: number | null | undefined): number {
  */
 export const PRE_SEASON_IMPLAUSIBLE_OPEN_SHARE = 0.8;
 
-/** True when the feed says most lifts ran today but the calendar still puts opening day ahead. */
-function implausiblePreSeasonOpen(day: OperatorDay, opening: ResortOpening | null, openingState: ReturnType<typeof openingStatus>, localDate: string): boolean {
+/**
+ * True when the feed says most lifts ran today but the calendar still puts opening day ahead.
+ * Exported for lib/hub-lifts.ts, so a hub row cannot show an Open chip the resort page refuses.
+ */
+export function implausiblePreSeasonOpen(day: OperatorDay, opening: ResortOpening | null, openingState: ReturnType<typeof openingStatus>, localDate: string): boolean {
   const ahead = openingState === "confirmed" || (openingState === "projected" && opening?.projected_open != null && opening.projected_open > localDate);
   if (!ahead) return false;
   const total = day.liftsTotal ?? 0;

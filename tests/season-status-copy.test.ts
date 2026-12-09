@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StatusChip } from "../components/resort/StatusChip";
@@ -77,4 +79,35 @@ test("/opening-dates: the summary chip and the state sentence count the projecti
   const byState = renderToStaticMarkup(createElement(OpeningDatesByState, { states }));
   const taos = byState.slice(byState.indexOf(">Taos Ski Valley<"));
   assert.match(text(taos.slice(0, taos.indexOf("</li>"))), /Thu, Nov 26 Unconfirmed$/);
+});
+
+// ── 10.7: "Open" on /opening-dates means the season has started ──
+
+test("/opening-dates: the Open now group says the season is under way, not that lifts are turning today", () => {
+  const groups = sortForTable(ROWS, RESORTS, DAY);
+  const html = renderToStaticMarkup(createElement(OpeningDatesTable, { groups }));
+  const open = text(html.slice(html.indexOf('id="openings-open"'), html.indexOf('id="openings-projected"')));
+  assert.match(open, /Open now \(1\) Season under way\. Some resorts run limited days early on; each resort page shows today's lifts\./);
+  assert.doesNotMatch(html, /Lifts are turning/);
+
+  // The in-season note is in the page file (a server component that reads Supabase), so its wording is pinned from source.
+  const page = readFileSync(join(__dirname, "..", "app", "opening-dates", "page.tsx"), "utf8");
+  assert.doesNotMatch(page, /spinning lifts today/);
+  assert.match(page, /have started their season\./);
+  assert.match(page, /Check a resort&apos;s page for today&apos;s lifts/);
+});
+
+test("/opening-dates: the summary chips count open resorts and confirmed dates ahead separately", () => {
+  // Vail opened on a confirmed date, Eldora on the lift feed with only a projection on file, Monarch is confirmed ahead.
+  const rows = [
+    opening({ resort_id: "vail", confirmed_open: "2026-11-13" }),
+    opening({ resort_id: "eldora", projected_open: "2026-11-20", feed_open: "2026-11-21" }),
+    opening({ resort_id: "monarch", confirmed_open: "2026-12-12" }),
+    opening({ resort_id: "wolf-creek", projected_open: "2026-12-18" }),
+  ];
+  const summary = openingSummary(sortForTable(rows, RESORTS, DAY), DAY);
+  assert.deepEqual([summary.open, summary.confirmed], [2, 3], "the summary shape is unchanged: confirmed still includes the open rows");
+  const chips = text(renderToStaticMarkup(createElement(OpeningSummaryChips, { summary })));
+  assert.match(chips, /^2 open 1 confirmed ahead Next to open Monarch Mountain Sat, Dec 12 1 projected 1 date TBA$/);
+  assert.doesNotMatch(chips, /3 confirmed/, "a feed-opened resort is not counted as a confirmed date");
 });
