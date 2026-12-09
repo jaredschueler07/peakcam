@@ -128,7 +128,7 @@ test("no resort reads OPEN without an operator feed or a confirmed opening-date 
   assert.equal(by["big-sky"].status.value, "UNKNOWN");
   assert.equal(by.loveland.status.value, "OPEN");
   assert.equal(by.loveland.recommendableToday, false);
-  assert.ok(by.loveland.reasons.includes("PeakCam rating is poor"));
+  assert.ok(by.loveland.reasons.includes("PeakCam conditions rating is poor"));
 });
 
 test("Alta: operator lifts, station temperature and wind, the blended 48-hour forecast and the measured base all carry their sources and tiers", () => {

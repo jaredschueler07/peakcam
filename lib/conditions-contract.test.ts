@@ -261,7 +261,7 @@ test("recommendToday needs OPEN on a usable source and a current base, and withh
   assert.deepEqual(stale, { value: false, reasons: ["base depth is stale"] });
   const poor = recommendToday({ status: open, baseDepthIn: baseDepth, operatorBaseDepthIn: noneField(), newSnow24hIn: noneField(), rating: "poor" });
   assert.equal(poor.value, false);
-  assert.equal(poor.reasons.at(-1), "PeakCam rating is poor");
+  assert.equal(poor.reasons.at(-1), "PeakCam conditions rating is poor");
   const operatorBase = recommendToday({ status: open, baseDepthIn: noneField(), operatorBaseDepthIn: field(30, "operator", hoursAgo(1), NOW), newSnow24hIn: noneField(), rating: null });
   assert.equal(operatorBase.value, true);
   assert.match(operatorBase.reasons[0], /operator, live/);
