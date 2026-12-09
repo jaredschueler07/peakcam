@@ -37,8 +37,10 @@ export function PowderTicker({ rows }: PowderTickerProps) {
         <div className="flex-1 overflow-hidden">
           <div className="flex gap-6 whitespace-nowrap motion-safe:animate-ticker motion-reduce:flex-wrap motion-reduce:whitespace-normal">
             {[...rows, ...rows].map((row, index) => (
-              /* The second copy only closes the marquee loop: hidden from screen readers. */
-              <div key={index} aria-hidden={index >= rows.length ? true : undefined} className="flex items-center gap-2 shrink-0">
+              /* The second copy only closes the marquee loop: hidden from screen
+                 readers, and not displayed under Reduce Motion, where the row
+                 wraps instead of scrolling and both copies would be on screen. */
+              <div key={index} aria-hidden={index >= rows.length ? true : undefined} className={`flex items-center gap-2 shrink-0${index >= rows.length ? " motion-reduce:hidden" : ""}`}>
                 <span className="text-alpen text-lg leading-none">&#10052;</span>
                 <span className="font-semibold text-cream-50 text-[14px] uppercase">{row.name}</span>
                 <span className="font-mono font-bold text-alpen text-[13px] tabular-nums">

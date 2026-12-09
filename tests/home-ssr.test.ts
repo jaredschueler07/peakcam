@@ -174,3 +174,24 @@ test("the Best right now strip and the ticker print inches with the double prime
   assert.match(ticker, />\+10″<\/span>/);
   assert.doesNotMatch(ticker, /&quot;/);
 });
+
+// The marquee renders every row twice so the loop closes. The clone is for
+// sighted motion only: it is aria-hidden, and under Reduce Motion (where the
+// row wraps instead of scrolling) it is not displayed, so no name shows twice.
+test("the ticker's marquee clone is hidden from assistive tech and under reduced motion", () => {
+  const rows = [
+    { slug: "shames", name: "Shames Mountain", snow24h: 10, modelEstimate: false },
+    { slug: "alta", name: "Alta", snow24h: 9, modelEstimate: true },
+  ];
+  const html = renderToStaticMarkup(createElement(PowderTicker, { rows }));
+  const items = [...html.matchAll(/<div (aria-hidden="true" )?class="(flex items-center gap-2 shrink-0[^"]*)">/g)];
+  assert.equal(items.length, 4, "two rows, each rendered twice");
+  for (const [index, item] of items.entries()) {
+    const clone = index >= rows.length;
+    assert.equal(item[1] !== undefined, clone, `item ${index} aria-hidden`);
+    assert.equal(item[2].includes("motion-reduce:hidden"), clone, `item ${index} motion-reduce:hidden`);
+  }
+  // The scrolling row itself stops and wraps under Reduce Motion.
+  assert.match(html, /motion-safe:animate-ticker motion-reduce:flex-wrap motion-reduce:whitespace-normal/);
+  assert.equal(renderToStaticMarkup(createElement(PowderTicker, { rows: [] })), "");
+});
