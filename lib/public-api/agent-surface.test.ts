@@ -267,6 +267,17 @@ test("snow.rating is published with the rule it follows and the model-rounding c
   assert.ok(JSON.stringify(buildOpenApiDocument()).includes(RATING_RULE_SUMMARY), "the OpenAPI document lost the rule");
 });
 
+test("recommendableToday says which rating gates the verdict, as its reason string does", () => {
+  // lib/conditions-contract.ts recommendToday pushes "PeakCam conditions rating
+  // is poor"; the field's description has to name the same system, because the
+  // Snow Score's `score.rating` can be poor on a day the conditions rating is not.
+  const contract = buildJsonSchemas()["conditions-contract"] as { properties: { recommendableToday: { description?: string } } };
+  const published = contract.properties.recommendableToday.description ?? "";
+  assert.match(published, / and the conditions rating is not poor\.$/);
+  assert.doesNotMatch(published, /\bthe rating\b/);
+  assert.ok(JSON.stringify(buildOpenApiDocument()).includes(published), "the OpenAPI document carries the same description");
+});
+
 // ── llms-full.txt and gpt-instructions.md ────────────────────
 
 test("llms-full.txt documents every REST route, what the answer endpoint answers, the attribution line and the real rate limit", () => {

@@ -1144,7 +1144,7 @@ export const DepthDisagreementSchema = z
 export const ConditionsContractSchema = z
   .object({
     status: ConditionStatusFieldSchema,
-    recommendableToday: z.boolean().describe("True only when the status is OPEN on a usable source, a current base depth is on file and the rating is not poor."),
+    recommendableToday: z.boolean().describe("True only when the status is OPEN on a usable source, a current base depth is on file and the conditions rating is not poor."),
     reasons: z.array(z.string()).describe("Why the status and the verdict came out as they did, in order; quote them."),
     liftDay: z
       .object({
