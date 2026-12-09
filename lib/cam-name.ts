@@ -88,13 +88,17 @@ export function camElevationText(elevation: Cam["elevation"]): string | null {
   return feet == null ? null : `${feet.toLocaleString("en-US")} ft`;
 }
 
-/** Whole feet from the free-text column; null for a blank, junk or non-positive cell. */
+/**
+ * Whole feet from the free-text column; null for a blank, junk or non-positive
+ * cell. Only plain decimal digits are a number of feet ("11068", "850.4"):
+ * `Number()` alone also reads "0x100", "1e3" and "+850". The positive check
+ * comes after the rounding, so "0.4" is null rather than 0.
+ */
 function camElevationFeet(elevation: Cam["elevation"]): number | null {
   const raw = elevation?.trim();
   if (!raw) return null;
   const cleaned = raw.replace(/,/g, "").replace(/\s*(?:ft|′|')$/i, "").trim();
-  if (!cleaned) return null;
-  const feet = Number(cleaned);
-  if (!Number.isFinite(feet) || feet <= 0) return null;
-  return Math.round(feet);
+  if (!/^\d+(?:\.\d+)?$/.test(cleaned)) return null;
+  const feet = Math.round(Number(cleaned));
+  return Number.isFinite(feet) && feet > 0 ? feet : null;
 }

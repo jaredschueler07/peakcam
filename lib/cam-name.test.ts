@@ -83,3 +83,22 @@ test("camElevationText is the same reading spelled with ft, for JSON-LD and mark
     assert.strictEqual(camElevationText(cell) === null, camElevationFt(cell) === null);
   }
 });
+
+// Number() reads more than a person would call a number of feet, and the
+// positive check ran before the rounding: "0.4" printed "0′", "0x100" "256′".
+test("a cam elevation is plain decimal digits that round to at least one foot", () => {
+  for (const cell of ["0.4", "0.49", "0.0", "00", "0 ft"]) {
+    assert.strictEqual(camElevationFt(cell), null, `${cell} rounds to zero`);
+    assert.strictEqual(camElevationText(cell), null, `${cell} rounds to zero`);
+  }
+  for (const cell of ["0x100", "0b11", "0o17", "1e3", "+850", ".5", "5.", "1.2.3", "Infinity", "NaN", "１２３"]) {
+    assert.strictEqual(camElevationFt(cell), null, `${cell} is not plain decimal digits`);
+    assert.strictEqual(camElevationText(cell), null, `${cell} is not plain decimal digits`);
+  }
+  assert.strictEqual(camElevationFt("9".repeat(400)), null, "a digit run too long to be a finite number");
+  // A decimal still rounds to whole feet, and the first value that rounds up to one foot is kept.
+  assert.strictEqual(camElevationFt("850.4"), "850′");
+  assert.strictEqual(camElevationFt("850.5"), "851′");
+  assert.strictEqual(camElevationFt("0.5"), "1′");
+  assert.strictEqual(camElevationText("13,050.0 ft"), "13,050 ft");
+});
