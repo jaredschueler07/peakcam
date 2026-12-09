@@ -97,7 +97,9 @@ test("the sentence says so when nothing is reported or nothing is on the ground"
 test("title, description and markdown carry the count and the leader", () => {
   const page = buildSnowHub("colorado", ROWS)!;
   assert.equal(snowHubTitle(page.hub, page.count), "Colorado Snow Report — 4 Resorts, Measured Base & New Snow | PeakCam");
-  assert.match(snowHubDescription(page.hub, page), /Deepest base right now: Wolf Creek, 42 in\./);
+  // End-anchored: the unanchored pattern also matched "42 in..", which is what the meta description said.
+  assert.match(snowHubDescription(page.hub, page), /Deepest base right now: Wolf Creek, 42 in\.$/);
+  assert.doesNotMatch(snowHubDescription(page.hub, page), /\.\./);
   const md = snowHubMarkdown(page);
   assert.match(md, /^# Colorado snow report, 4 resorts/);
   assert.match(md, /\| 1 \| \[Wolf Creek\]\(https:\/\/www\.peakcam\.io\/resorts\/wolf-creek\) \| 42 in\. \| 3 in\. \| – \| 120% \| SNOTEL \(Wolf Creek Summit\)/);

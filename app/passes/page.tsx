@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getAllResorts } from "@/lib/supabase";
 import { SEASON_PASSES } from "@/lib/resort-profile";
-import { PASS_BASE_PATH, PASS_INFO, buildPassPage, passPath } from "@/lib/passes";
-import { inches, isModelEstimate } from "@/lib/quotable";
+import { PASS_BASE_PATH, PASS_INFO, buildPassPage, passLeadLine, passPath } from "@/lib/passes";
 import { SITE_URL } from "@/lib/site";
 import { Header } from "@/components/layout/Header";
 import { PeakFooter } from "@/components/home/PeakFooter";
@@ -58,7 +57,7 @@ export default async function PassesIndexPage() {
         </p>
         <ol className="mt-10 space-y-4" aria-label="Season passes">
           {pages.map((p) => {
-            const lead = p.rows.find((r) => r.baseIn != null && r.baseIn > 0);
+            const lead = passLeadLine(p);
             return (
               <li key={p.info.pass} className="rounded-[18px] border-[1.5px] border-ink bg-cream-50 px-5 py-4 shadow-stamp">
                 <h2 className="font-display text-2xl font-black tracking-[-0.01em] text-ink">
@@ -69,7 +68,7 @@ export default async function PassesIndexPage() {
                 </h2>
                 <p className="mt-1 text-[15px] leading-relaxed text-ink/85">{PASS_INFO[p.info.pass].blurb}</p>
                 <p className="mt-2 text-sm text-bark">
-                  {lead ? `Deepest base: ${lead.name}, ${inches(lead.baseIn!)}${isModelEstimate(lead.source) ? " (model estimate)" : ""}.` : p.count ? "No resort on this pass has a report yet." : "No resort on PeakCam names this pass yet."}
+                  {lead ?? (p.count ? "No resort on this pass has a report yet." : "No resort on PeakCam names this pass yet.")}
                 </p>
               </li>
             );

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ResortWithData, SnowReport } from "./types";
 import { SEASON_PASSES } from "./resort-profile";
-import { PASS_INFO, buildPassPage, isSeasonPassSlug, passDescription, passMarkdown, passMarkdownPath, passPath, passTitle, resortsOnPass } from "./passes";
+import { PASS_INFO, buildPassPage, isSeasonPassSlug, passDescription, passLeadLine, passMarkdown, passMarkdownPath, passPath, passTitle, resortsOnPass } from "./passes";
 
 const AT = "2026-12-20T13:00:00.000Z";
 
@@ -56,7 +56,20 @@ test("buildPassPage ranks by base, counts places and dates the sentence to the d
   assert.match(page.sentence.text, /^As of 6:00 a\.m\. MT Dec 20, the deepest base among Ikon Pass resorts is Alta Ski Area at base 60 in\., 8 in\. of new snow in 24 h \(SNOTEL, Snowbird\)/);
   assert.equal(passTitle(page), "Ikon Pass Snow Report — 2 Resorts, Measured Base & Webcams | PeakCam");
   assert.match(passDescription(page), /2 Ikon Pass resorts PeakCam tracks across 2 states and provinces/);
-  assert.match(passDescription(page), /Deepest base right now: Alta Ski Area, 60 in\./);
+  // End-anchored: the unanchored pattern also matched "60 in..", which is what the page printed.
+  assert.match(passDescription(page), /Deepest base right now: Alta Ski Area, 60 in\.$/);
+  assert.doesNotMatch(passDescription(page), /\.\./);
+});
+
+test("the /passes card line ends with one period, whichever source leads", () => {
+  assert.equal(passLeadLine(buildPassPage("ikon", ROWS)), "Deepest base: Alta Ski Area, 60 in.");
+  const model = [resort({ slug: "portillo", name: "Ski Portillo", state: "CL", country: "CL", passes: ["ikon"], snow_report: snow({ base_depth: 37.4, source: "open_meteo" }) })];
+  assert.equal(passLeadLine(buildPassPage("ikon", model)), "Deepest base: Ski Portillo, 37.4 in. (model estimate).");
+  for (const pass of SEASON_PASSES) assert.doesNotMatch(passLeadLine(buildPassPage(pass, [...ROWS, ...model])) ?? "", /\.\./, pass);
+
+  // Nothing on the ground, or nothing on the pass: the page prints its own sentence instead.
+  assert.equal(passLeadLine(buildPassPage("ikon", [resort({ slug: "bare", name: "Bare", passes: ["ikon"], snow_report: snow({ base_depth: 0 }) })])), null);
+  assert.equal(passLeadLine(buildPassPage("indy", ROWS)), null);
 });
 
 test("an empty pass still renders and says why", () => {
