@@ -250,7 +250,8 @@ function AlertSignupBanner({ resorts }: { resorts: ResortWithData[] }) {
 
 // ── TODAY'S TOP CONDITIONS — editorial strip ─────────────────────────────────
 
-function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; scores?: FeaturedScores | null }) {
+// Exported for tests/rating-badges.test.ts, which renders its three caption branches.
+export function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; scores?: FeaturedScores | null }) {
   const byScore = Boolean(scores && Object.keys(scores.scores).length);
   // Candidates and order live in lib/featured-resorts.ts (in season, at least
   // two active resort cams, ranked on today's Snow Score when there is one).

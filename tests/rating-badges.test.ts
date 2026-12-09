@@ -7,12 +7,13 @@
 //
 // The render tests pin the shared components. The source scan at the bottom
 // fails when a component paints a rating chip without naming its system.
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { FeaturedRow } from "../components/browse/BrowsePage";
 import { ConditionBadge } from "../components/ui/Badge";
 import { HubRatingPill } from "../components/hubs/HubRatingPill";
 import { HubResortTable } from "../components/hubs/HubResortTable";
@@ -164,6 +165,91 @@ test("a nearby card's footer wraps instead of crushing the link", () => {
   assert.match(visibleText(html), /Conditions: Great Model \(weather-model estimate\) Snow report →/);
 });
 
+// ── "Best right now" strip: each card's caption names the system its word came from ──
+
+function featuredResort(slug: string, over: Record<string, unknown> = {}): ResortWithData {
+  const cam = { is_active: true, kind: "resort" };
+  return {
+    id: `id-${slug}`,
+    slug,
+    name: slug.charAt(0).toUpperCase() + slug.slice(1),
+    state: "UT",
+    region: "Wasatch",
+    lat: 40.59,
+    cond_rating: "fair",
+    cams: [cam, cam],
+    snow_report: { base_depth: 60, new_snow_24h: 6, trails_open: null, trails_total: null, source: "snotel" },
+    ...over,
+  } as unknown as ResortWithData;
+}
+
+const FEATURED_SENTENCE = { segments: [{ text: "Alta leads on the Snow Score today." }] };
+const scoreLight = (score: number, rating: ConditionRating) => ({ date: "2026-12-09", score, rating });
+
+/** The strip's cards in order: which system each says it shows, the caption, the chip and its tooltip. */
+function featuredCards(html: string) {
+  const card = /<div class="[^"]*" data-rating-system="(score|conditions)"><span class="pc-eyebrow[^"]*"[^>]*>([^<]*)<\/span><span class="[^"]*" title="([^"]*)">([\s\S]*?)<\/span><\/div>/g;
+  return [...html.matchAll(card)].map((m) => ({ system: m[1], caption: m[2], title: m[3], chip: visibleText(m[4]) }));
+}
+
+/** The strip picks in-season resorts off the clock, so the render tests pin it to a December day. */
+function renderFeatured(t: TestContext, props: Parameters<typeof FeaturedRow>[0]): string {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.UTC(2026, 11, 9, 18) });
+  return renderToStaticMarkup(createElement(FeaturedRow, props));
+}
+
+test("a scored strip captions every chip Snow Score and prints the score's word, not the conditions rating", (t) => {
+  const resorts = [featuredResort("alta"), featuredResort("snowbird")];
+  const scores = { scores: { "id-alta": scoreLight(78, "great"), "id-snowbird": scoreLight(61, "good") }, sentence: FEATURED_SENTENCE };
+  const html = renderFeatured(t, { resorts, scores });
+  assert.deepEqual(
+    featuredCards(html).map(({ system, caption, chip }) => ({ system, caption, chip })),
+    [
+      { system: "score", caption: "Snow Score", chip: "78 GREAT" },
+      { system: "score", caption: "Snow Score", chip: "61 GOOD" },
+    ],
+  );
+  assert.match(featuredCards(html)[0].title, /^PeakCam Snow Score 78 of 100 \(great\), as of 2026-12-09\. /);
+  // Both resorts' conditions rating is Fair; the strip is not showing it.
+  assert.doesNotMatch(visibleText(html), /FAIR|Ranked by conditions rating/);
+  assert.match(html, /data-testid="featured-score-sentence"/);
+});
+
+test("without scores the strip captions every chip Conditions", (t) => {
+  const resorts = [featuredResort("alta", { cond_rating: "great" }), featuredResort("snowbird", { cond_rating: "good" })];
+  for (const scores of [undefined, null, { scores: {}, sentence: FEATURED_SENTENCE }]) {
+    const html = renderFeatured(t, { resorts, scores });
+    t.mock.timers.reset();
+    const cards = featuredCards(html);
+    assert.deepEqual(
+      cards.map(({ system, caption, chip }) => ({ system, caption, chip })),
+      [
+        { system: "conditions", caption: "Conditions", chip: "GREAT" },
+        { system: "conditions", caption: "Conditions", chip: "GOOD" },
+      ],
+    );
+    assert.match(cards[0].title, /^Conditions rating: Great\. /);
+    assert.match(visibleText(html), /Ranked by conditions rating and recent snowfall\./);
+    // The tooltip mentions the Snow Score (as the other system); nothing on screen does.
+    assert.doesNotMatch(visibleText(html), /Snow Score/);
+    assert.doesNotMatch(html, /featured-score-sentence/);
+  }
+});
+
+test("an unscored card inside a scored strip falls back to the Conditions caption", (t) => {
+  const resorts = [featuredResort("alta"), featuredResort("brighton", { cond_rating: "good" })];
+  const scores = { scores: { "id-alta": scoreLight(78, "great") }, sentence: FEATURED_SENTENCE };
+  const cards = featuredCards(renderFeatured(t, { resorts, scores }));
+  assert.deepEqual(
+    cards.map(({ system, caption, chip }) => ({ system, caption, chip })),
+    [
+      { system: "score", caption: "Snow Score", chip: "78 GREAT" },
+      { system: "conditions", caption: "Conditions", chip: "GOOD" },
+    ],
+  );
+  assert.match(cards[1].title, /^Conditions rating: Good\. /);
+});
+
 // ── Snow Score card ──────────────────────────────────────────────────────────
 
 function scoreDoc(rating: ConditionRating, score: number): ResortScoreHistoryPublic {
@@ -233,9 +319,27 @@ function paintsRatingChip(source: string): boolean {
   return ["bg-great", "bg-good", "bg-fair", "bg-poor"].every((cls) => new RegExp(`${cls}(?![\\w/-])`).test(source));
 }
 
-/** A rating turned into display text: `resort.cond_rating.toUpperCase()`, `score.rating.charAt(0)…`. */
+/**
+ * A rating turned into display text: `resort.cond_rating.toUpperCase()`,
+ * `score.rating.charAt(0)…`, `ratingWord(…)`, or a JSX child that prints the
+ * value as it is (`{today.rating}`, upper-cased by CSS). Passing the value on
+ * is not a print: an attribute (`rating={r.cond_rating}`), a template hole
+ * (`${r.rating}`), a destructured `{ rating }`.
+ */
 function printsRatingWord(source: string): boolean {
-  return /(cond_rating|\.rating)\b[^\n]{0,40}\.(toUpperCase\(|charAt\(0\))/.test(source);
+  return (
+    /(cond_rating|\.rating)\b[^\n]{0,40}\.(toUpperCase\(|charAt\(0\))/.test(source) ||
+    /\bratingWord\(/.test(source) ||
+    // {x.rating}, {x?.cond_rating}: a member read alone in braces, not after `=` or `$`.
+    /(?<![=$])\{\s*[\w.?!]*\.(cond_rating|rating)\s*\}/.test(source) ||
+    // {rating}: the bare name only where it touches a tag, so `({ rating })` stays a parameter.
+    />\s*\{\s*(cond_rating|rating)\s*\}|\{\s*(cond_rating|rating)\s*\}\s*</.test(source)
+  );
+}
+
+/** The source without its `<ConditionBadge … />` elements: the badge names its own system (or is checked as a bare pill below), so a rating word in its props is not a bare print. */
+function withoutBadges(source: string): string {
+  return source.replace(/<ConditionBadge\b[\s\S]*?\/>/g, "");
 }
 
 /** A pill that prints the word alone and so needs a header beside it. */
@@ -250,7 +354,7 @@ function rendersBarePill(source: string): boolean {
 export function unlabelledRating(source: string): string | null {
   if (VISIBLE_LABELS.test(source)) return null;
   if (paintsRatingChip(source)) return "paints a four-tier rating chip";
-  if (printsRatingWord(source) && !/<ConditionBadge\b/.test(source)) return "prints a rating word";
+  if (printsRatingWord(withoutBadges(source))) return "prints a rating word";
   return null;
 }
 
@@ -262,6 +366,20 @@ test("unlabelledRating tells a named chip from a bare one", () => {
   assert.equal(unlabelledRating(`<td>{score.rating.charAt(0).toUpperCase() + score.rating.slice(1)}</td>`), "prints a rating word");
   assert.equal(unlabelledRating(`<td>{conditionsText(resort.cond_rating)}</td>`), null);
   assert.equal(unlabelledRating(`<ConditionBadge rating={r.cond_rating} label={r.cond_rating.charAt(0).toUpperCase() + r.cond_rating.slice(1)} />`), null);
+  // The value printed as it is and upper-cased by CSS, or run through ratingWord().
+  assert.equal(unlabelledRating(`<span className="uppercase text-great">{today.rating}</span>`), "prints a rating word");
+  assert.equal(unlabelledRating(`<td>\n  {resort.cond_rating}\n</td>`), "prints a rating word");
+  assert.equal(unlabelledRating(`<b>{rating}</b>`), "prints a rating word");
+  assert.equal(unlabelledRating(`import { ratingWord } from "@/lib/rating-labels";\n<span>{ratingWord(resort.cond_rating)}</span>`), "prints a rating word");
+  assert.equal(unlabelledRating(`<span>{SNOW_SCORE_LABEL}</span><span className="uppercase">{today.rating}</span>`), null);
+  // A labelled badge elsewhere in the file does not excuse a bare print beside it.
+  assert.equal(unlabelledRating(`<ConditionBadge rating={a} label="Fair" />\n<td>{b.cond_rating.toUpperCase()}</td>`), "prints a rating word");
+  // Passing the value on is not printing it: a prop, a template hole, a destructured parameter, a lookup key.
+  assert.equal(unlabelledRating(`<HubRatingPill rating={resort.cond_rating} offSeason={false} />`), null);
+  assert.equal(unlabelledRating(`<ConditionBadge\n  rating={resort.rating}\n  label={capitalize(resort.rating)}\n/>`), null);
+  assert.equal(unlabelledRating("<span title={`Rated ${score.rating}`} data-rating={score.rating} />"), null);
+  assert.equal(unlabelledRating(`function Pill({ rating }: { rating: ConditionRating | null }) {\n  const { cond_rating } = resort;\n  return <i className={tone[rating]} />;\n}`), null);
+  assert.equal(unlabelledRating(`track("vote", { rating });\nconst next = items.map((r) => ({ rating }));`), null);
   // Operating status, freshness and vote chips borrow some of the fills; they are not rating chips.
   assert.equal(unlabelledRating(`const STYLES = { OPEN: "bg-great", CLOSED_TODAY: "bg-poor", PRE_SEASON: "bg-fair" };`), null);
   assert.equal(unlabelledRating(`const tier = { live: "bg-great/15", ok: "bg-good/15", estimated: "bg-fair/25", stale: "bg-poor/15" };`), null);
@@ -289,15 +407,41 @@ const CHIP_LABELS: Record<string, string[]> = {
   "app/resorts/[slug]/opengraph-image.tsx": ["CONDITIONS_LABEL"],
 };
 
-/** Where a bare pill is allowed, and the header in that file that names its system. */
-const HEADER_LABELLED: Record<string, RegExp> = {
+/** Where a bare pill is allowed, and the header (or headers, all required) in that file that names its system. */
+const HEADER_LABELLED: Record<string, RegExp | RegExp[]> = {
   // The hub wrapper itself; the two hub files below carry the header.
   "components/hubs/HubRatingPill.tsx": /<ConditionBadge\b[^>]*\sbare\b/,
   "components/hubs/HubResortTable.tsx": /<th\b[^>]*>\s*\{CONDITIONS_LABEL\}\s*<\/th>/,
   "components/hubs/HubSummaryStrip.tsx": /<dt\b[^>]*>Best conditions<\/dt>/,
-  // Desktop column header, and the caption beside the chip where that column is hidden.
-  "components/snow-report/SnowReportPage.tsx": /<SortHeader label="Conditions" field="conditions" \/>[\s\S]*\{CONDITIONS_LABEL\}<\/span>\}\s*\{ratingChip\}/,
+  "components/snow-report/SnowReportPage.tsx": [
+    // Desktop column header: the literal or the shared constant, props in either order.
+    /<SortHeader\b(?=[^>]*\slabel=(?:"Conditions"|\{CONDITIONS_LABEL\}))(?=[^>]*\sfield="conditions")[^>]*\/>/,
+    // The caption beside the chip where that column is hidden: same cell, markup between them allowed.
+    /\{CONDITIONS_LABEL\}\s*<\/span>\s*\}(?:(?!<\/td>)[\s\S]){0,200}?\{ratingChip\}/,
+  ],
 };
+
+/** True when every header pattern listed for the file is in the source. */
+function headerLabelled(file: string, source: string): boolean {
+  return [HEADER_LABELLED[file]].flat().every((header) => header.test(source));
+}
+
+test("the snow report's header check follows what is on screen, not how the source spells it", () => {
+  const file = "components/snow-report/SnowReportPage.tsx";
+  const source = readFileSync(file, "utf8");
+  const literal = `<SortHeader label="Conditions" field="conditions" />`;
+  assert.ok(source.includes(literal), "the Conditions column header moved: update this test");
+  assert.ok(headerLabelled(file, source));
+  // Same screen, different source: the shared constant, the props the other way round, a wrapper round the chip.
+  assert.ok(headerLabelled(file, source.replace(literal, `<SortHeader label={CONDITIONS_LABEL} field="conditions" />`)), "label={CONDITIONS_LABEL}");
+  assert.ok(headerLabelled(file, source.replace(literal, `<SortHeader field="conditions" label="Conditions" />`)), "prop order");
+  assert.ok(headerLabelled(file, source.replace("{ratingChip}", "<span>{ratingChip}</span>")), "wrapped chip");
+  // A different screen: the column renamed, or the phone caption gone.
+  assert.ok(!headerLabelled(file, source.replace(literal, `<SortHeader label="Rating" field="conditions" />`)), "renamed column");
+  const caption = /\{!offSeason && <span className="pc-eyebrow"[^>]*>\{CONDITIONS_LABEL\}<\/span>\}/;
+  assert.match(source, caption, "the phone caption moved: update this test");
+  assert.ok(!headerLabelled(file, source.replace(caption, "")), "caption dropped");
+});
 
 test("no component shows a rating word without naming its system", () => {
   const files = [...tsxFiles("components"), ...tsxFiles("app")];
@@ -322,7 +466,7 @@ test("no component shows a rating word without naming its system", () => {
     if (!rendersBarePill(source)) return [];
     const header = HEADER_LABELLED[file];
     if (!header) return [`${file}: renders a bare rating pill; add the file to HEADER_LABELLED with the header that says Conditions, or drop \`bare\``];
-    return header.test(source) ? [] : [`${file}: the header that labels its bare rating pill is gone`];
+    return headerLabelled(file, source) ? [] : [`${file}: the header that labels its bare rating pill is gone`];
   });
   assert.deepEqual(bareWithoutHeader, []);
 });
