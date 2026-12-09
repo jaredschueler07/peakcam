@@ -25,7 +25,7 @@ import { ModelBadge } from "@/components/ui/ModelBadge";
 // Shared with the 404 page, so it can't live in this "use client" module.
 import { POPULAR_RANK } from "@/lib/popular-resorts";
 import { isOffSeason } from "@/lib/map-utils";
-import { CONDITIONS_LABEL, GOODS_FILTER_TITLE, SNOW_SCORE_LABEL, conditionFilterTitle, conditionsTitle, snowScoreTitle } from "@/lib/rating-labels";
+import { CONDITIONS_LABEL, GOODS_FILTER_ACTIVE, GOODS_FILTER_DESCRIPTION, GOODS_FILTER_HINT, GOODS_FILTER_TITLE, SNOW_SCORE_LABEL, conditionFilterTitle, conditionsTitle, snowScoreTitle } from "@/lib/rating-labels";
 import { trackSearch, trackFilter } from "@/lib/posthog";
 
 // MapLibre map — dynamic import, no SSR (requires window)
@@ -118,17 +118,23 @@ function FilterChip({
   onClick,
   icon,
   title,
+  describedBy,
 }: {
   label: string;
   active: boolean;
   onClick: () => void;
   icon?: React.ReactNode;
   title?: string;
+  /** id of an element that says what the chip filters: a `title` is hover-only. */
+  describedBy?: string;
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       title={title}
+      aria-pressed={active}
+      aria-describedby={describedBy}
       className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 min-h-[40px] text-[13px] font-semibold border-[1.5px] cursor-pointer select-none transition-colors duration-150 whitespace-nowrap ${
         active
           ? "bg-ink border-ink text-cream-50"
@@ -186,6 +192,8 @@ function FilterSheet({
           </div>
 
           <div className="pc-eyebrow mb-2" style={{ color: "var(--pc-bark)" }}>{CONDITIONS_LABEL}</div>
+          {/* A phone has no hover for the chip's tooltip, so the sheet says it. */}
+          <p id="goods-filter-hint" className="text-bark text-xs mb-2">{GOODS_FILTER_HINT}</p>
           <div className="flex flex-wrap gap-2 mb-5">
             <FilterChip
               label="The Goods"
@@ -193,6 +201,7 @@ function FilterSheet({
               active={condFilter === "goods"}
               onClick={() => setCondFilter(condFilter === "goods" ? "all" : "goods")}
               title={GOODS_FILTER_TITLE}
+              describedBy="goods-filter-hint"
             />
             {(["all", "great", "good", "fair", "poor"] as ConditionFilter[]).map((c) => (
               <FilterChip
@@ -648,6 +657,11 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
             </div>
           </div>
 
+          {/* What "The Goods" means, for both chips below: referenced by
+              aria-describedby, so it is announced with the chip and never read
+              in browse order. */}
+          <p id="goods-filter-desc" hidden>{GOODS_FILTER_DESCRIPTION}</p>
+
           {/* Mobile: single compact row — state, The Goods, everything else in the sheet */}
           <div className="flex md:hidden items-center gap-2">
             <button
@@ -667,6 +681,8 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
               icon={<Snowflake size={14} />}
               active={condFilter === "goods"}
               onClick={() => setCondFilter(condFilter === "goods" ? "all" : "goods")}
+              title={GOODS_FILTER_TITLE}
+              describedBy="goods-filter-desc"
             />
             <button
               onClick={event => { event.currentTarget.focus(); setShowFilterSheet(true); }}
@@ -725,6 +741,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
                 active={condFilter === "goods"}
                 onClick={() => setCondFilter(condFilter === "goods" ? "all" : "goods")}
                 title={GOODS_FILTER_TITLE}
+                describedBy="goods-filter-desc"
               />
             </span>
             {(["all", "great", "good", "fair", "poor"] as ConditionFilter[]).map((c) => (
@@ -819,7 +836,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
         <div className="flex items-end justify-between gap-4 mb-5 md:mb-8 flex-wrap">
           <div>
             <div className="pc-eyebrow mb-1" style={{ color: "var(--pc-bark)" }}>
-              Latest reports · {filtered.length} of {resorts.length}
+              Latest reports · {filtered.length} of {resorts.length}{condFilter === "goods" ? ` · ${GOODS_FILTER_ACTIVE}` : ""}
             </div>
             <h2 className="font-display font-black text-3xl md:text-6xl text-ink leading-[0.95] tracking-[-0.02em]">
               Today&apos;s <em className="text-alpen italic font-bold">conditions</em>.

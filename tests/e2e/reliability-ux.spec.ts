@@ -96,6 +96,43 @@ for (const [width, shown, hidden] of [[390, 'feature-showcase-inline', 'feature-
   });
 }
 
+// Audit #13: "The Goods" was defined only by a hover tooltip on the md+ chip.
+// It is a toggle with an accessible description, a visible hint in the phone
+// filter sheet, and a visible state on the result count while it is on.
+test('"The Goods" says what it filters, reports its state and shows it on the result count', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const chip = page.getByRole('button', { name: 'The Goods' });
+  const count = page.getByText(/Latest reports · \d+ of \d+/);
+  await expect(chip).toHaveCount(1);
+  await expect(chip).toHaveAttribute('aria-pressed', 'false');
+  await expect(chip).toHaveAccessibleDescription('Resorts whose conditions rating is Great or Good.');
+  await expect(count).toHaveText('Latest reports · 9 of 9');
+  await chip.click();
+  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+  await expect(count).toHaveText('Latest reports · 7 of 9 · Conditions: Great or Good only');
+  await expect(page.locator('[data-resort-slug="keystone"]')).toHaveCount(0);
+
+  // The sheet is a modal dialog, so it carries its own visible definition.
+  await page.getByRole('button', { name: /^Filters/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Filters and sort' });
+  await expect(sheet.getByText('The Goods: resorts whose conditions rating is Great or Good.')).toBeVisible();
+  const sheetChip = sheet.getByRole('button', { name: 'The Goods' });
+  await expect(sheetChip).toHaveAttribute('aria-pressed', 'true');
+  await expect(sheetChip).toHaveAccessibleDescription('The Goods: resorts whose conditions rating is Great or Good.');
+  await expect(sheet.getByRole('button', { name: 'Fair', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await sheetChip.click();
+  await expect(sheetChip).toHaveAttribute('aria-pressed', 'false');
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  await expect(count).toHaveText('Latest reports · 9 of 9');
+
+  // From md up the phone chip is display:none: still one chip, same description.
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(chip).toHaveCount(1);
+  await expect(chip).toHaveAttribute('aria-pressed', 'false');
+  await expect(chip).toHaveAccessibleDescription('Resorts whose conditions rating is Great or Good.');
+});
+
 for (const width of [360, 390]) {
   test(`auth heading fits at 200 percent root text size at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
