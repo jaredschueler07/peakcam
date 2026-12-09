@@ -18,6 +18,7 @@
 
 import { z } from "zod";
 import { ASK_INTENTS } from "@/lib/ask/intents";
+import { RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
 import { CONDITIONS_SCHEMA_VERSION, CONDITION_FIELD_NAMES, FIELD_SOURCES, FRESHNESS_TIERS, RESORT_STATUSES } from "@/lib/conditions-contract";
 
 export const PUBLIC_API_VERSION = "1.1.0";
@@ -79,7 +80,7 @@ export const SnowSchema = z
     trend7d: TrendMeasurementSchema,
     outlook: SnowOutlookSchema.nullable().describe("Derived short-term outlook from the conditions engine."),
     rating: ConditionRatingSchema.nullable().describe(
-      "PeakCam's conditions rating from the conditions engine: today's new snow, base depth and percent of normal, moved at most one tier by on-mountain reports. A different system from the Snow Score's `score.rating`: same four words, and the two may disagree on a given day.",
+      `PeakCam's conditions rating from the conditions engine, ${RATING_RULE_SUMMARY}. Two or more on-mountain reports in 24 h can move it one tier. \`open_meteo\` reports are rated on the model's 0.1 in values, then published rounded to whole inches. A different system from the Snow Score's \`score.rating\`: same four words, and the two may disagree on a given day. In prose: \`/methodology#conditions\`.`,
     ),
     tags: z.array(z.string()).describe("Condition tags from the conditions engine, e.g. `powder`."),
     narrative: z.string().nullable().describe("One-paragraph plain-language conditions summary, when the report carries one."),

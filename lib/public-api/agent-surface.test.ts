@@ -11,6 +11,7 @@ import { buildGptInstructions } from "./gpt-instructions";
 import { SearchIndexSchema, StatusSchema } from "./schema";
 import { ASK_SUGGESTIONS } from "@/lib/ask/answer";
 import { ASK_INTENTS } from "@/lib/ask/intents";
+import { RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
 import { buildOpenApiDocument, deprecationPolicyText } from "./openapi";
 
 // P9 block 1: the pure builders behind /api/v1/status, /api/v1/resorts/
@@ -250,6 +251,20 @@ test("the conditions rating and the Snow Score's rating each say they are not th
   const llms = buildLlmsFull();
   assert.ok(llms.includes("The two are separate systems and can disagree on the same day; when quoting, name the one you mean"));
   assert.ok(llms.includes("headline snow numbers, source, conditions rating, season status, cam counts"));
+});
+
+test("snow.rating is published with the rule it follows and the model-rounding caveat (audit #2)", () => {
+  // The description is built from RATING_THRESHOLDS (RATING_RULE_SUMMARY), so
+  // the schema, the OpenAPI document and /methodology state one rule.
+  const snow = buildJsonSchemas().snow as { properties: { rating: { description?: string } } };
+  const published = snow.properties.rating.description ?? "";
+  assert.ok(published.includes(RATING_RULE_SUMMARY), "the schema description does not carry the engine's rule");
+  assert.match(published, /great = new snow ≥ 6 in in 24 h or ≥ 12 in in 48 h/);
+  assert.match(published, /good = ≥ 2 in in 24 h on a base ≥ 24 in;/);
+  assert.match(published, /a base ≥ 20 in unless the station is below 70 % of normal \(no percentage to check: depth alone\)/);
+  // Open-Meteo rows are rated on 0.1 in values and published as whole inches (scripts/model-sync.ts).
+  assert.match(published, /`open_meteo` reports are rated on the model's 0\.1 in values, then published rounded to whole inches/);
+  assert.ok(JSON.stringify(buildOpenApiDocument()).includes(RATING_RULE_SUMMARY), "the OpenAPI document lost the rule");
 });
 
 // ── llms-full.txt and gpt-instructions.md ────────────────────

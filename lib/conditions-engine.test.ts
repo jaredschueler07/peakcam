@@ -1,5 +1,5 @@
 import { computeSnotelRating } from "./conditions-engine";
-import { computeConditionRating, RATING_RULE_COPY, RATING_THRESHOLDS } from "./conditions-engine";
+import { computeConditionRating, RATING_RULE_COPY, RATING_RULE_SUMMARY, RATING_THRESHOLDS } from "./conditions-engine";
 import { test } from "node:test";
 import assert from "node:assert";
 import { readFileSync } from "node:fs";
@@ -176,9 +176,14 @@ test("every rating threshold is printed in the rule copy, and the dead 100% line
   has(RATING_RULE_COPY.fair, `base of ${t.fair.minDepth} inches or more`);
   has(RATING_RULE_COPY.fair, `below ${t.fair.pctOfNormal}% of normal`);
   has(RATING_RULE_COPY.poor, `thinner than ${t.fair.earlySeasonMinDepth} inches`);
-  for (const text of Object.values(RATING_RULE_COPY)) {
+  for (const text of [...Object.values(RATING_RULE_COPY), RATING_RULE_SUMMARY]) {
     assert.doesNotMatch(text, new RegExp(`\\b${t.good.pctOfNormal}\\s?%`), "the rating no longer has a 100% of normal line");
   }
+  // The API one-liner (the snow.rating schema description) carries the same seven numbers.
+  has(RATING_RULE_SUMMARY, `great = new snow ≥ ${t.great.newSnow24h} in in 24 h or ≥ ${t.great.newSnow48h} in in 48 h`);
+  has(RATING_RULE_SUMMARY, `good = ≥ ${t.good.newSnow24h} in in 24 h on a base ≥ ${t.good.minDepth} in`);
+  has(RATING_RULE_SUMMARY, `fair = ≥ ${t.good.newSnow24h} in in 24 h on a base ≥ ${t.fair.earlySeasonMinDepth} in (or with no depth reading)`);
+  has(RATING_RULE_SUMMARY, `or a base ≥ ${t.fair.minDepth} in unless the station is below ${t.fair.pctOfNormal} % of normal`);
 });
 
 test("/methodology renders the rule from RATING_RULE_COPY and has dropped the pre-#68 sentence", () => {

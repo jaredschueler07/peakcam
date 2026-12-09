@@ -109,6 +109,18 @@ export const RATING_RULE_COPY = {
     `on a base thinner than ${RATING_THRESHOLDS.fair.earlySeasonMinDepth} inches`,
 } as const;
 
+/**
+ * The same rule as one compact sentence for API documentation (the
+ * `snow.rating` schema description), built from the same constants.
+ */
+export const RATING_RULE_SUMMARY =
+  `first match wins: great = new snow ≥ ${RATING_THRESHOLDS.great.newSnow24h} in in 24 h ` +
+  `or ≥ ${RATING_THRESHOLDS.great.newSnow48h} in in 48 h; ` +
+  `good = ≥ ${RATING_THRESHOLDS.good.newSnow24h} in in 24 h on a base ≥ ${RATING_THRESHOLDS.good.minDepth} in; ` +
+  `fair = ≥ ${RATING_THRESHOLDS.good.newSnow24h} in in 24 h on a base ≥ ${RATING_THRESHOLDS.fair.earlySeasonMinDepth} in ` +
+  `(or with no depth reading), or a base ≥ ${RATING_THRESHOLDS.fair.minDepth} in unless the station is below ` +
+  `${RATING_THRESHOLDS.fair.pctOfNormal} % of normal (no percentage to check: depth alone); else poor`;
+
 const TREND_THRESHOLD_IN = 0.5;  // SWE change in inches
 const SNOW_FORECAST_THRESHOLD = 3; // inches for "more_snow"
 const WARM_TEMP_THRESHOLD = 40;    // °F for warming/melt
