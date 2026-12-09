@@ -26,6 +26,9 @@ for (const width of [390, 1440]) {
     await page.keyboard.press(tab);
     const search = page.getByPlaceholder(/Search \d+ resorts/);
     await expect(search).toBeFocused();
+    // Audit #14: the field has a name of its own and sits in a search landmark.
+    await expect(page.getByRole('search').getByRole('textbox', { name: 'Search resorts' })).toBeFocused();
+    await expect(page.getByRole('search')).toHaveCount(1);
     await expect(search).toBeInViewport();
     // The fixed header must not obscure the destination.
     await expect.poll(async () => (await search.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(64);

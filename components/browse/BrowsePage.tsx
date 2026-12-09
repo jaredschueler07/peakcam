@@ -627,14 +627,25 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
         <div className="max-w-screen-2xl mx-auto px-4 py-3 md:py-5 md:px-8">
           {/* Top row: search input (pc-input style) */}
           <div className="flex items-center gap-4 mb-2 md:mb-4">
-            <div className="flex-1 relative">
+            {/* The page's only search (the Header is mounted without its own):
+                a search landmark and a real name, since a placeholder is not a
+                label. type="text" on purpose: type="search" adds a second,
+                native clear button beside the one below. */}
+            <div className="flex-1 relative" role="search">
               <Search
                 className="absolute left-5 top-1/2 -translate-y-1/2 text-bark pointer-events-none"
                 size={18}
               />
               <input
                 ref={searchInputRef}
+                id="resort-search"
+                name="q"
                 type="text"
+                aria-label="Search resorts"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={`Search ${resorts.length} resorts…`}
