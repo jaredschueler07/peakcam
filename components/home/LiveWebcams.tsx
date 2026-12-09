@@ -8,7 +8,6 @@ import { camDisplayName } from "@/lib/cam-name";
 import { camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
 import { cameraPreview } from "@/lib/cam-preview";
 import { openedCamBadge } from "@/lib/cam-health";
-import { entranceMotionProps } from "@/lib/motion-entrance";
 import { trackCamPlayed } from "@/lib/posthog";
 
 interface LiveWebcamsProps {
@@ -91,10 +90,11 @@ function WebcamTile({
   const name = camDisplayName(cam);
   const [posterFailed, setPosterFailed] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
-  // Entrance fade honours Reduce Motion by becoming instant, never by being
-  // skipped — see lib/motion-entrance.ts.
+  // Motion drives the hover lift only. The entrance is a CSS keyframe that
+  // describes the start state only ("enter-rise" in tailwind.config.ts,
+  // behind motion-safe), so the tile is visible in the server HTML and
+  // without JS.
   const reducedMotion = useReducedMotion();
-  const entrance = entranceMotionProps(true, reducedMotion);
 
   const preview = cameraPreview(cam);
   const showPoster = Boolean(preview && !posterFailed);
@@ -120,11 +120,9 @@ function WebcamTile({
     <motion.div
       className="group relative aspect-video rounded-[18px] overflow-hidden
                  bg-cream-50 border-[1.5px] border-ink shadow-stamp
-                 hover:shadow-stamp-hover transition-shadow duration-150"
-      initial={entrance.initial}
-      whileInView={entrance.whileInView}
-      viewport={entrance.viewport}
-      transition={entrance.transition}
+                 hover:shadow-stamp-hover transition-shadow duration-150
+                 motion-safe:animate-enter-rise"
+      transition={{ duration: 0.15 }}
       whileHover={reducedMotion ? undefined : { y: -2, x: -1 }}
     >
       {/* Loaded state: actual embed */}

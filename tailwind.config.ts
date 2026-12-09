@@ -145,12 +145,29 @@ const config: Config = {
           "0%":   { transform: "translateY(100%)" },
           "100%": { transform: "translateY(0)" },
         },
+        // Entrances describe the START state only. With `backwards` fill the
+        // element is at its own (visible) style before CSS loads, without JS
+        // and once the animation ends, so server HTML never ships hidden
+        // content (audit #11). Use them behind `motion-safe:`.
+        "hero-rise":  { from: { opacity: "0.3", transform: "translateY(20px)" } },
+        "hero-fade":  { from: { opacity: "0" } },
+        "hero-cta":   { from: { opacity: "0", transform: "translateY(20px)" } },
+        "enter-rise": { from: { opacity: "0.3", transform: "translateY(20px)" } },
+        "nudge-down": { "50%": { transform: "translateY(10px)" } },
       },
       animation: {
         "shimmer":     "shimmer 3s linear infinite",
         "ticker":      "ticker 20s linear infinite",
         "pulse-live":  "pulse-live 2s ease-in-out infinite",
         "slide-up":    "slide-up 300ms ease-out",
+        // Delays live in the shorthand, so no utility-ordering dependency.
+        "hero-rise":   "hero-rise 1s ease-out backwards",
+        "hero-fade-1": "hero-fade 600ms ease-out 200ms backwards",
+        "hero-fade-2": "hero-fade 800ms ease-out 400ms backwards",
+        "hero-fade-3": "hero-fade 800ms ease-out 600ms backwards",
+        "hero-cta":    "hero-cta 600ms ease-out 800ms backwards",
+        "enter-rise":  "enter-rise 150ms ease-out backwards",
+        "nudge-down":  "nudge-down 2s ease-in-out infinite",
       },
     },
   },

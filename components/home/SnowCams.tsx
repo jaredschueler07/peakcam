@@ -4,14 +4,12 @@ import { useForecastTime } from "@/lib/use-forecast-time";
 import { hasFreshSnowForecast } from "@/lib/snow-forecast";
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { motion, useReducedMotion } from "motion/react";
 import { Snowflake, Play } from "lucide-react";
 import type { Cam, ResortWithData } from "@/lib/types";
 import { camDisplayName } from "@/lib/cam-name";
 import { camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
 import { cameraPreview } from "@/lib/cam-preview";
 import { openedCamBadge } from "@/lib/cam-health";
-import { entranceMotionProps } from "@/lib/motion-entrance";
 import { trackCamPlayed } from "@/lib/posthog";
 import { isModelEstimate } from "@/lib/snow-source";
 import { ModelBadge } from "@/components/ui/ModelBadge";
@@ -108,9 +106,6 @@ function SnowCamCard({
   const name = camDisplayName(cam);
   const [posterFailed, setPosterFailed] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
-  // Entrance fade honours Reduce Motion by becoming instant, never by being
-  // skipped — see lib/motion-entrance.ts.
-  const entrance = entranceMotionProps(true, useReducedMotion());
 
   const preview = cameraPreview(cam);
   const showPoster = Boolean(preview && !posterFailed);
@@ -132,15 +127,14 @@ function SnowCamCard({
   };
 
   return (
-    <motion.div
+    /* The entrance is a CSS keyframe that describes the start state only
+       (tailwind.config.ts), so the card is visible in the server HTML. */
+    <div
       className="group relative rounded-[18px] overflow-hidden
                  bg-cream-50 border-[1.5px] border-ink shadow-stamp
                  hover:shadow-stamp-hover hover:-translate-x-[1px] hover:-translate-y-[1px]
-                 transition-[transform,box-shadow] duration-150"
-      initial={entrance.initial}
-      whileInView={entrance.whileInView}
-      viewport={entrance.viewport}
-      transition={entrance.transition}
+                 transition-[transform,box-shadow] duration-150
+                 motion-safe:animate-enter-rise"
     >
       {/* Cam embed */}
       <div className="relative aspect-video bg-cream border-b-[1.5px] border-ink overflow-hidden">
@@ -267,6 +261,6 @@ function SnowCamCard({
           </div>
         </div>
       </Link>
-    </motion.div>
+    </div>
   );
 }

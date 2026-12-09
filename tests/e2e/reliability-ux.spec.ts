@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 
 test('static server fallback has a useful document title', async ({ page }) => {
   const response = await page.goto('/500');
@@ -31,6 +31,53 @@ for (const width of [390, 1440]) {
     await expect.poll(async () => (await search.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(64);
   });
 }
+
+// Audit #11: the hero, its CTA and the first resort cards shipped with an
+// inline `opacity:0` that only hydration removed. Opacity is read from the
+// computed style (Playwright counts an opacity:0 element as visible), and
+// multiplied up the tree so a dimmed wrapper fails too.
+const effectiveOpacity = (locator: Locator) => locator.evaluate((element) => {
+  let opacity = 1;
+  for (let node: Element | null = element; node; node = node.parentElement) opacity *= Number(getComputedStyle(node).opacity);
+  return opacity;
+});
+
+test('home hero, CTA and first resort card are visible without JavaScript', async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1280, height: 800 } });
+  try {
+    const page = await context.newPage();
+    await page.goto('/');
+    const heading = page.getByRole('heading', { level: 1, name: 'Where’s it good?' });
+    await expect(heading).toBeVisible();
+    await expect.poll(() => effectiveOpacity(heading)).toBe(1);
+    const cta = page.locator('a[href="#conditions"]');
+    await expect(cta).toBeVisible();
+    await expect.poll(() => effectiveOpacity(cta)).toBe(1);
+    const card = page.getByTestId('resort-card').first();
+    // Scroll the card's content-visibility wrapper on screen first: a browser
+    // does not update the style of content it is skipping, so an off-screen
+    // card can report a stale mid-entrance opacity that is never painted.
+    await card.evaluate((element) => element.parentElement?.scrollIntoView({ block: 'center' }));
+    await expect.poll(() => effectiveOpacity(card)).toBe(1);
+    await expect(card).toHaveCSS('transform', 'none');
+  } finally {
+    await context.close();
+  }
+});
+
+test('home entrances are CSS animations that reduced motion switches off', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  const heading = page.getByRole('heading', { level: 1, name: 'Where’s it good?' });
+  const card = page.getByTestId('resort-card').first();
+  // The control: the entrance classes resolve to real keyframes.
+  await expect(heading).toHaveCSS('animation-name', 'hero-fade');
+  await expect(card).toHaveCSS('animation-name', 'enter-rise');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(heading).toHaveCSS('animation-name', 'none');
+  await expect(card).toHaveCSS('animation-name', 'none');
+  await expect.poll(() => effectiveOpacity(heading)).toBe(1);
+});
 
 for (const width of [360, 390]) {
   test(`auth heading fits at 200 percent root text size at ${width}px`, async ({ page }) => {
