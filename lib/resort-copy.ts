@@ -223,7 +223,7 @@ export const PCT_OF_NORMAL_MIN_SWE_IN = 2;
 export const PCT_OF_NORMAL_STATUSES = [
   "published",            // a station reading inside the band, on enough SWE
   "no_report",            // no snow report on file
-  "no_station",           // a weather-model report: no station record to compare with
+  "no_station",           // not an assigned station's reading (a model run, for one): no station record to compare with
   "no_swe",               // the station reports no snow water equivalent
   "no_normal",            // SWE is reported, but no percentage: no usable median for the date
   "withheld_low_swe",     // a percentage exists, but SWE is under PCT_OF_NORMAL_MIN_SWE_IN
@@ -364,7 +364,7 @@ export const PCT_OF_NORMAL_NULL_COPY: Record<Exclude<PctOfNormalStatus, "publish
   },
   no_station: {
     short: "No station",
-    note: "No percent of normal: these are weather-model estimates, and there is no station record to compare them with.",
+    note: "No percent of normal: this report is not a reading from an assigned NRCS station (a weather-model estimate, for example), so there is no station record to compare it with.",
   },
   no_swe: {
     short: "No SWE reading",

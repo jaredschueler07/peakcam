@@ -114,7 +114,7 @@ test("/snow-report prints only a publishable percent of normal, and names the re
 
   // A model row keeps its dash and gains the reason as a tooltip.
   assert.ok(
-    row(html, "model").includes('<span class="text-bark" title="No percent of normal: these are weather-model estimates, and there is no station record to compare them with.">—</span>'),
+    row(html, "model").includes('<span class="text-bark" title="No percent of normal: this report is not a reading from an assigned NRCS station (a weather-model estimate, for example), so there is no station record to compare it with.">—</span>'),
     row(html, "model"),
   );
   // Off-season rows show the dash as before, whatever the figure.

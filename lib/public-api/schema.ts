@@ -115,7 +115,7 @@ export const RatingBasisSchema = z.enum(RATING_BASES).describe(RATING_BASIS_DOC)
  */
 const PCT_OF_NORMAL_STATUS_TEXT: Record<SnowPctOfNormalStatus, string> = {
   published: "`pctOfNormal.value` is set",
-  no_station: "the report is a weather-model estimate, not a station reading, so there is no station record to compare with",
+  no_station: "the report is not a reading from an assigned NRCS station (a weather-model estimate, for example), so there is no station record to compare with",
   no_swe: "the station reports no snow water equivalent",
   no_normal: "the station has no usable 1991–2020 median for the date",
   withheld_low_swe: `a percentage exists but is withheld while SWE is under ${PCT_OF_NORMAL_MIN_SWE_IN} in`,

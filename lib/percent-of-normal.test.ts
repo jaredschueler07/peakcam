@@ -195,7 +195,15 @@ test("every unpublished state has a short label and a sentence, quoting the rule
   assert.match(PCT_OF_NORMAL_NULL_COPY.withheld_low_swe.note, new RegExp(`under ${PCT_OF_NORMAL_MIN_SWE_IN} in\\. of snow water equivalent`));
   assert.equal(PCT_OF_NORMAL_NULL_COPY.withheld_out_of_band.short, `Outside ${PCT_OF_NORMAL_MIN}–${PCT_OF_NORMAL_MAX}%`);
   assert.match(PCT_OF_NORMAL_NULL_COPY.withheld_out_of_band.note, new RegExp(`outside ${PCT_OF_NORMAL_MIN}–${PCT_OF_NORMAL_MAX}%`));
-  assert.match(PCT_OF_NORMAL_NULL_COPY.no_station.note, /weather-model estimates/);
+  // review r2-4: `no_station` is every report that is not a reading from an assigned station (a model run, a
+  // resort or hand-entered report, a blend, a SNOTEL-labelled row with no station id). The note used to call
+  // all of them "weather-model estimates"; it now says what the check is and gives the model as the example.
+  assert.equal(PCT_OF_NORMAL_NULL_COPY.no_station.note, "No percent of normal: this report is not a reading from an assigned NRCS station (a weather-model estimate, for example), so there is no station record to compare it with.");
+  assert.doesNotMatch(PCT_OF_NORMAL_NULL_COPY.no_station.note, /these are weather-model estimates/);
+  for (const source of ["open_meteo", "manual", "resort", "pipeline"] as const) {
+    assert.equal(pctOfNormalStatus(makeSnow({ source, swe_in: 8, pct_of_normal: 110 }), true).status, "no_station", `${source} is no_station whatever it carries`);
+  }
+  assert.equal(pctOfNormalStatus(makeSnow({ swe_in: 8, pct_of_normal: 110 }), false).status, "no_station", "a SNOTEL-labelled row on a resort with no station id");
   assert.match(PCT_OF_NORMAL_NULL_COPY.no_swe.note, /not reporting snow water equivalent/);
   assert.match(PCT_OF_NORMAL_NULL_COPY.no_normal.note, /no usable 1991–2020 median/);
 });

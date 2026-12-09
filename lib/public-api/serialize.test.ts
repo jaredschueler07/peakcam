@@ -425,6 +425,9 @@ test("the Snow schema publishes pctOfNormalStatus as an optional field and lists
   assert.deepEqual(PctOfNormalStatus.enum, ["published", "no_station", "no_swe", "no_normal", "withheld_low_swe", "withheld_out_of_band"]);
   assert.doesNotMatch(JSON.stringify(doc), /no_report/, "the published document does not mention a status it cannot serve");
   assert.match(Snow.properties!.pctOfNormalStatus.description!, /With no snow report on file `snow` itself is null/);
+  // review r2-4: `no_station` covers every report that is not an assigned station's reading, not only a model run.
+  assert.match(Snow.properties!.pctOfNormalStatus.description!, /`no_station`: the report is not a reading from an assigned NRCS station \(a weather-model estimate, for example\), so there is no station record to compare with;/);
+  assert.doesNotMatch(JSON.stringify(doc), /`no_station`: the report is a weather-model estimate/);
   assert.ok(Snow.properties!.pctOfNormalStatus, "Snow.pctOfNormalStatus");
   assert.ok(!Snow.required!.includes("pctOfNormalStatus"), "additive: older documents without the field still validate");
   for (const value of PctOfNormalStatus.enum!) assert.ok(Snow.properties!.pctOfNormalStatus.description!.includes(`\`${value}\``), `${value} is not described`);
