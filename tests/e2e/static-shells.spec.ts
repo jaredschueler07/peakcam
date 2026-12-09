@@ -88,7 +88,7 @@ test("/map: the heading, the resort list and a no-JavaScript note are in the sta
   const response = await request.get("/map");
   expect(response.status()).toBe(200);
   const html = await response.text();
-  expect(html).toMatch(/<h1[^>]*>Ski Resort Map — Live Snow Conditions (&amp;|&) Webcams<\/h1>/);
+  expect(html).toMatch(/<h1[^>]*>Ski Resort Map — Snow Conditions (&amp;|&) Webcams<\/h1>/);
   expect(html).toContain("<h2>Ski resorts on the map</h2>");
 
   // Read from the HTML rather than a scripts-off browser context: Playwright's
