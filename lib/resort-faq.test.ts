@@ -252,6 +252,37 @@ test("a season the lift feed opened is answered as opened, never as a projection
   assert.match(ask({ ...OPENING, confirmed_open: null, projected_open: "2026-11-26" }), /was projected to open for the 2026–27 season around Thursday, November 26, 2026; the resort has not published a confirmed date, so PeakCam does not report it as open\./);
 });
 
+// review r4-2: the FAQ decided "has it opened" on US Pacific's day while the status chip on the same page uses
+// the resort's own. East of Pacific the two disagree for up to three hours after local midnight; in Alaska
+// they disagree for the last hour of the local day.
+test("the opening answer is decided on the resort's own calendar day, the day its status chip uses", () => {
+  const answer = (r: ResortWithData, opening: ResortOpening, now: Date) =>
+    Object.fromEntries(buildResortFaqPage(r, now, { opening }).map((f) => [f.question, f.answer]))[`When does ${r.name} open for the 2026–27 season?`];
+
+  // Killington at 01:00 EST on Dec 10 (22:00 PST on Dec 9): a projection for Dec 9 has passed there.
+  const killington = resort({ name: "Killington", slug: "killington", state: "VT", region: "Green Mountains", lat: 43.6, lng: -72.8 });
+  const lateEvening = new Date("2026-12-10T06:00:00Z");
+  assert.equal(
+    answer(killington, { ...OPENING, confirmed_open: null, projected_open: "2026-12-09" }, lateEvening),
+    "Killington was projected to open for the 2026–27 season around Wednesday, December 9, 2026; the resort has not published a confirmed date, so PeakCam does not report it as open.",
+  );
+  // The same instant, confirmed for Dec 10: it is opening day in Vermont.
+  assert.match(answer(killington, { ...OPENING, confirmed_open: "2026-12-10" }, lateEvening), /^Killington opened for the 2026–27 season on Thursday, December 10, 2026, a date the resort announced\./);
+  // And a lift-feed opening recorded for Dec 10 counts from that local day, not from Pacific's.
+  assert.match(answer(killington, { ...OPENING, confirmed_open: null, projected_open: "2026-12-12", feed_open: "2026-12-10" }, lateEvening), /^Killington opened for the 2026–27 season on Thursday, December 10, 2026, the first day its lift-status feed showed lifts running;/);
+
+  // Alyeska at 23:30 AKST on Nov 27 (00:30 PST on Nov 28), confirmed for Nov 28: not yet, there.
+  const alyeska = resort({ name: "Alyeska", slug: "alyeska", state: "AK", region: "Chugach", lat: 60.97, lng: -149.1 });
+  assert.equal(
+    answer(alyeska, { ...OPENING, confirmed_open: "2026-11-28" }, new Date("2026-11-28T08:30:00Z")),
+    "Alyeska has announced it will open for the 2026–27 season on Saturday, November 28, 2026.",
+  );
+
+  // A Pacific-zone resort, and Alta at the fixture's daytime instant, read exactly as before.
+  const mammoth = resort({ name: "Mammoth", slug: "mammoth", state: "CA", region: "Eastern Sierra", lat: 37.63, lng: -119.03 });
+  assert.match(answer(mammoth, { ...OPENING, confirmed_open: null, projected_open: "2026-12-09" }, lateEvening), /^Mammoth is projected to open for the 2026–27 season around Wednesday, December 9, 2026\./);
+});
+
 test("a Southern-hemisphere row with only a closing date asks about the season, not an opening", () => {
   const andes = resort({ name: "Portillo", slug: "ski-portillo", state: "Chile", country: "CL", region: "Central Andes", lat: -32.8, lng: -70.1, snotel_station_id: null, snow_report: null, passes: [] });
   const faq = buildResortFaqPage(andes, new Date("2026-10-18T12:00:00Z"), {

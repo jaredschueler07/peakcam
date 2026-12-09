@@ -13,7 +13,8 @@
 
 import type { ResortWithData } from "./types";
 import { buildResortFaq, locationSentence, publishablePctOfNormal, type ResortFaqItem } from "./resort-copy";
-import { formatOpeningDate, toPacificDay, type ResortOpening } from "./openings";
+import { formatOpeningDate, type ResortOpening } from "./openings";
+import { resortLocalDay } from "./resort-timezone";
 import { formatMountainTime, sourceLabel, type StationInfo } from "./quotable";
 import { reportObservedDate } from "./provenance";
 import {
@@ -123,7 +124,8 @@ function seasonLabelFor(opening: ResortOpening): string {
 
 function whenOpenQuestion(resort: ResortWithData, opening: ResortOpening | null | undefined, now: Date): ResortFaqItem | null {
   if (!opening) return null;
-  const today = toPacificDay(now);
+  // The resort's own calendar day: the day the status chip on the same page uses (lib/resort-timezone.ts).
+  const today = resortLocalDay(resort, now);
   const season = seasonLabelFor(opening);
   const question = `When does ${resort.name} open for the ${season} season?`;
   // The lift feed opened the season (feed_open, lib/feed-opening.ts) before any confirmed date: the status chip

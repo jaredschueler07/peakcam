@@ -29,6 +29,7 @@ import { formatOpeningDate, toPacificDay, upcomingOpeningDay, type ResortOpening
 import { publishablePctOfNormal } from "./resort-copy";
 import { sourceLabel } from "./snow-source";
 import { reportObservedDate } from "./provenance";
+import { resortLocalDay } from "./resort-timezone";
 
 /** The zone every sentence is dated in. */
 export const QUOTABLE_TIME_ZONE = "America/Denver";
@@ -60,7 +61,9 @@ export interface StationInfo {
 }
 
 /** The slice of a resort the home sentence needs — `ResortWithData` satisfies it. */
-export type QuotableResort = Pick<ResortWithData, "id" | "name" | "slug" | "snotel_station_id" | "snow_report">;
+export type QuotableResort = Pick<ResortWithData, "id" | "name" | "slug" | "snotel_station_id" | "snow_report"> &
+  // Optional: with its location a resort's "today" is its own calendar day (resortSentence).
+  Partial<Pick<ResortWithData, "state" | "country" | "lat" | "lng">>;
 
 // ── Formatting ───────────────────────────────────────────────
 
@@ -276,7 +279,12 @@ export function resortSentence(
   if (!snow) {
     const segments: QuotableSegment[] = [{ text: `No snow report yet this season for ${resort.name}` }];
     const opening = extras.opening ?? null;
-    const date = opening ? upcomingOpeningDay(opening, toPacificDay(now)) : null;
+    // "Ahead" on the resort's own calendar day, the day its status chip uses; US Pacific for a caller with no location.
+    const today =
+      resort.state != null && resort.country != null && typeof resort.lng === "number"
+        ? resortLocalDay({ state: resort.state, country: resort.country, lng: resort.lng, lat: resort.lat }, now)
+        : toPacificDay(now);
+    const date = opening ? upcomingOpeningDay(opening, today) : null;
     if (date) {
       segments.push({ text: "; " });
       segments.push({

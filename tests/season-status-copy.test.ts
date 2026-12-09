@@ -111,3 +111,12 @@ test("/opening-dates: the summary chips count open resorts and confirmed dates a
   assert.match(chips, /^2 open 1 confirmed ahead Next to open Monarch Mountain Sat, Dec 12 1 projected 1 date TBA$/);
   assert.doesNotMatch(chips, /3 confirmed/, "a feed-opened resort is not counted as a confirmed date");
 });
+
+// review r4-2: the resort page's "season opening" Event was emitted while the opening was ahead on US
+// Pacific's day; the chip on the same page reads the resort's own day. The page is an async Server Component
+// over live reads, so its guard is pinned at the source; the helper it calls is tested in lib/openings.test.ts.
+test("the resort page's opening Event is guarded on the resort's own calendar day, like its status chip", () => {
+  const page = readFileSync(join(__dirname, "..", "app", "resorts", "[slug]", "page.tsx"), "utf8");
+  assert.match(page, /const openingDate = opening \? upcomingOpeningDay\(opening, conditions\.localDate\) : null;/);
+  assert.doesNotMatch(page, /toPacificDay/, "nothing on the resort page is decided on US Pacific's day");
+});

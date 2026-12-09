@@ -319,6 +319,24 @@ test("resort sentence for a model resort says so and never claims a station", ()
   assert.doesNotMatch(q.text, /SNOTEL/);
 });
 
+// review r4-2: with no report yet the sentence names an opening date only while it is ahead, and "ahead" was
+// judged on US Pacific's day. A resort that is handed over with its location is judged on its own day, the
+// one its status chip uses; the catalogue sentences, which carry no location, keep US Pacific.
+test("resort sentence with no report: an opening is ahead or passed on the resort's own calendar day", () => {
+  const VERMONT = { state: "VT", country: "US", lat: 43.6, lng: -72.8 };
+  const ALASKA = { state: "AK", country: "US", lat: 60.97, lng: -149.1 };
+  // 01:00 EST on Dec 10 (22:00 PST on Dec 9): a projection for Dec 9 has passed in Vermont.
+  const lateEvening = new Date("2026-12-10T06:00:00Z");
+  const projected = { opening: makeOpening("id-killington", "2026-12-09") };
+  assert.equal(resortSentence(makeResort("Killington", null, VERMONT), lateEvening, projected).text, "No snow report yet this season for Killington.");
+  assert.equal(resortSentence(makeResort("Killington", null), lateEvening, projected).text, "No snow report yet this season for Killington; projected opening Dec 9.", "no location: US Pacific, as before");
+  // 23:30 AKST on Nov 27 (00:30 PST on Nov 28): an opening confirmed for Nov 27 is still today in Alaska.
+  const lastHour = new Date("2026-11-28T08:30:00Z");
+  const confirmed = { opening: makeOpening("id-alyeska", null, "2026-11-27") };
+  assert.equal(resortSentence(makeResort("Alyeska", null, ALASKA), lastHour, confirmed).text, "No snow report yet this season for Alyeska; opening Nov 27.");
+  assert.equal(resortSentence(makeResort("Alyeska", null), lastHour, confirmed).text, "No snow report yet this season for Alyeska.", "no location: US Pacific, as before");
+});
+
 // review r1-7: the last branch of resortSentence() was "everything that is not SNOTEL or resort-reported is a
 // weather-model estimate". sourceLabel() already names a pipeline row "PeakCam blend" and anything else
 // "source unknown"; the sentence has to agree with it.
