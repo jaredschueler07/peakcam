@@ -323,6 +323,9 @@ test("llms-full.txt documents every REST route, what the answer endpoint answers
   assert.doesNotMatch(RATE_LIMIT_TEXT, /\b429\b(?! and)/, "the live limit is a 403, not a 429");
   assert.ok(text.includes("https://www.peakcam.io/.well-known/schemas"));
   assert.doesNotMatch(RATE_LIMIT_TEXT, /mcp/i);
+  // audit #4: the guide says which time is the reading and which is PeakCam's last read.
+  assert.match(text, /`observedAt` is the reading/);
+  assert.match(text, /`fetchedAt` is when PeakCam last read the source; `measuredAt` and `snow\.reportedAt` are older names for that same instant/);
 });
 
 // The public MCP server was retired on 2026-11-21: nothing an agent reads may
@@ -355,4 +358,8 @@ test("gpt-instructions.md names the OpenAPI Action, the ask-first workflow, the 
   assert.ok(text.includes(RATE_LIMIT_TEXT));
   assert.match(text, /does not have trail open counts/);
   assert.match(text, /getResortConditions/);
+  // audit #4: a GPT must quote the reading day, not the sync time, as the time of a measurement.
+  assert.match(text, /Give the reading day from `observedAt`/);
+  assert.match(text, /`fetchedAt` \(older name `measuredAt`\)[^.]*never a measurement time/);
+  assert.doesNotMatch(text, /Give the time from `measuredAt`/);
 });

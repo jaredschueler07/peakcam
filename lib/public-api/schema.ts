@@ -11,6 +11,11 @@
 // - Every snow number is a Measurement with its own `source`/`measuredAt`
 //   even though one snow_reports row carries one source today, so a later
 //   split (SNOTEL depth + model forecast in one report) is additive.
+// - `measuredAt` (and `snow.reportedAt`) is the instant the sync wrote the
+//   report: when PeakCam last read the source, served again as `fetchedAt`.
+//   The reading's own time is `observedAt` (a station day; null for model
+//   estimates). Fields added after 1.0 are `.nullable().optional()` and
+//   always emitted, so a cached body never fails a freshly built schema.
 // - `null` means "not known"; a field is never omitted to mean that.
 // - Dates are ISO-8601 UTC instants; `season.*Date` and `season.asOf` are
 //   plain YYYY-MM-DD days.
@@ -21,10 +26,17 @@ import { ASK_INTENTS } from "@/lib/ask/intents";
 import { RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
 import { CONDITIONS_SCHEMA_VERSION, CONDITION_FIELD_NAMES, FIELD_SOURCES, FRESHNESS_TIERS, RESORT_STATUSES } from "@/lib/conditions-contract";
 
-export const PUBLIC_API_VERSION = "1.1.0";
+export const PUBLIC_API_VERSION = "1.2.0";
 
 /** Everything zod knows about is registered here so openapi.ts can emit $refs by id. */
 export const publicApiRegistry = z.registry<{ id: string; description?: string }>();
+
+// One wording per timestamp on every shape that carries it (audit #4).
+const MEASURED_AT_DOC =
+  "ISO-8601 instant PeakCam's sync last read this value from its source and wrote the report (the same instant as `fetchedAt`). Not the sensor's reading time: a SNOTEL value changes once a day while this advances with every sync. Kept for compatibility; use `observedAt` for the reading.";
+const FETCHED_AT_DOC = "ISO-8601 instant PeakCam last read this value from its source (ingest time).";
+const OBSERVED_AT_DOC =
+  "When the source took the reading, when PeakCam knows it. `snotel`: the day of the NRCS daily value the report was built from, stamped at the end of that UTC day like `measuredNow[].observedAt` (day resolution, one new value a day). Null for model estimates (`open_meteo`), which observe nothing, and when the reading day is not known.";
 
 export const MeasurementSourceSchema = z
   .enum(["snotel", "open_meteo", "pipeline", "manual", "resort"])
@@ -49,7 +61,9 @@ export const MeasurementSchema = z
     value: z.number().nullable().describe("Null when not reported or suppressed as unreliable."),
     unit: MeasurementUnitSchema,
     source: MeasurementSourceSchema.nullable(),
-    measuredAt: z.string().nullable().describe("ISO-8601 instant the report carrying this value was written."),
+    measuredAt: z.string().nullable().describe(MEASURED_AT_DOC),
+    fetchedAt: z.string().nullable().optional().describe(FETCHED_AT_DOC),
+    observedAt: z.string().nullable().optional().describe(OBSERVED_AT_DOC),
     station: StationSchema.optional().describe("Present only for station-sourced values."),
   })
   .register(publicApiRegistry, { id: "Measurement", description: "A snow number with its provenance." });
@@ -60,7 +74,9 @@ export const TrendMeasurementSchema = z
   .object({
     value: SnowTrendSchema.nullable().describe("Direction of snow-water-equivalent change over the last 7 days."),
     source: MeasurementSourceSchema.nullable(),
-    measuredAt: z.string().nullable(),
+    measuredAt: z.string().nullable().describe(MEASURED_AT_DOC),
+    fetchedAt: z.string().nullable().optional().describe(FETCHED_AT_DOC),
+    observedAt: z.string().nullable().optional().describe(OBSERVED_AT_DOC),
     station: StationSchema.optional(),
   })
   .register(publicApiRegistry, { id: "TrendMeasurement" });
@@ -84,7 +100,8 @@ export const SnowSchema = z
     ),
     tags: z.array(z.string()).describe("Condition tags from the conditions engine, e.g. `powder`."),
     narrative: z.string().nullable().describe("One-paragraph plain-language conditions summary, when the report carries one."),
-    reportedAt: z.string().nullable().describe("ISO-8601 instant of the latest report."),
+    reportedAt: z.string().nullable().describe("ISO-8601 instant the latest report row was written by the sync (equals every field's `fetchedAt`). Not the reading time; that is `observedAt`."),
+    observedAt: z.string().nullable().optional().describe(OBSERVED_AT_DOC),
     source: MeasurementSourceSchema.nullable().describe("Source of the latest report as a whole (the per-field `source` values agree with it today)."),
   })
   .register(publicApiRegistry, { id: "Snow", description: "The latest snow report, per field with provenance." });
@@ -515,7 +532,9 @@ export const ResortLightSchema = z
         newSnow48h: z.number().nullable(),
         unit: z.literal("in"),
         source: MeasurementSourceSchema.nullable(),
-        measuredAt: z.string().nullable(),
+        measuredAt: z.string().nullable().describe(MEASURED_AT_DOC),
+        fetchedAt: z.string().nullable().optional().describe(FETCHED_AT_DOC),
+        observedAt: z.string().nullable().optional().describe(OBSERVED_AT_DOC),
       })
       .nullable(),
     rating: ConditionRatingSchema.nullable().describe("The conditions rating (the same value as `snow.rating` on the resort document). A different system from the Snow Score's `score.rating`; the two may disagree."),
@@ -1052,7 +1071,7 @@ export const LeaderboardEntrySchema = z
     unit: z.enum(["in", "days"]),
     source: MeasurementSourceSchema,
     station: StationSchema.nullable(),
-    measuredAt: z.string().nullable().describe("ISO instant the value is dated to."),
+    measuredAt: z.string().nullable().describe("ISO instant the value is dated to. `deepest-base`: when PeakCam's sync last read the report (not the reading time). The three season boards: the station's newest day in the count, as a day (the clock part carries no meaning)."),
     detail: z.object({ label: z.string(), value: z.string() }).nullable().describe("A second number for context (base, season total, powder days)."),
   })
   .register(publicApiRegistry, { id: "LeaderboardEntry" });

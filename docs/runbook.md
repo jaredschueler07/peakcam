@@ -480,7 +480,7 @@ cached catalogue (`getAllResorts()`, 1 h) plus `resort_openings` and
 | Route | What | Cache |
 | --- | --- | --- |
 | `GET /api/v1/resorts` | Light list: every active resort, headline numbers, rating, season status, cam counts | ISR 900 s |
-| `GET /api/v1/resorts/{slug}` | Full document: location, snow report per field with provenance, season, cams | ISR 900 s |
+| `GET /api/v1/resorts/{slug}` | Full document: location, snow report per field with provenance (`source`, `observedAt` for the reading, `fetchedAt` for PeakCam's last read), season, cams | ISR 900 s |
 | `GET /api/v1/resorts/{slug}/cams` | Active cams: `live` health, still URL, `capturedAt` (PeakCam captures only) | ISR 900 s |
 | `GET /api/v1/resorts/{slug}/conditions` | P6 conditions contract v2: versioned envelope (`schemaVersion` 1.0.0, `schemaUrl` → `/.well-known/schemas/resort-conditions-v1.json`), `data` with every field as `{value, source, observedAt, confidence, freshness: {tier, ageHours}}`, derived `status` (OPEN / CLOSED_TODAY / PRE_SEASON / OFF_SEASON / UNKNOWN, never defaulting to open), `recommendableToday` + `reasons`, `depthDisagreement`, `measuredNow`, a quotable `sentence`; `lib/public-api/conditions.ts` over `lib/conditions-contract.ts` | 900 s |
 | `GET /api/v1/resorts/{slug}/forecast?point=summit\|base` | Blended 14-day forecast (median across models, 25th/75th band, `modelCount` per day, summary) + every model run in provider units; `credits` and `X-Attribution` carry the Open-Meteo CC BY 4.0 line (P4) | 900 s |
@@ -530,6 +530,23 @@ with the MCP server on 2026-11-21, which the owner retired without that notice p
 execute a deprecation: add the two headers in `lib/public-api/headers.ts` behind a per-route
 option, set the summary, write the changelog entry the `Link` points at, and record the sunset
 date here.
+
+**Additive changes, 2026-12-09** (`PUBLIC_API_VERSION` 1.2.0; production audit issues 4 and 5). Nothing
+was renamed or removed.
+
+- `observedAt` and `fetchedAt` on every snow `Measurement`, on `snow.trend7d` and on the list rows'
+  `snow` object, plus `snow.observedAt` on the resort document. `measuredAt` and `snow.reportedAt` keep
+  their value, the `snow_reports.updated_at` the sync stamps at insert, and are now documented as the
+  fetch time: snotel-sync re-reads the same once-a-day NRCS value five times a day, so that instant was
+  never a reading time. `observedAt` is the AWDB day the report was built from, stamped `T23:59:59Z` like
+  `measuredNow[].observedAt`, and null for `open_meteo` rows. The day is not a column:
+  `lib/provenance.ts` derives it on read from `snowpack_daily` (`getLatestSnowpackDays()` in
+  `lib/supabase.ts`, one paged read for the catalogue, cached 15 minutes, never part of
+  `getAllResorts()`), taking the newest station day first written no later than the report. A failed
+  read leaves every `observedAt` null and breaks nothing. For up to about 15 minutes after a sync the
+  cached index can be older than a report; that report's `observedAt` is then null rather than a day
+  early. A stored `snow_reports.observed_date` (not migrated yet) would take precedence with no web
+  change.
 
 Code: `lib/public-api/{schema,serialize,headers,openapi,data}.ts`, routes under
 `app/api/v1/` and `app/.well-known/api-catalog/`. `proxy.ts` excludes

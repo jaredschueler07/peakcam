@@ -190,6 +190,72 @@ test("a model-estimate resort says open_meteo on every field and names no statio
   assert.equal(snow.trend7d.station, undefined);
 });
 
+// audit #4: measuredAt / reportedAt are the sync's write time. The reading's
+// own day rides on the report as observed_date (lib/provenance.ts) and is
+// served as observedAt; fetchedAt names the write time for what it is.
+test("observedAt is the station reading's day and fetchedAt the sync instant, on every field, the trend, the report, the light row and powder", () => {
+  const AT = "2026-12-20T12:00:00.000Z";
+  const DAY = "2026-12-19T23:59:59.000Z";
+  const r = resort({ snow_report: report({ observed_date: "2026-12-19" }) });
+  const doc = serializeResort(r, { now: NOW });
+  const snow = doc.snow!;
+  for (const key of ["baseDepth", "newSnow24h", "newSnow48h", "swe", "pctOfNormal"] as const) {
+    assert.equal(snow[key].measuredAt, AT, `${key}.measuredAt keeps its value`);
+    assert.equal(snow[key].fetchedAt, AT, `${key}.fetchedAt`);
+    assert.equal(snow[key].observedAt, DAY, `${key}.observedAt`);
+  }
+  assert.deepEqual([snow.trend7d.measuredAt, snow.trend7d.fetchedAt, snow.trend7d.observedAt], [AT, AT, DAY]);
+  assert.equal(snow.reportedAt, AT);
+  assert.equal(snow.observedAt, DAY);
+  const light = serializeResortLight(r, { now: NOW }).snow!;
+  assert.deepEqual([light.measuredAt, light.fetchedAt, light.observedAt], [AT, AT, DAY]);
+  const powder = rankPowder([r], {}, { now: NOW }).results[0];
+  assert.deepEqual([powder.newSnow24h.fetchedAt, powder.newSnow24h.observedAt, powder.baseDepth.observedAt], [AT, DAY, DAY]);
+  ResortSchema.parse(doc);
+  ResortLightSchema.parse(serializeResortLight(r, { now: NOW }));
+});
+
+test("a model estimate observes nothing, and a station report whose day is not known says null: the keys are always present", () => {
+  const AT = "2026-12-20T12:00:00.000Z";
+  // Even a stray day on a model row is not served: nothing was measured.
+  const model = resort({ snotel_station_id: null, snow_report: report({ source: "open_meteo", pct_of_normal: null, observed_date: "2026-12-19" }) });
+  const unknown = resort();
+  for (const r of [model, unknown]) {
+    const snow = serializeResort(r, { now: NOW }).snow!;
+    for (const key of ["baseDepth", "newSnow24h", "newSnow48h", "swe", "pctOfNormal"] as const) {
+      assert.equal(snow[key].observedAt, null, key);
+      assert.equal(snow[key].fetchedAt, AT, key);
+      assert.ok("observedAt" in snow[key] && "fetchedAt" in snow[key], key);
+    }
+    assert.equal(snow.trend7d.observedAt, null);
+    assert.equal(snow.observedAt, null);
+    assert.ok("observedAt" in snow);
+    const light = serializeResortLight(r, { now: NOW }).snow!;
+    assert.equal(light.observedAt, null);
+    assert.equal(light.fetchedAt, AT);
+  }
+});
+
+test("the published schemas document measuredAt as the fetch time and keep the additive time fields out of `required`", () => {
+  const doc = buildOpenApiDocument() as { info: { version: string }; components: { schemas: Record<string, { required?: string[]; properties: Record<string, { description?: string; properties?: Record<string, { description?: string }>; anyOf?: Array<{ required?: string[]; properties?: Record<string, { description?: string }> }> }> }> } };
+  assert.equal(doc.info.version, "1.2.0");
+  for (const id of ["Measurement", "TrendMeasurement"]) {
+    const schema = doc.components.schemas[id];
+    assert.ok(schema.required?.includes("measuredAt"), `${id} still requires measuredAt`);
+    for (const added of ["fetchedAt", "observedAt"]) {
+      assert.ok(added in schema.properties, `${id}.${added} is documented`);
+      assert.ok(!schema.required?.includes(added), `${id}.${added} is not required: an edge-cached body may predate it`);
+    }
+    assert.match(schema.properties.measuredAt.description ?? "", /Not the sensor's reading time/);
+    assert.match(schema.properties.observedAt.description ?? "", /Null for model estimates/);
+  }
+  const snow = doc.components.schemas.Snow;
+  assert.ok("observedAt" in snow.properties && !snow.required?.includes("observedAt"));
+  assert.match(snow.properties.reportedAt.description ?? "", /written by the sync/);
+  assert.match(JSON.stringify(doc.components.schemas.ResortLight), /"fetchedAt"/);
+  assert.doesNotMatch(JSON.stringify(doc.components.schemas.ResortLight.required ?? []), /fetchedAt|observedAt/);
+});
+
 test("an unknown station id still gets an id with null name/elevation", () => {
   const snow = serializeResort(resort({ snotel_station_id: "999:ZZ:SNTL" }), { now: NOW }).snow!;
   assert.deepEqual(snow.baseDepth.station, { id: "999:ZZ:SNTL", name: null, elevationFt: null });
@@ -349,6 +415,8 @@ test("the light list is alphabetical, counts cams and threads the opening rows b
     unit: "in",
     source: "snotel",
     measuredAt: "2026-12-20T12:00:00.000Z",
+    fetchedAt: "2026-12-20T12:00:00.000Z",
+    observedAt: null,
   });
   assert.equal(list.resorts[1].snow, null);
   assert.equal(list.generatedAt, NOW.toISOString());

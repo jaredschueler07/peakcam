@@ -188,7 +188,8 @@ const CountryInput = z
 const ISO_INSTANT = z.string().describe("ISO-8601 UTC instant the result was generated.");
 
 const sourceNote =
-  "Sources: `snotel` = measured at a USDA NRCS SNOTEL station near the resort (station elevation, not the summit), `open_meteo` = weather-model estimate for resorts without a station.";
+  "Sources: `snotel` = measured at a USDA NRCS SNOTEL station near the resort (station elevation, not the summit), `open_meteo` = weather-model estimate for resorts without a station." +
+  " Times: `observedAt` = the day of the station reading (null for a model estimate); `fetchedAt`, older name `measuredAt`, = when PeakCam last read the source.";
 
 // ── Builders ─────────────────────────────────────────────────
 

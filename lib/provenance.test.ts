@@ -1,0 +1,157 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { endOfDayUtc } from "./stations/types";
+import {
+  EMPTY_SNOWPACK_DAYS,
+  OBSERVED_DAY_CLOCK_SLACK_MS,
+  reportObservedAt,
+  reportObservedDate,
+  withObservedDate,
+  withObservedDates,
+  type ObservedReport,
+  type SnowpackDayRef,
+  type SnowpackDaysIndex,
+} from "./provenance";
+import type { SnowReport } from "./types";
+
+// The shape of production on 2026-12-09: the sync that first saw the Dec 7
+// AWDB day ran on Dec 8 at 11:15 UTC and wrote the snowpack_daily row a few
+// seconds before the report; four more runs re-read the same day.
+
+const STATION = "766:UT:SNTL";
+const FIRST_SYNC = "2026-12-08T11:15:07.000Z";
+const LATER_SYNC = "2026-12-09T00:15:07.000Z";
+
+const day = (date: string, createdAt: string | null, stationId = STATION): SnowpackDayRef => ({ date, stationId, createdAt });
+
+/** Newest first, as lib/supabase.ts getLatestSnowpackDays returns them. */
+const DAYS: SnowpackDayRef[] = [day("2026-12-07", "2026-12-08T11:15:02.000Z"), day("2026-12-06", "2026-12-07T11:15:03.000Z"), day("2026-12-05", "2026-12-06T11:15:01.000Z")];
+
+const snotel = (updated_at: string, observed_date?: string | null): ObservedReport => ({ source: "snotel", updated_at, ...(observed_date !== undefined ? { observed_date } : {}) });
+
+test("a station report takes the newest station day first written no later than the report", () => {
+  assert.equal(reportObservedDate(snotel(FIRST_SYNC), true, DAYS), "2026-12-07");
+  // The same day for every later re-read of that value.
+  assert.equal(reportObservedDate(snotel(LATER_SYNC), true, DAYS), "2026-12-07");
+  // Row order does not matter.
+  assert.equal(reportObservedDate(snotel(LATER_SYNC), true, [...DAYS].reverse()), "2026-12-07");
+});
+
+test("a model estimate, and a SNOTEL-labelled report on a resort without a station, observe nothing", () => {
+  assert.equal(reportObservedDate({ source: "open_meteo", updated_at: LATER_SYNC }, false, DAYS), null);
+  assert.equal(reportObservedDate({ source: "open_meteo", updated_at: LATER_SYNC }, true, DAYS), null);
+  assert.equal(reportObservedDate({ source: "open_meteo", updated_at: LATER_SYNC, observed_date: "2026-12-07" }, true, DAYS), null);
+  assert.equal(reportObservedDate(snotel(LATER_SYNC), false, DAYS), null);
+  assert.equal(reportObservedDate({ source: "resort", updated_at: LATER_SYNC }, true, DAYS), null);
+  assert.equal(reportObservedDate(null, true, DAYS), null);
+});
+
+test("a report served from an older cache never takes a day that arrived after it", () => {
+  // Yesterday evening's report, read back after this morning's sync wrote Dec 7.
+  const cached = snotel("2026-12-08T00:15:09.000Z");
+  assert.equal(reportObservedDate(cached, true, DAYS), "2026-12-06");
+  // Inside the clock slack the day still counts (sync host and database clocks differ by seconds).
+  const within = new Date(Date.parse("2026-12-08T11:15:02.000Z") - OBSERVED_DAY_CLOCK_SLACK_MS + 1000).toISOString();
+  assert.equal(reportObservedDate(snotel(within), true, DAYS), "2026-12-07");
+  const outside = new Date(Date.parse("2026-12-08T11:15:02.000Z") - OBSERVED_DAY_CLOCK_SLACK_MS - 1000).toISOString();
+  assert.equal(reportObservedDate(snotel(outside), true, DAYS), "2026-12-06");
+});
+
+test("a day after the report's own UTC day is rejected, with or without created_at", () => {
+  const future = [day("2026-12-10", null), ...DAYS];
+  assert.equal(reportObservedDate(snotel(LATER_SYNC), true, future), "2026-12-07");
+  assert.equal(reportObservedDate(snotel(LATER_SYNC), true, [day("2026-12-10", "2026-12-08T00:00:00.000Z")]), null);
+});
+
+test("model-sync rows in the same table are never a station day", () => {
+  const mixed = [day("2026-12-08", "2026-12-08T12:45:00.000Z", "open-meteo"), ...DAYS];
+  assert.equal(reportObservedDate(snotel(LATER_SYNC), true, mixed), "2026-12-07");
+  assert.equal(reportObservedDate(snotel(LATER_SYNC), true, [day("2026-12-08", null, "open-meteo")]), null);
+});
+
+test("without created_at (the column missing) the newest day up to the report's day is used", () => {
+  const bare = DAYS.map((d) => ({ ...d, createdAt: null }));
+  assert.equal(reportObservedDate(snotel(LATER_SYNC), true, bare), "2026-12-07");
+  assert.equal(reportObservedDate(snotel("2026-12-06T18:15:00.000Z"), true, bare), "2026-12-06");
+});
+
+test("a day already on the report wins over the join; a malformed one does not", () => {
+  assert.equal(reportObservedDate(snotel(LATER_SYNC, "2026-12-05"), true, DAYS), "2026-12-05");
+  assert.equal(reportObservedDate(snotel(LATER_SYNC, "2026-12-05"), true), "2026-12-05");
+  assert.equal(reportObservedDate(snotel(LATER_SYNC, "yesterday"), true, DAYS), "2026-12-07");
+  assert.equal(reportObservedDate(snotel(LATER_SYNC, "2026-13-45"), true), null);
+  assert.equal(reportObservedDate(snotel(LATER_SYNC, null), true), null);
+});
+
+test("no days, an unparseable report time, or malformed rows give null, never a guess", () => {
+  assert.equal(reportObservedDate(snotel(LATER_SYNC), true), null);
+  assert.equal(reportObservedDate(snotel(LATER_SYNC), true, []), null);
+  assert.equal(reportObservedDate(snotel("not a time"), true, DAYS), null);
+  assert.equal(reportObservedDate(snotel(LATER_SYNC), true, [day("12/07/2026", null), day("2026-12-07", "garbage")]), null);
+});
+
+test("a report newer than the index snapshot is unknown rather than a day early", () => {
+  // The index was read before this morning's sync: it does not hold Dec 7 yet.
+  const stale = DAYS.slice(1);
+  const readAt = "2026-12-08T11:05:00.000Z";
+  assert.equal(reportObservedDate(snotel(FIRST_SYNC), true, stale, readAt), null);
+  // Without the snapshot time the rule can only answer from what it was given.
+  assert.equal(reportObservedDate(snotel(FIRST_SYNC), true, stale), "2026-12-06");
+  // A snapshot read after the report (past the clock slack) is trusted.
+  assert.equal(reportObservedDate(snotel(FIRST_SYNC), true, DAYS, "2026-12-08T11:30:00.000Z"), "2026-12-07");
+  assert.equal(reportObservedDate(snotel(FIRST_SYNC), true, DAYS, new Date(Date.parse(FIRST_SYNC) + OBSERVED_DAY_CLOCK_SLACK_MS - 1000).toISOString()), null);
+  // An unparseable snapshot time does not block the lookup.
+  assert.equal(reportObservedDate(snotel(FIRST_SYNC), true, DAYS, "garbage"), "2026-12-07");
+});
+
+test("reportObservedAt stamps the day like the station layer does, and reads only the report", () => {
+  assert.equal(reportObservedAt(snotel(LATER_SYNC, "2026-12-07"), true), "2026-12-07T23:59:59.000Z");
+  assert.equal(reportObservedAt(snotel(LATER_SYNC, "2026-12-07"), true), endOfDayUtc("2026-12-07"));
+  assert.equal(reportObservedAt(snotel(LATER_SYNC), true), null);
+  assert.equal(reportObservedAt({ source: "open_meteo", updated_at: LATER_SYNC, observed_date: "2026-12-07" }, false), null);
+  assert.equal(reportObservedAt(undefined, true), null);
+});
+
+// ── Attaching the day to the catalogue ───────────────────────
+
+function fullReport(over: Partial<SnowReport> = {}): SnowReport {
+  return {
+    id: "sr", resort_id: "r", base_depth: 34, new_snow_24h: 0, new_snow_48h: 0, trails_open: null, trails_total: null, lifts_open: null, lifts_total: null,
+    conditions: null, source: "snotel", updated_at: LATER_SYNC, swe_in: 8.1, pct_of_normal: 107, trend_7d: "stable", outlook: "stable", auto_cond_rating: "fair", snowing_now: false,
+    ...over,
+  };
+}
+
+const INDEX: SnowpackDaysIndex = { readAt: "2026-12-09T00:40:00.000Z", byResort: { snowbird: DAYS, apex: [day("2026-12-08", "2026-12-08T12:45:00.000Z", "open-meteo")] } };
+
+test("withObservedDates fills station reports, leaves model rows and reportless resorts alone, and never overwrites", () => {
+  const snowbird = { id: "snowbird", snotel_station_id: STATION, snow_report: fullReport() };
+  const apex = { id: "apex", snotel_station_id: null, snow_report: fullReport({ source: "open_meteo", pct_of_normal: null }) };
+  const silent = { id: "silent", snotel_station_id: STATION, snow_report: null };
+  const stored = { id: "snowbird", snotel_station_id: STATION, snow_report: fullReport({ observed_date: "2026-12-04" }) };
+  const unknown = { id: "not-in-index", snotel_station_id: STATION, snow_report: fullReport() };
+
+  const out = withObservedDates([snowbird, apex, silent, stored, unknown], INDEX);
+  assert.equal(out[0].snow_report?.observed_date, "2026-12-07");
+  assert.equal(snowbird.snow_report.observed_date, undefined, "the input row is not mutated");
+  assert.equal(out[0].snow_report?.updated_at, LATER_SYNC);
+  assert.equal(out[1], apex);
+  assert.equal(out[2], silent);
+  assert.equal(out[3], stored);
+  assert.equal(out[3].snow_report?.observed_date, "2026-12-04");
+  assert.equal(out[4], unknown);
+});
+
+test("an empty or missing index changes nothing, so a failed read cannot break a page", () => {
+  const snowbird = { id: "snowbird", snotel_station_id: STATION, snow_report: fullReport() };
+  assert.equal(withObservedDate(snowbird, EMPTY_SNOWPACK_DAYS), snowbird);
+  assert.equal(withObservedDate(snowbird, null), snowbird);
+  assert.equal(withObservedDate(snowbird, undefined), snowbird);
+  assert.deepEqual(withObservedDates([snowbird], EMPTY_SNOWPACK_DAYS), [snowbird]);
+  assert.deepEqual(EMPTY_SNOWPACK_DAYS, { readAt: null, byResort: {} });
+});
+
+test("the catalogue join honours the snapshot time: a report newer than the index stays unknown", () => {
+  const fresh = { id: "snowbird", snotel_station_id: STATION, snow_report: fullReport({ updated_at: "2026-12-09T00:45:00.000Z" }) };
+  assert.equal(withObservedDate(fresh, INDEX), fresh);
+});

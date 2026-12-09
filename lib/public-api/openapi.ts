@@ -136,6 +136,8 @@ export function buildOpenApiDocument(baseUrl: string = SITE_URL): JsonObject {
         "",
         "Every snow number carries its own `source` and `measuredAt`. `snotel` values are NRCS SNOTEL/SCAN station telemetry, quality-controlled by PeakCam and synced every six hours; `open_meteo` values are weather-model estimates for resorts without a station. A station sits at one elevation, so its numbers can differ from a resort's own marketing report.",
         "",
+        "Each snow number has two times. `observedAt` is the reading, when PeakCam knows it: for `snotel` the day of the NRCS daily value the report was built from, stamped at the end of that UTC day; null for model estimates. `fetchedAt` is when PeakCam last read the source. `measuredAt` and `snow.reportedAt` are the older names of that same fetch instant, kept for compatibility; neither is a measurement time.",
+        "",
         `No authentication. Rate limit: 60 requests per minute per IP on /api/v1, enforced at the edge (a plain-text 403, see each operation). Responses are cacheable for ${PUBLIC_API_REVALIDATE_SECONDS} s. When you quote a value, cite the resort's \`canonicalUrl\` and keep the attribution line.`,
         "",
         `Agents: \`GET /ask?q=\` answers a question deterministically (one tool call, a dated sentence, citations; never a guess); \`POST /batch\` runs up to ${BATCH_MAX_REQUESTS} reads in one request; \`GET /resorts/search-index\` is the name-to-slug table. An NLWeb-shaped form of the answer endpoint is at ${baseUrl}/ask (outside this server's base path).`,

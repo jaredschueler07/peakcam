@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type {
   supabase as SupabaseClient,
   getAllResorts as GetAllResorts,
+  getLatestSnowpackDays as GetLatestSnowpackDays,
   getPowderProbabilities as GetPowderProbabilities,
   getResortBySlug as GetResortBySlug,
   withFetchTimeout as WithFetchTimeout,
@@ -18,6 +19,7 @@ import type {
 // dynamically in a `before` hook, after the env vars are set.
 let supabase: typeof SupabaseClient;
 let getAllResorts: typeof GetAllResorts;
+let getLatestSnowpackDays: typeof GetLatestSnowpackDays;
 let getResortBySlug: typeof GetResortBySlug;
 let getPowderProbabilities: typeof GetPowderProbabilities;
 let withFetchTimeout: typeof WithFetchTimeout;
@@ -31,6 +33,7 @@ before(async () => {
   ({
     supabase,
     getAllResorts,
+    getLatestSnowpackDays,
     getResortBySlug,
     getPowderProbabilities,
     withFetchTimeout,
@@ -116,19 +119,25 @@ interface RecordedQuery {
   eqs: Array<[string, unknown]>;
   limitValue: number | null;
   usedRange: boolean;
+  columns: string | null;
 }
 
 class FakeQuery implements PromiseLike<Result> {
   private sliceRange: [number, number] | null = null;
   private limitValue: number | null = null;
   private readonly eqs: Array<[string, unknown]> = [];
+  private columns: string | null = null;
   constructor(
     private readonly table: string,
     private readonly result: Result | ((q: RecordedQuery) => Result),
     private readonly delayMs = 0,
     private readonly onResolve?: (q: RecordedQuery) => void,
   ) {}
-  select() { return this; }
+  select(columns?: string) {
+    this.columns = columns ?? null;
+    return this;
+  }
+  neq() { return this; }
   eq(col: string, val: unknown) {
     this.eqs.push([col, val]);
     return this;
@@ -152,6 +161,7 @@ class FakeQuery implements PromiseLike<Result> {
       eqs: this.eqs,
       limitValue: this.limitValue,
       usedRange: this.sliceRange !== null,
+      columns: this.columns,
     };
     this.onResolve?.(recorded);
     const res = typeof this.result === "function" ? this.result(recorded) : this.result;
@@ -174,7 +184,7 @@ class FakeQuery implements PromiseLike<Result> {
 }
 
 type CatalogTable = "resorts" | "latest_snow_reports" | "cams";
-type FakeTable = CatalogTable | "latest_powder_probabilities" | "cam_still_timeline";
+type FakeTable = CatalogTable | "latest_powder_probabilities" | "cam_still_timeline" | "snowpack_daily";
 type TableStub = Result | ((q: RecordedQuery) => Result);
 
 /** Stub `supabase.from` for the duration of `fn`, then restore it. */
@@ -516,5 +526,111 @@ test("getAllResorts paginates cams past PostgREST's 1,000-row ceiling", async ()
       assert.strictEqual(list[0]?.cams.length, 1005);
       assert.strictEqual(camQueries, 2);
     }, { onQuery: (t) => { if (t === "cams") camQueries += 1; } });
+  });
+});
+
+// ─────────────────────────────────────────────────────────────
+// getLatestSnowpackDays (audit #4): which day's station reading each SNOTEL
+// report carries. Its own read, never part of the catalogue's query set
+// (withFakeFrom above throws on any table a test does not stub, so the
+// getAllResorts tests would fail if the catalogue started reading it).
+// ─────────────────────────────────────────────────────────────
+
+async function withQuietWarnings(fn: (warnings: unknown[][]) => Promise<void>) {
+  const original = console.warn;
+  const warnings: unknown[][] = [];
+  console.warn = (...args: unknown[]) => { warnings.push(args); };
+  try {
+    await fn(warnings);
+  } finally {
+    console.warn = original;
+  }
+}
+
+test("getLatestSnowpackDays groups station days per resort, reads past the 1,000-row page and is cached 15 minutes", async () => {
+  const incrementalCache = new FakeIncrementalCache();
+  // 1,001 rows in the query's own order (resort, then newest day first): two pages.
+  const filler = Array.from({ length: 999 }, (_, i) => ({ resort_id: `z${String(i).padStart(4, "0")}`, date: "2026-12-07", station_id: "1:XX:SNTL", created_at: "2026-12-08T11:15:00+00:00" }));
+  const rows = [
+    { resort_id: "alta", date: "2026-12-07", station_id: "766:UT:SNTL", created_at: "2026-12-08T11:15:02+00:00" },
+    { resort_id: "alta", date: "2026-12-06", station_id: "766:UT:SNTL", created_at: "2026-12-07T11:15:03+00:00" },
+    ...filler,
+  ];
+  let queries = 0;
+  await withIncrementalCache(incrementalCache, async () => {
+    await withFakeFrom({ snowpack_daily: { data: rows, error: null } }, async () => {
+      const before = Date.now();
+      const index = await getLatestSnowpackDays();
+      assert.deepStrictEqual(index.byResort.alta, [
+        { date: "2026-12-07", stationId: "766:UT:SNTL", createdAt: "2026-12-08T11:15:02+00:00" },
+        { date: "2026-12-06", stationId: "766:UT:SNTL", createdAt: "2026-12-07T11:15:03+00:00" },
+      ]);
+      assert.strictEqual(Object.keys(index.byResort).length, 1000, "the row on the second page is not dropped");
+      assert.ok(index.readAt && Date.parse(index.readAt) >= before - 1000 && Date.parse(index.readAt) <= Date.now());
+      assert.strictEqual(queries, 2);
+      assert.strictEqual(incrementalCache.onlyEntry?.value.revalidate, 900);
+
+      const cached = await getLatestSnowpackDays();
+      assert.deepStrictEqual(cached, index);
+      assert.strictEqual(queries, 2, "the second call is served from the Data Cache");
+    }, { onResolve: (q) => { if (q.table === "snowpack_daily") queries += 1; } });
+  });
+});
+
+test("getLatestSnowpackDays reads without created_at when the column is missing", async () => {
+  const selects: Array<string | null> = [];
+  await withIncrementalCache(new FakeIncrementalCache(), async () => {
+    await withFakeFrom(
+      {
+        snowpack_daily: (q) => {
+          selects.push(q.columns);
+          return q.columns?.includes("created_at")
+            ? { data: null, error: { code: "42703", message: "column snowpack_daily.created_at does not exist" } }
+            : { data: [{ resort_id: "alta", date: "2026-12-07", station_id: "766:UT:SNTL" }], error: null };
+        },
+      },
+      async () => {
+        const index = await getLatestSnowpackDays();
+        assert.deepStrictEqual(index.byResort, { alta: [{ date: "2026-12-07", stationId: "766:UT:SNTL", createdAt: null }] });
+      },
+    );
+  });
+  assert.deepStrictEqual(selects, ["resort_id,date,station_id,created_at", "resort_id,date,station_id"]);
+});
+
+test("getLatestSnowpackDays never rejects: a failed read gives the empty index, is not cached, and the next call retries", async () => {
+  const incrementalCache = new FakeIncrementalCache();
+  await withQuietWarnings(async (warnings) => {
+    await withIncrementalCache(incrementalCache, async () => {
+      await withFakeFrom({ snowpack_daily: { data: null, error: { message: "statement timeout" } } }, async () => {
+        assert.deepStrictEqual(await getLatestSnowpackDays(), { readAt: null, byResort: {} });
+      });
+      assert.strictEqual(incrementalCache.writes, 0, "a failed read must not be cached as an empty index");
+      assert.strictEqual(warnings.length, 1);
+      assert.match(String(warnings[0][0]), /reading days are left unknown/);
+
+      await withFakeFrom({ snowpack_daily: { data: [{ resort_id: "alta", date: "2026-12-07", station_id: "766:UT:SNTL", created_at: null }], error: null } }, async () => {
+        const retried = await getLatestSnowpackDays();
+        assert.deepStrictEqual(Object.keys(retried.byResort), ["alta"]);
+      });
+      assert.strictEqual(incrementalCache.writes, 1);
+    });
+  });
+});
+
+test("getLatestSnowpackDays treats a missing table as an empty index and survives running outside Next's cache", async () => {
+  await withIncrementalCache(new FakeIncrementalCache(), async () => {
+    await withFakeFrom({ snowpack_daily: { data: null, error: { code: "PGRST205", message: "relation not found" } } }, async () => {
+      const index = await getLatestSnowpackDays();
+      assert.deepStrictEqual(index.byResort, {});
+      assert.ok(index.readAt, "a missing table is a stable answer, not a failed read");
+    });
+  });
+  // No incremental cache at all (a script or a test importing the catalogue load): unstable_cache throws, the wrapper does not.
+  await withQuietWarnings(async (warnings) => {
+    await withFakeFrom({ snowpack_daily: { data: [], error: null } }, async () => {
+      assert.deepStrictEqual(await getLatestSnowpackDays(), { readAt: null, byResort: {} });
+    });
+    assert.strictEqual(warnings.length, 1);
   });
 });

@@ -270,6 +270,13 @@ export interface SnowReport {
   outlook: SnowOutlook | null;
   auto_cond_rating: ConditionRating | null;
   snowing_now: boolean;          // legacy name: current-hour snow forecast, not an observation
+  /**
+   * YYYY-MM-DD of the station reading the report was built from (the AWDB
+   * daily date). Not a column today: lib/provenance.ts fills it on read from
+   * `snowpack_daily`. Absent or null for model rows and when the day is not
+   * known. `updated_at` above is the sync's write time, not the reading time.
+   */
+  observed_date?: string | null;
 }
 
 // ── Snowpack & Conditions Engine Types ───────────────────────

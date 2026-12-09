@@ -17,6 +17,8 @@ import type { ResortOpening } from "@/lib/openings";
 import type { ForecastScoreRow, StoredForecast } from "@/lib/forecast/store";
 import { SCORE_PERIOD_DAYS, measuredFromDepth, scoredPointFor } from "@/lib/forecast/score";
 import { STATION_INDEX } from "@/lib/stations";
+import { getLatestSnowpackDays } from "@/lib/supabase";
+import { withObservedDates } from "@/lib/provenance";
 import type { ResortElevation, SerializeOptions } from "./serialize";
 import { PUBLIC_API_REVALIDATE_SECONDS } from "./headers";
 import { truthBasisFor, type AccuracyInput } from "./forecast";
@@ -126,6 +128,9 @@ const getOpeningsCached = unstable_cache(getResortOpenings, ["peakcam:public-api
 });
 
 export async function loadPublicApiCatalog(): Promise<PublicApiCatalog> {
+  // Which day's station reading each SNOTEL report carries (audit #4, lib/provenance.ts).
+  // Started beside the reads below; never rejects, an empty index leaves every day unknown.
+  const snowpackDays = getLatestSnowpackDays();
   const [resorts, openingRows, elevations, stations, operatorStatus, scores, newestCamStillAt] = await Promise.all([
     getAllResorts(),
     getOpeningsCached(),
@@ -136,7 +141,7 @@ export async function loadPublicApiCatalog(): Promise<PublicApiCatalog> {
     getNewestCamStillCapturedAt(),
   ]);
   return {
-    resorts,
+    resorts: withObservedDates(resorts, await snowpackDays),
     openings: new Map(openingRows.map((row) => [row.resort_id, row])),
     elevations,
     stations,

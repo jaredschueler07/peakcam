@@ -17,6 +17,7 @@ import { camDisplayName } from "@/lib/cam-name";
 import { conditionsNarrative } from "@/lib/resort-copy";
 import { openingStatus, type ResortOpening } from "@/lib/openings";
 import { resortLocalDay } from "@/lib/resort-timezone";
+import { reportObservedAt } from "@/lib/provenance";
 import { PUBLIC_API_ATTRIBUTION, PUBLIC_API_LICENSE_URL } from "./headers";
 import { resortTabUrl } from "@/lib/resort-pages";
 import type { CamTimelapses } from "@/lib/cam-timelapse";
@@ -191,6 +192,9 @@ function measurement(
     unit,
     source,
     measuredAt: toIsoInstant(report?.updated_at),
+    // audit #4: `measuredAt` is the sync's write time. `fetchedAt` says so by name; `observedAt` is the reading's own day, when known.
+    fetchedAt: toIsoInstant(report?.updated_at),
+    observedAt: reportObservedAt(report, Boolean(station)),
   };
   // Station provenance only when the value really came off the sensor.
   if (station && source === "snotel") m.station = station;
@@ -206,6 +210,8 @@ export function serializeSnow(resort: ResortWithData, options: SerializeOptions 
     value: report.trend_7d ?? null,
     source,
     measuredAt: toIsoInstant(report.updated_at),
+    fetchedAt: toIsoInstant(report.updated_at),
+    observedAt: reportObservedAt(report, Boolean(station)),
   };
   if (station && source === "snotel") trend.station = station;
 
@@ -226,6 +232,7 @@ export function serializeSnow(resort: ResortWithData, options: SerializeOptions 
     tags: conditionsTags(report.conditions),
     narrative: conditionsNarrative(report.conditions),
     reportedAt: toIsoInstant(report.updated_at),
+    observedAt: reportObservedAt(report, Boolean(station)),
     source,
   };
 }
@@ -574,6 +581,8 @@ export function serializeResortLight(resort: ResortWithData, options: SerializeO
           unit: "in",
           source: reportSource(report),
           measuredAt: toIsoInstant(report.updated_at),
+          fetchedAt: toIsoInstant(report.updated_at),
+          observedAt: reportObservedAt(report, Boolean(resort.snotel_station_id)),
         }
       : null,
     rating: report?.auto_cond_rating ?? resort.cond_rating ?? null,
