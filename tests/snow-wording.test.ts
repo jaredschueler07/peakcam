@@ -319,6 +319,10 @@ test("a resort with no station and no daily rows yet is called neither measured 
   assert.match(chart, /<p class="sr-only">Cumulative snowfall for 2026-27: 0 inches by 2026-12-09\.<\/p>/);
   assert.doesNotMatch(chart, /measured|model/i);
 
+  const tiles = visibleText(renderToStaticMarkup(createElement(SeasonStatTiles, { stats })));
+  assert.match(tiles, /^Snow since Oct 1 0 in\. 0 days on file · 0 snow days /);
+  assert.doesNotMatch(tiles, /measured|model/i);
+
   const markdown = historyMarkdown(history, stats, buildMonthlyClimatology(r, data, { now }));
   assert.match(markdown, /^No daily record yet\.$/m);
   assert.match(markdown, /^- Snow since 2026-10-01: 0 in \(0 days on file, 0 snow days, /m);
