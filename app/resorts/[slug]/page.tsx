@@ -31,6 +31,7 @@ import { ResortDetailPage } from "@/components/resort/ResortDetailPage";
 import { camDisplayName } from "@/lib/cam-name";
 import { cameraPreview } from "@/lib/cam-preview";
 import { camLive } from "@/lib/cam-health";
+import { structuredDataStill } from "@/lib/cam-preview";
 import {
   buildResortMetaDescription,
   buildResortSchemaDescription,
@@ -331,7 +332,7 @@ export default async function ResortPage({
             embedUrl: `https://www.youtube.com/embed/${cam.youtube_id}`,
           }
         : cam.embed_type === "iframe" && cam.embed_url
-          ? { thumbnailUrl: cameraPreview(cam)?.src ?? ogImage, embedUrl: cam.embed_url }
+          ? { thumbnailUrl: structuredDataStill(cam) ?? ogImage, embedUrl: cam.embed_url }
           : null;
     if (!source) return [];
     return [
