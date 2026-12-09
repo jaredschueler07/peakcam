@@ -11,7 +11,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, sep } from "node:path";
+import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ConditionVoter } from "../components/resort/ConditionVoter";
@@ -94,23 +94,26 @@ test("unnamedControls tells a named control from a placeholder-only one", () => 
   assert.equal(unnamedControls(`{/* <input placeholder="old" /> */}`).length, 0);
 });
 
-// The homepage search (components/browse/BrowsePage.tsx) is fixed by its own
-// change, which runs beside this one. This entry lets exactly that tag through
-// and nothing else in the file; it stops matching once the tag has a name, and
-// can be deleted then.
-const PENDING: { file: string; tagIncludes: string }[] = [
-  { file: join("components", "browse", "BrowsePage.tsx"), tagIncludes: "placeholder={`Search ${resorts.length} resorts…`}" },
-];
+/** The unnamed controls of one file, one "file:line tag" line each. */
+function offenders(file: string, source = readFileSync(file, "utf8")): string[] {
+  return unnamedControls(source).map((control) => `${file}:${control.line} ${control.tag.slice(0, 120)}`);
+}
 
 test("no native form control is rendered without an accessible name", () => {
-  const offenders: string[] = [];
-  for (const file of [...tsxFiles("components"), ...tsxFiles("app")]) {
-    for (const control of unnamedControls(readFileSync(file, "utf8"))) {
-      if (PENDING.some((p) => file.split(sep).join("/") === p.file.split(sep).join("/") && control.tag.includes(p.tagIncludes))) continue;
-      offenders.push(`${file}:${control.line} ${control.tag.slice(0, 120)}`);
-    }
-  }
-  assert.deepEqual(offenders, []);
+  assert.deepEqual([...tsxFiles("components"), ...tsxFiles("app")].flatMap((file) => offenders(file)), []);
+});
+
+// The homepage search was let through by an allowlist entry while its own
+// change was in flight, and the entry outlived it: with the name taken off
+// again, the scan above still passed.
+test("the scan covers the homepage search: no file and no tag is exempt", () => {
+  const file = join("components", "browse", "BrowsePage.tsx");
+  const source = readFileSync(file, "utf8");
+  const unnamed = source.replace(/\s+aria-label="Search resorts"/, "");
+  assert.notEqual(unnamed, source, "the search input carries aria-label");
+  const found = offenders(file, unnamed);
+  assert.equal(found.length, 1, "the input with its name removed is reported");
+  assert.ok(found[0].includes('<input ref={searchInputRef} id="resort-search"'), found[0]);
 });
 
 // ── The rider-report chip groups ───────────────────────────────────────────
