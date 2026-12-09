@@ -653,15 +653,16 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={`Search ${resorts.length} resorts…`}
-                className="w-full pl-12 pr-10 py-3 bg-snow text-ink placeholder:text-bark
+                className="w-full pl-12 pr-10 pointer-coarse:pr-14 py-3 bg-snow text-ink placeholder:text-bark
                            border-[1.5px] border-ink rounded-full shadow-stamp
                            focus:shadow-[4px_4px_0_#a93f20] focus:border-alpen-dk
                            transition-shadow duration-100 font-medium"
               />
               {search && (
                 <button
+                  type="button"
                   onClick={handleClearSearch}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-2 pointer-coarse:p-3 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-bark hover:text-ink transition-colors"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center justify-center p-2 pointer-coarse:p-3 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-bark hover:text-ink transition-colors"
                   aria-label="Clear search"
                 >
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -777,7 +778,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
               <button
                 onClick={() => setShowMap((v) => !v)}
                 className="hidden lg:flex items-center gap-2 text-ink text-[13px] font-semibold
-                           bg-cream-50 border-[1.5px] border-ink rounded-full px-3.5 py-2 shadow-stamp-sm
+                           bg-cream-50 border-[1.5px] border-ink rounded-full px-3.5 py-2 pointer-coarse:min-h-11 shadow-stamp-sm
                            hover:shadow-stamp hover:-translate-x-[1px] hover:-translate-y-[1px]
                            transition-[transform,box-shadow] duration-100 mr-2"
               >

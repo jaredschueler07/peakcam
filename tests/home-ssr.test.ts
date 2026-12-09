@@ -160,6 +160,31 @@ test("poster links and filter chips grow to 44px on a coarse pointer only", asyn
   for (const className of chips) assert.match(className, / min-h-\[40px\] pointer-coarse:min-h-11 /);
 });
 
+// The clear-search button grew to 44px on a coarse pointer with nothing to
+// centre its icon (Preflight makes an svg a block, so it sat 2px left) and the
+// input kept the 40px of right padding that only clears the 32px desktop
+// button. "Show map" beside the 44px sort buttons stayed 37px.
+test("the search box and the map toggle fit a coarse pointer, and keep their desktop size", async (t) => {
+  const browse = await browseHtml(t);
+  const input = browse.match(/<input [^>]*id="resort-search"[^>]*class="([^"]*)"/)?.[1];
+  assert.ok(input, "no search input");
+  // The 44px button sits 8px from the edge: typed text stops 56px short of it, not 40.
+  assert.match(input, /(^|\s)pr-10 pointer-coarse:pr-14(\s|$)/);
+
+  const toggle = browse.match(/<button class="([^"]*)"><svg [^>]*><path [^>]*><\/path><\/svg>Show map<\/button>/)?.[1];
+  assert.ok(toggle, "no map toggle");
+  assert.match(toggle, /(^|\s)py-2 pointer-coarse:min-h-11(\s|$)/);
+  assert.doesNotMatch(toggle, /(^|\s)min-h-11(\s|$)/, "the desktop size is unchanged");
+
+  // The clear button only renders once something is typed, so it is read from the source.
+  const source = readFileSync("components/browse/BrowsePage.tsx", "utf8");
+  const clear = source.match(/<button\s[^>]*?onClick=\{handleClearSearch\}[^>]*?aria-label="Clear search"/)?.[0];
+  assert.ok(clear, "no clear-search button");
+  assert.match(clear, /\stype="button"\s/);
+  assert.match(clear, /className="[^"]*\binline-flex items-center justify-center p-2 pointer-coarse:p-3 pointer-coarse:min-h-11 pointer-coarse:min-w-11\b/);
+  assert.doesNotMatch(clear, /className="[^"]*(?<![:\w-])min-[hw]-11\b/, "the desktop size is unchanged");
+});
+
 // The md+ sort row is four plain buttons, not FilterChips. The phone sheet's
 // sort chips say which one is chosen (aria-pressed); these said nothing, and
 // had no type.
