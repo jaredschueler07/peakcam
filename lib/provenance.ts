@@ -16,6 +16,10 @@
 // and page reads that one property through `reportObservedDate()`. A future
 // `snow_reports.observed_date` column would fill the same property and win
 // over the join.
+//
+// `sourceKindOf()` is the other half of provenance: one normalized word for
+// what kind of evidence a number rests on, whatever feed vocabulary the
+// object it sits on uses.
 // ─────────────────────────────────────────────────────────────
 
 import { endOfDayUtc } from "./stations/types";
@@ -122,4 +126,53 @@ export function withObservedDate<T extends ResortWithReport>(resort: T, index: S
 /** The catalogue with every station report's reading day filled from the index. Never overwrites a day already on a report. */
 export function withObservedDates<T extends ResortWithReport>(resorts: readonly T[], index: SnowpackDaysIndex | null | undefined): T[] {
   return resorts.map((resort) => withObservedDate(resort, index));
+}
+
+// ── Source kind ──────────────────────────────────────────────
+
+/**
+ * What kind of evidence a number rests on, in one vocabulary for every
+ * object the API serves. The `source` fields keep naming the specific feed,
+ * and those vocabularies differ on purpose: a snow report says `open_meteo`
+ * (the raw `snow_reports.source`) where a score component and a conditions
+ * field say `model`. This is the field a client can compare across them.
+ */
+export const SOURCE_KINDS = ["station", "model", "operator", "derived", "profile"] as const;
+export type SourceKind = (typeof SOURCE_KINDS)[number];
+
+/**
+ * The kind for any source word PeakCam serves: a `snow_reports.source`
+ * (MeasurementSource), a score source, a conditions-contract source
+ * (`station:<network>` included) or a station network id. `hasStation`
+ * matters only for `snotel`: a SNOTEL-labelled report on a resort with no
+ * station is not a station reading, the same split `reportScoreSource`
+ * (lib/score.ts) and `reportFieldSource` (lib/conditions-contract.ts) make.
+ * `none`, null and anything unrecognised have no kind.
+ */
+export function sourceKindOf(source: string | null | undefined, hasStation = true): SourceKind | null {
+  if (!source) return null;
+  if (source.startsWith("station:")) return "station";
+  switch (source) {
+    case "snotel":
+      return hasStation ? "station" : "derived";
+    case "ghcn":
+    case "nws":
+    case "bc_asws":
+    case "eccc":
+      return "station";
+    case "open_meteo":
+    case "model":
+      return "model";
+    case "resort":
+    case "manual":
+    case "operator":
+      return "operator";
+    case "pipeline":
+    case "derived":
+      return "derived";
+    case "profile":
+      return "profile";
+    default:
+      return null;
+  }
 }

@@ -189,7 +189,8 @@ const ISO_INSTANT = z.string().describe("ISO-8601 UTC instant the result was gen
 
 const sourceNote =
   "Sources: `snotel` = measured at a USDA NRCS SNOTEL station near the resort (station elevation, not the summit), `open_meteo` = weather-model estimate for resorts without a station." +
-  " Times: `observedAt` = the day of the station reading (null for a model estimate); `fetchedAt`, older name `measuredAt`, = when PeakCam last read the source.";
+  " Times: `observedAt` = the day of the station reading (null for a model estimate); `fetchedAt`, older name `measuredAt`, = when PeakCam last read the source." +
+  " Kinds: `sourceKind` = `station` (measured), `model` (estimate), `operator`, `derived` or `profile`, the same word on snow fields, score components and leaderboard rows.";
 
 // ── Builders ─────────────────────────────────────────────────
 

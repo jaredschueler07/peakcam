@@ -189,7 +189,7 @@ test("Portillo: model-estimated fields, the resort's own day in Santiago, and th
 test("meta.snowReport names the reading the snow fields rest on; tiers, confidence and the verdict are unchanged", () => {
   const altaWithDay = { ...ALTA, snow_report: report({ base_depth: 60, swe_in: 14, observed_date: "2026-12-19" }) };
   const doc = envelopeFor(altaWithDay);
-  assert.deepEqual(doc.meta.snowReport, { source: "snotel", fetchedAt: hoursAgo(5), observedAt: "2026-12-19T23:59:59.000Z" });
+  assert.deepEqual(doc.meta.snowReport, { source: "snotel", sourceKind: "station", fetchedAt: hoursAgo(5), observedAt: "2026-12-19T23:59:59.000Z" });
   // The field itself is untouched: observedAt is still PeakCam's last read, the tier still its age.
   assert.equal(doc.data.baseDepthIn.observedAt, hoursAgo(5));
   assert.equal(doc.data.baseDepthIn.observedAt, doc.meta.snowReport!.fetchedAt);
@@ -204,8 +204,10 @@ test("meta.snowReport names the reading the snow fields rest on; tiers, confiden
   assert.equal(quiet.data.recommendableToday, true);
 
   // Day not known: the block is there, the day is null. Model estimate: null by definition. No report: no block.
-  assert.deepEqual(envelopeFor(ALTA).meta.snowReport, { source: "snotel", fetchedAt: hoursAgo(5), observedAt: null });
-  assert.deepEqual(envelopeFor(PORTILLO).meta.snowReport, { source: "open_meteo", fetchedAt: hoursAgo(5), observedAt: null });
+  assert.deepEqual(envelopeFor(ALTA).meta.snowReport, { source: "snotel", sourceKind: "station", fetchedAt: hoursAgo(5), observedAt: null });
+  // The feed word and the contract word differ (open_meteo vs model); sourceKind joins them.
+  assert.deepEqual(envelopeFor(PORTILLO).meta.snowReport, { source: "open_meteo", sourceKind: "model", fetchedAt: hoursAgo(5), observedAt: null });
+  assert.equal(envelopeFor(PORTILLO).data.baseDepthIn.source, "model");
   assert.equal(envelopeFor(BIG_SKY).meta.snowReport, null);
 
   for (const d of [doc, quiet, envelopeFor(PORTILLO), envelopeFor(BIG_SKY)]) assert.doesNotThrow(() => ResortConditionsSchema.parse(d));

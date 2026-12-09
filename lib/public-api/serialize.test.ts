@@ -256,6 +256,48 @@ test("the published schemas document measuredAt as the fetch time and keep the a
   assert.doesNotMatch(JSON.stringify(doc.components.schemas.ResortLight.required ?? []), /fetchedAt|observedAt/);
 });
 
+// audit #5: `source` names the feed and differs by object (open_meteo on the
+// snow report, model on a score component). `sourceKind` is the one word a
+// client can compare across them.
+test("sourceKind is the shared word: station for a SNOTEL report, model for Open-Meteo, on every field, the trend, the report, the light row and powder", () => {
+  const cases: Array<[ResortWithData, string, string]> = [
+    [resort(), "snotel", "station"],
+    [resort({ snotel_station_id: null, snow_report: report({ source: "open_meteo", pct_of_normal: null }) }), "open_meteo", "model"],
+    [resort({ snow_report: report({ source: "resort" }) }), "resort", "operator"],
+    [resort({ snow_report: report({ source: "pipeline" }) }), "pipeline", "derived"],
+    // A SNOTEL-labelled report on a resort with no station is not a station reading (the same split the score and the contract make).
+    [resort({ snotel_station_id: null }), "snotel", "derived"],
+  ];
+  for (const [r, source, kind] of cases) {
+    const snow = serializeResort(r, { now: NOW }).snow!;
+    for (const key of ["baseDepth", "newSnow24h", "newSnow48h", "swe", "pctOfNormal"] as const) {
+      assert.equal(snow[key].source, source, `${source} ${key}.source is not remapped`);
+      assert.equal(snow[key].sourceKind, kind, `${source} ${key}.sourceKind`);
+    }
+    assert.equal(snow.trend7d.sourceKind, kind);
+    assert.deepEqual([snow.source, snow.sourceKind], [source, kind]);
+    assert.equal(serializeResortLight(r, { now: NOW }).snow!.sourceKind, kind);
+    assert.equal(rankPowder([r], {}, { now: NOW }).results[0].newSnow24h.sourceKind, kind);
+    ResortSchema.parse(serializeResort(r, { now: NOW }));
+  }
+  // A source the API does not document is served as null on both.
+  const odd = serializeResort(resort({ snow_report: report({ source: "mystery" as SnowReport["source"] }) }), { now: NOW }).snow!;
+  assert.deepEqual([odd.source, odd.sourceKind, odd.baseDepth.sourceKind], [null, null, null]);
+});
+
+test("the published schemas register SourceKind once and keep sourceKind out of `required`", () => {
+  const doc = buildOpenApiDocument() as { components: { schemas: Record<string, { enum?: string[]; required?: string[]; properties?: Record<string, unknown> }> } };
+  assert.deepEqual(doc.components.schemas.SourceKind.enum, ["station", "model", "operator", "derived", "profile"]);
+  for (const id of ["Measurement", "TrendMeasurement", "Snow", "ScoreComponent", "LeaderboardEntry"]) {
+    const schema = doc.components.schemas[id];
+    assert.ok(schema.properties && "sourceKind" in schema.properties, `${id}.sourceKind is documented`);
+    assert.ok(!schema.required?.includes("sourceKind"), `${id}.sourceKind is not required`);
+  }
+  // The feed enums are unchanged: nothing was renamed or remapped.
+  assert.deepEqual(doc.components.schemas.MeasurementSource.enum, ["snotel", "open_meteo", "pipeline", "manual", "resort"]);
+  assert.deepEqual(doc.components.schemas.ScoreSource.enum, ["snotel", "model", "operator", "profile", "derived", "none"]);
+});
+
 test("an unknown station id still gets an id with null name/elevation", () => {
   const snow = serializeResort(resort({ snotel_station_id: "999:ZZ:SNTL" }), { now: NOW }).snow!;
   assert.deepEqual(snow.baseDepth.station, { id: "999:ZZ:SNTL", name: null, elevationFt: null });
@@ -417,6 +459,7 @@ test("the light list is alphabetical, counts cams and threads the opening rows b
     measuredAt: "2026-12-20T12:00:00.000Z",
     fetchedAt: "2026-12-20T12:00:00.000Z",
     observedAt: null,
+    sourceKind: "station",
   });
   assert.equal(list.resorts[1].snow, null);
   assert.equal(list.generatedAt, NOW.toISOString());

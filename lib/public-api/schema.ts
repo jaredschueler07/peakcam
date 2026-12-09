@@ -25,6 +25,7 @@ import { z } from "zod";
 import { ASK_INTENTS } from "@/lib/ask/intents";
 import { RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
 import { CONDITIONS_SCHEMA_VERSION, CONDITION_FIELD_NAMES, FIELD_SOURCES, FRESHNESS_TIERS, RESORT_STATUSES } from "@/lib/conditions-contract";
+import { SOURCE_KINDS } from "@/lib/provenance";
 
 export const PUBLIC_API_VERSION = "1.2.0";
 
@@ -43,8 +44,15 @@ export const MeasurementSourceSchema = z
   .register(publicApiRegistry, {
     id: "MeasurementSource",
     description:
-      "Where a snow number came from. `snotel`: NRCS SNOTEL/SCAN station telemetry, quality-controlled. `open_meteo`: weather-model estimate for resorts without a station. `pipeline`: PeakCam multi-source blend. `manual`/`resort`: hand-entered or resort-published.",
+      "Where a snow number came from. `snotel`: NRCS SNOTEL/SCAN station telemetry, quality-controlled. `open_meteo`: weather-model estimate for resorts without a station. `pipeline`: PeakCam multi-source blend. `manual`/`resort`: hand-entered or resort-published. This names the feed; `sourceKind` beside it gives the kind of evidence in the words every object shares.",
   });
+
+export const SourceKindSchema = z.enum(SOURCE_KINDS).register(publicApiRegistry, {
+  id: "SourceKind",
+  description:
+    "What kind of evidence a number rests on, the same words on every object. `station`: measured by an instrument (NRCS SNOTEL/SCAN, GHCN, NWS, ECCC, BC ASWS). `model`: a weather-model estimate (Open-Meteo); nothing was measured. `operator`: published by the resort (lift feed, confirmed date, resort report). `derived`: computed by PeakCam from other values. `profile`: a static catalogue fact. `source` keeps naming the specific feed, and its words differ by object (`open_meteo` on a snow report is `model` on a score component).",
+});
+const SOURCE_KIND_DOC = "The kind of evidence behind `source`, in the vocabulary every object shares. Null when the source is unknown or `none`.";
 
 export const StationSchema = z
   .object({
@@ -64,6 +72,7 @@ export const MeasurementSchema = z
     measuredAt: z.string().nullable().describe(MEASURED_AT_DOC),
     fetchedAt: z.string().nullable().optional().describe(FETCHED_AT_DOC),
     observedAt: z.string().nullable().optional().describe(OBSERVED_AT_DOC),
+    sourceKind: SourceKindSchema.nullable().optional().describe(SOURCE_KIND_DOC),
     station: StationSchema.optional().describe("Present only for station-sourced values."),
   })
   .register(publicApiRegistry, { id: "Measurement", description: "A snow number with its provenance." });
@@ -77,6 +86,7 @@ export const TrendMeasurementSchema = z
     measuredAt: z.string().nullable().describe(MEASURED_AT_DOC),
     fetchedAt: z.string().nullable().optional().describe(FETCHED_AT_DOC),
     observedAt: z.string().nullable().optional().describe(OBSERVED_AT_DOC),
+    sourceKind: SourceKindSchema.nullable().optional().describe(SOURCE_KIND_DOC),
     station: StationSchema.optional(),
   })
   .register(publicApiRegistry, { id: "TrendMeasurement" });
@@ -103,6 +113,7 @@ export const SnowSchema = z
     reportedAt: z.string().nullable().describe("ISO-8601 instant the latest report row was written by the sync (equals every field's `fetchedAt`). Not the reading time; that is `observedAt`."),
     observedAt: z.string().nullable().optional().describe(OBSERVED_AT_DOC),
     source: MeasurementSourceSchema.nullable().describe("Source of the latest report as a whole (the per-field `source` values agree with it today)."),
+    sourceKind: SourceKindSchema.nullable().optional().describe(SOURCE_KIND_DOC),
   })
   .register(publicApiRegistry, { id: "Snow", description: "The latest snow report, per field with provenance." });
 
@@ -383,7 +394,7 @@ export const ForecastAccuracySchema = z
 
 export const ScoreSourceSchema = z
   .enum(["snotel", "model", "operator", "profile", "derived", "none"])
-  .register(publicApiRegistry, { id: "ScoreSource", description: "What a score component rests on. `none` means the component earned nothing because PeakCam has no input for it." });
+  .register(publicApiRegistry, { id: "ScoreSource", description: "What a score component rests on. `none` means the component earned nothing because PeakCam has no input for it. `model` here is the feed a snow report calls `open_meteo`; compare across objects with `sourceKind`." });
 
 export const ScoreComponentSchema = z
   .object({
@@ -391,6 +402,7 @@ export const ScoreComponentSchema = z
     max: z.number().int().describe("The component's weight; the five maximums add to 100."),
     basis: z.string().describe("One line saying what the points rest on, quotable as is."),
     source: ScoreSourceSchema,
+    sourceKind: SourceKindSchema.nullable().optional().describe(SOURCE_KIND_DOC),
   })
   .register(publicApiRegistry, { id: "ScoreComponent" });
 
@@ -535,6 +547,7 @@ export const ResortLightSchema = z
         measuredAt: z.string().nullable().describe(MEASURED_AT_DOC),
         fetchedAt: z.string().nullable().optional().describe(FETCHED_AT_DOC),
         observedAt: z.string().nullable().optional().describe(OBSERVED_AT_DOC),
+        sourceKind: SourceKindSchema.nullable().optional().describe(SOURCE_KIND_DOC),
       })
       .nullable(),
     rating: ConditionRatingSchema.nullable().describe("The conditions rating (the same value as `snow.rating` on the resort document). A different system from the Snow Score's `score.rating`; the two may disagree."),
@@ -798,6 +811,7 @@ export const AskAnswerSchema = z
   .register(publicApiRegistry, { id: "AskAnswer", description: "A deterministic answer: the tool result the question routed to plus a quotable sentence. No language model is involved." });
 
 export type MeasurementSource = z.infer<typeof MeasurementSourceSchema>;
+export type SourceKindPublic = z.infer<typeof SourceKindSchema>;
 export type Station = z.infer<typeof StationSchema>;
 export type Measurement = z.infer<typeof MeasurementSchema>;
 export type TrendMeasurement = z.infer<typeof TrendMeasurementSchema>;
@@ -1070,6 +1084,7 @@ export const LeaderboardEntrySchema = z
     value: z.number().describe("The ranked number."),
     unit: z.enum(["in", "days"]),
     source: MeasurementSourceSchema,
+    sourceKind: SourceKindSchema.nullable().optional().describe(SOURCE_KIND_DOC),
     station: StationSchema.nullable(),
     measuredAt: z.string().nullable().describe("ISO instant the value is dated to. `deepest-base`: when PeakCam's sync last read the report (not the reading time). The three season boards: the station's newest day in the count, as a day (the clock part carries no meaning)."),
     detail: z.object({ label: z.string(), value: z.string() }).nullable().describe("A second number for context (base, season total, powder days)."),
@@ -1228,6 +1243,7 @@ export const ResortConditionsSchema = z
       snowReport: z
         .object({
           source: MeasurementSourceSchema.nullable().describe("The report's feed, the same value as `snow.source` on the resort document."),
+          sourceKind: SourceKindSchema.nullable().optional().describe("The report's kind of evidence: `station` or `model` today. The fields in `data` use the conditions vocabulary (`snotel`, `model`, ...) for the same thing."),
           fetchedAt: z.string().nullable().describe("ISO-8601 instant PeakCam last read the source. The snow-report fields in `data` carry this instant as their `observedAt`."),
           observedAt: z.string().nullable().describe(OBSERVED_AT_DOC),
         })

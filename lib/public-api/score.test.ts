@@ -51,6 +51,15 @@ test("serializeScore: parses, recomputes a missing rating from the ladder, carri
   assert.equal(doc.version, "score-v1");
   assert.match(doc.tagline, /^As of Dec 20, Alta's PeakCam Snow Score is 82 of 100 \(great\): snow quality 15 of 15, operating status 10 of 10, depth vs normal 26\.9 of 30, /);
   assert.equal(doc.components.forecast7d.source, "model");
+  // audit #5: every component carries the shared sourceKind beside its own source word; the stored row is not rewritten.
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(doc.components).map(([id, c]) => [id, [c.source, c.sourceKind]])),
+    { depthVsNormal: ["snotel", "station"], recentSnow7d: ["snotel", "station"], forecast7d: ["model", "model"], snowQuality: ["derived", "derived"], operatingStatus: ["operator", "operator"] },
+  );
+  assert.ok(!("sourceKind" in COMPONENTS.depthVsNormal));
+  const empty = ResortScoreSchema.parse(serializeScore(resort(), { ...ROW, components: { ...COMPONENTS, forecast7d: { points: 0, max: 20, basis: "no forecast run stored", source: "none" }, depthVsNormal: { ...COMPONENTS.depthVsNormal, source: "profile" } } }));
+  assert.deepEqual([empty.components.forecast7d.source, empty.components.forecast7d.sourceKind], ["none", null]);
+  assert.equal(empty.components.depthVsNormal.sourceKind, "profile");
   const unrated = ResortScoreSchema.parse(serializeScore(resort(), { ...ROW, score: "61" as unknown as number, rating: null }));
   assert.equal(unrated.score, 61);
   assert.equal(unrated.rating, "good");

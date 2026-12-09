@@ -149,7 +149,7 @@ export function serializeConditions(resort: ResortWithData, options: ConditionsS
       sources: sourcesUsed(contract),
       // The snow-report fields carry the sync's write time as observedAt (their tiers measure "time since last
       // checked"); this block says which reading they rest on. Additive; schemaVersion stays 1.0.0.
-      snowReport: snow ? { source: snow.source, fetchedAt: snow.reportedAt, observedAt: snow.observedAt ?? null } : null,
+      snowReport: snow ? { source: snow.source, sourceKind: snow.sourceKind ?? null, fetchedAt: snow.reportedAt, observedAt: snow.observedAt ?? null } : null,
     },
     data: contract,
     measuredNow,

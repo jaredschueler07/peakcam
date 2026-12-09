@@ -554,6 +554,11 @@ was renamed or removed.
   still reads `recent` while the sync keeps re-reading it. Measuring freshness from the reading instead
   is an open product decision (it needs a verified reading instant and a higher daily-station cut-off).
   `CONDITIONS_SCHEMA_VERSION` stays `1.0.0`: it is a JSON-Schema `const`.
+- `sourceKind` (`station | model | operator | derived | profile`, schema file `source-kind.json`) beside
+  every `source` on snow measurements, `snow`, the list rows, leaderboard entries, Snow Score components
+  and `meta.snowReport`. The three `source` vocabularies stay as they are (`open_meteo` on a snow report,
+  `model` on a score component and a conditions field); `sourceKindOf()` in `lib/provenance.ts` maps all
+  of them, computed on read, so `resort_scores.components` and `SCORE_VERSION` are untouched.
 
 Code: `lib/public-api/{schema,serialize,headers,openapi,data}.ts`, routes under
 `app/api/v1/` and `app/.well-known/api-catalog/`. `proxy.ts` excludes

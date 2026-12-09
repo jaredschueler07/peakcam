@@ -213,7 +213,7 @@ test("well-known schemas: every $ref points at a file the directory serves, with
   const files = buildJsonSchemas();
   const index = buildSchemaIndex();
   assert.equal(index.count, Object.keys(files).length);
-  for (const stem of ["resort", "cams", "powder", "status", "search-index", "ask", "batch", "resort-list", "measurement", "cam", "resort-conditions-v1", "conditions-contract", "condition-number-field", "score-components", "score-component-set", "snow-report", "resort-score", "score-light"]) {
+  for (const stem of ["resort", "cams", "powder", "status", "search-index", "ask", "batch", "resort-list", "measurement", "source-kind", "cam", "resort-conditions-v1", "conditions-contract", "condition-number-field", "score-components", "score-component-set", "snow-report", "resort-score", "score-light"]) {
     assert.ok(stem in files, `missing ${stem}.json`);
   }
   assert.equal(schemaFileStem("CamList"), "cams");
@@ -329,6 +329,11 @@ test("llms-full.txt documents every REST route, what the answer endpoint answers
   // audit #4c: the conditions contract's observedAt on snow fields is the last read; the reading day is in meta.
   assert.match(text, /In the conditions contract the snow-report fields .* carry PeakCam's last read of the source as `observedAt`/);
   assert.match(text, /`meta\.snowReport\.observedAt`/);
+  // audit #5: one word to compare the snow report, the score and the conditions contract on.
+  assert.match(text, /Read `sourceKind` to tell what a number rests on: `station` = measured by an instrument/);
+  assert.match(text, /a Snow Score component and a conditions field say `snotel` or `model`/);
+  // The additive release is announced where the deprecation policy says changes are announced.
+  assert.match(text, /Added 2026-12-09 \(API 1\.2\.0\), nothing renamed or removed: `observedAt`, `fetchedAt` and `sourceKind`/);
 });
 
 // The public MCP server was retired on 2026-11-21: nothing an agent reads may
@@ -366,5 +371,6 @@ test("gpt-instructions.md names the OpenAPI Action, the ask-first workflow, the 
   assert.match(text, /`fetchedAt` \(older name `measuredAt`\)[^.]*never a measurement time/);
   assert.doesNotMatch(text, /Give the time from `measuredAt`/);
   assert.match(text, /say "checked N hours ago", never "measured N hours ago"/);
+  assert.match(text, /`sourceKind` is the same word on every object: `station` \(measured\), `model` \(estimate\)/);
   assert.match(text, /`meta\.snowReport\.observedAt`/);
 });

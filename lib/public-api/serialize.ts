@@ -17,7 +17,7 @@ import { camDisplayName } from "@/lib/cam-name";
 import { conditionsNarrative } from "@/lib/resort-copy";
 import { openingStatus, type ResortOpening } from "@/lib/openings";
 import { resortLocalDay } from "@/lib/resort-timezone";
-import { reportObservedAt } from "@/lib/provenance";
+import { reportObservedAt, sourceKindOf } from "@/lib/provenance";
 import { PUBLIC_API_ATTRIBUTION, PUBLIC_API_LICENSE_URL } from "./headers";
 import { resortTabUrl } from "@/lib/resort-pages";
 import type { CamTimelapses } from "@/lib/cam-timelapse";
@@ -195,6 +195,8 @@ function measurement(
     // audit #4: `measuredAt` is the sync's write time. `fetchedAt` says so by name; `observedAt` is the reading's own day, when known.
     fetchedAt: toIsoInstant(report?.updated_at),
     observedAt: reportObservedAt(report, Boolean(station)),
+    // audit #5: `source` names the feed (`open_meteo`); `sourceKind` is the word shared with the score and the conditions contract (`model`).
+    sourceKind: sourceKindOf(source, Boolean(station)),
   };
   // Station provenance only when the value really came off the sensor.
   if (station && source === "snotel") m.station = station;
@@ -212,6 +214,7 @@ export function serializeSnow(resort: ResortWithData, options: SerializeOptions 
     measuredAt: toIsoInstant(report.updated_at),
     fetchedAt: toIsoInstant(report.updated_at),
     observedAt: reportObservedAt(report, Boolean(station)),
+    sourceKind: sourceKindOf(source, Boolean(station)),
   };
   if (station && source === "snotel") trend.station = station;
 
@@ -234,6 +237,7 @@ export function serializeSnow(resort: ResortWithData, options: SerializeOptions 
     reportedAt: toIsoInstant(report.updated_at),
     observedAt: reportObservedAt(report, Boolean(station)),
     source,
+    sourceKind: sourceKindOf(source, Boolean(station)),
   };
 }
 
@@ -504,7 +508,8 @@ export function serializeScore(resort: Pick<ResortWithData, "name" | "slug">, ro
     score,
     rating,
     tagline: scoreSentence(resort, { date: row.date, score, rating, components }).text,
-    components,
+    // sourceKind is added on read: the stored resort_scores.components jsonb and SCORE_VERSION are untouched.
+    components: Object.fromEntries(Object.entries(components).map(([id, c]) => [id, { ...c, sourceKind: sourceKindOf(c.source) }])) as ResortScorePublic["components"],
     scoredBy: "algorithmic",
     version: SCORE_VERSION,
   };
@@ -583,6 +588,7 @@ export function serializeResortLight(resort: ResortWithData, options: SerializeO
           measuredAt: toIsoInstant(report.updated_at),
           fetchedAt: toIsoInstant(report.updated_at),
           observedAt: reportObservedAt(report, Boolean(resort.snotel_station_id)),
+          sourceKind: sourceKindOf(reportSource(report), Boolean(resort.snotel_station_id)),
         }
       : null,
     rating: report?.auto_cond_rating ?? resort.cond_rating ?? null,

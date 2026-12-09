@@ -4,14 +4,18 @@ import { endOfDayUtc } from "./stations/types";
 import {
   EMPTY_SNOWPACK_DAYS,
   OBSERVED_DAY_CLOCK_SLACK_MS,
+  SOURCE_KINDS,
   reportObservedAt,
   reportObservedDate,
+  sourceKindOf,
   withObservedDate,
   withObservedDates,
   type ObservedReport,
   type SnowpackDayRef,
   type SnowpackDaysIndex,
 } from "./provenance";
+import { FIELD_SOURCES, reportFieldSource } from "./conditions-contract";
+import { reportScoreSource } from "./score";
 import type { SnowReport } from "./types";
 
 // The shape of production on 2026-12-09: the sync that first saw the Dec 7
@@ -154,4 +158,54 @@ test("an empty or missing index changes nothing, so a failed read cannot break a
 test("the catalogue join honours the snapshot time: a report newer than the index stays unknown", () => {
   const fresh = { id: "snowbird", snotel_station_id: STATION, snow_report: fullReport({ updated_at: "2026-12-09T00:45:00.000Z" }) };
   assert.equal(withObservedDate(fresh, INDEX), fresh);
+});
+
+// ── Source kind (audit #5) ───────────────────────────────────
+
+test("sourceKindOf maps every source word the API serves onto one vocabulary", () => {
+  assert.deepEqual([...SOURCE_KINDS], ["station", "model", "operator", "derived", "profile"]);
+  const table: Record<string, string | null> = {
+    // MeasurementSource: the raw snow_reports.source.
+    snotel: "station",
+    open_meteo: "model",
+    pipeline: "derived",
+    manual: "operator",
+    resort: "operator",
+    // ScoreSource (lib/score.ts) and the plain conditions sources.
+    model: "model",
+    operator: "operator",
+    profile: "profile",
+    derived: "derived",
+    none: null,
+    // StationSource: the observation networks.
+    ghcn: "station",
+    nws: "station",
+    bc_asws: "station",
+    eccc: "station",
+  };
+  for (const [source, kind] of Object.entries(table)) assert.equal(sourceKindOf(source), kind, source);
+  // Every conditions-contract source, the `station:<network>` forms included.
+  for (const source of FIELD_SOURCES) {
+    const expected = source.startsWith("station:") ? "station" : table[source];
+    assert.equal(sourceKindOf(source), expected, source);
+    assert.ok(expected === null || (SOURCE_KINDS as readonly string[]).includes(expected), source);
+  }
+  assert.equal(sourceKindOf(null), null);
+  assert.equal(sourceKindOf(undefined), null);
+  assert.equal(sourceKindOf(""), null);
+  assert.equal(sourceKindOf("something new"), null);
+  // A SNOTEL-labelled report on a resort without a station is not a station reading; nothing else depends on the flag.
+  assert.equal(sourceKindOf("snotel", false), "derived");
+  assert.equal(sourceKindOf("open_meteo", true), "model");
+  assert.equal(sourceKindOf("station:snotel", false), "station");
+});
+
+test("the two existing report-source mappers agree with sourceKindOf for every raw source, so the three cannot drift", () => {
+  for (const raw of ["snotel", "open_meteo", "pipeline", "manual", "resort", "unheard-of", null]) {
+    for (const hasStation of [true, false]) {
+      const kind = sourceKindOf(raw, hasStation);
+      assert.equal(sourceKindOf(reportScoreSource(raw, hasStation)), kind, `score mapper, ${raw}, station ${hasStation}`);
+      assert.equal(sourceKindOf(reportFieldSource(raw, hasStation)), kind, `contract mapper, ${raw}, station ${hasStation}`);
+    }
+  }
 });
