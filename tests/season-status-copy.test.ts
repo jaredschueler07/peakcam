@@ -12,6 +12,7 @@ import { CURRENT_SEASON, groupOpeningsByState, isOpeningToday, openingSummary, s
 import { cronOpeningsToMail, feedOpeningMailVerdict } from "../lib/alerts/feed-opening-email";
 import { serializeSeason } from "../lib/public-api/serialize";
 import { buildLlmsFull } from "../lib/public-api/llms-full";
+import { buildGptInstructions } from "../lib/public-api/gpt-instructions";
 import { buildOpenApiDocument } from "../lib/public-api/openapi";
 import { ResortStatusSchema, publicApiRegistry } from "../lib/public-api/schema";
 import MethodologyPage from "../app/methodology/page";
@@ -154,6 +155,8 @@ test("every legend that says what OPEN rests on names the in-season closing date
     "llms-full.txt conditions status": llms.match(/`data\.status` is OPEN only on [^;]*;/)?.[0] ?? "",
     "markdown Status and freshness footer": read("lib/public-api/markdown-page.ts").match(/Status is OPEN only on [^.]*\./)?.[0] ?? "",
     "/methodology#status": methodology.match(/A resort reads open only when [^.]*\. /)?.[0] ?? "",
+    // review fix-3: the Custom GPT instructions were an eighth, and follow their list with "Never call a resort open on any other basis".
+    "gpt-instructions.md operating status": buildGptInstructions().match(/`data\.reasons` saying what it rests on \([^)]*\)\. Quote its `sentence`\. Never call a resort open on any other basis/)?.[0] ?? "",
   };
   for (const [where, sentence] of Object.entries(legends)) {
     assert.ok(sentence.length > 40, `${where}: the sentence was not found, update this test`);
