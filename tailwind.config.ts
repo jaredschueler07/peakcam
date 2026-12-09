@@ -73,8 +73,11 @@ const config: Config = {
         },
 
         // ── Condition semantics ──
+        // `good` must stay in sync with --pc-good in app/globals.css and the
+        // map literals (MapView, MapLegend, lib/map-utils). Darkened from
+        // #6d8a4a so the cream-50 chip text clears WCAG AA (4.73:1, was 3.56:1).
         great:  "#3c5a3a",   // forest
-        good:   "#6d8a4a",   // moss
+        good:   "#5a753c",   // moss
         fair:   "#e2a740",   // mustard
         poor:   "#a93f20",   // alpen-dk
         powder: "#3c5a3a",   // alias for condition 'great'

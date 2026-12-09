@@ -47,9 +47,14 @@
      `.pc-on-ink` cream override exists for. */
   --pc-focus:      #bd4624;
 
-  /* Condition semantics */
+  /* Condition semantics
+     --pc-good carries the cream-50 text of every GOOD chip and the cream
+     numerals on GOOD map markers. It was #6d8a4a, where that text is only
+     3.56:1; #5a753c is the same moss hue, darkened to 4.73:1 (AA for the
+     10–12px chip labels). Keep the map literals (MapView, MapLegend,
+     lib/map-utils) on the same hex. */
   --pc-great:      #3c5a3a;
-  --pc-good:       #6d8a4a;
+  --pc-good:       #5a753c;
   --pc-fair:       #e2a740;
   --pc-poor:       #a93f20;
 

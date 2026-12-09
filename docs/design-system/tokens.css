@@ -34,7 +34,7 @@
 
   /* Condition semantics (Great/Good/Fair/Poor) */
   --pc-great:      #3c5a3a;   /* forest */
-  --pc-good:       #6d8a4a;   /* moss */
+  --pc-good:       #5a753c;   /* moss; darkened from #6d8a4a so cream-50 chip text is 4.73:1 */
   --pc-fair:       #e2a740;   /* mustard */
   --pc-poor:       #a93f20;   /* alpen-dk */
 

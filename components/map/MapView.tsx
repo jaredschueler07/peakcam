@@ -321,7 +321,7 @@ export default function MapView({
   const circleColorExpr = useMemo(() => {
     const ratingColor = [
       "match", ["get", "condRating"],
-      "great", "#3c5a3a", "good", "#6d8a4a", "fair", "#e2a740", "poor", "#a93f20",
+      "great", "#3c5a3a", "good", "#5a753c", "fair", "#e2a740", "poor", "#a93f20",
       PC_BARK,
     ];
     const byMetric =
@@ -563,7 +563,7 @@ export default function MapView({
                     [">=", ["var", "g"], ["var", "p"]]], "#3c5a3a",  /* great → forest */
                   ["all",
                     [">=", ["var", "o"], ["var", "f"]],
-                    [">=", ["var", "o"], ["var", "p"]]], "#6d8a4a",  /* good → moss */
+                    [">=", ["var", "o"], ["var", "p"]]], "#5a753c",  /* good → moss */
                   [">=", ["var", "f"], ["var", "p"]], "#e2a740",     /* fair → mustard */
                   "#a93f20",                                          /* poor → alpen-dk */
                 ],
