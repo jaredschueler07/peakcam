@@ -58,6 +58,10 @@ test("no component hides server-rendered content with a motion initial prop", ()
     for (const match of source.matchAll(/\binitial=\{(?!\{)([^}]*)\}/g)) {
       if (match[1].trim() !== "false") offenders.push(`${file}: initial={${match[1]}} (pass a literal or false)`);
     }
+    // A variant label hides its start state in another object, out of this scan's sight.
+    for (const match of source.matchAll(/\binitial="[^"]*"/g)) {
+      offenders.push(`${file}: ${match[0]} (pass a literal or false)`);
+    }
   }
   assert.deepEqual(offenders, []);
 });
