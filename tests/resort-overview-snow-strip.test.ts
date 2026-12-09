@@ -98,6 +98,25 @@ test("a Poor on a deep base names the 70% line that vetoed it", (t) => {
   assert.match(text, /Conditions rating: Poor despite the base, because the station is under 70% of normal\./);
 });
 
+// review r2-1: the strip withheld the percentage ("— Under 2 in. of SWE") and the line under it said
+// "because the station is under 70% of normal" as if the number were on the page.
+test("a Poor on a deep base whose percent of normal is withheld says the rating still checked it", (t) => {
+  const WITHHELD = /Conditions rating: Poor despite the base\. The station's percent of normal is withheld above, but the rating still checks it, and it is under 70%\./;
+  const lowSwe = snowSection(t, resort({ cond_rating: "poor", snow_report: snow({ base_depth: 22, swe_in: 1.5, pct_of_normal: 60, auto_cond_rating: "poor" }) }));
+  assert.match(lowSwe, /— % of Normal Under 2 in\. of SWE/);
+  assert.match(lowSwe, WITHHELD);
+  assert.doesNotMatch(lowSwe, /because the station is under 70% of normal/);
+  t.mock.timers.reset();
+  const outOfBand = snowSection(t, resort({ cond_rating: "poor", snow_report: snow({ base_depth: 22, swe_in: 3, pct_of_normal: 7, auto_cond_rating: "poor" }) }));
+  assert.match(outOfBand, /— % of Normal Outside 10–300%/);
+  assert.match(outOfBand, WITHHELD);
+  t.mock.timers.reset();
+  // No station behind the row: no tile, and no sentence about a station.
+  const stray = snowSection(t, resort({ cond_rating: "poor", snotel_station_id: null, snow_report: snow({ source: "open_meteo", base_depth: 22, swe_in: null, pct_of_normal: 60, auto_cond_rating: "poor" }) }));
+  assert.doesNotMatch(stray, /% of Normal/);
+  assert.doesNotMatch(stray, /Conditions rating:/);
+});
+
 test("every other rating prints no basis line", (t) => {
   // Fair on a station at 95% of normal: the tiles already show why.
   assert.doesNotMatch(snowSection(t, resort()), /Conditions rating:/);

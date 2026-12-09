@@ -1,6 +1,6 @@
 import type { ConditionRating, ResortWithData, SnowReport } from "@/lib/types";
 import { isOffSeason } from "@/lib/map-utils";
-import { RATING_BASIS_NOTE, explainRating, type RatingBasis } from "@/lib/conditions-engine";
+import { RATING_BASIS_NOTE, RATING_THRESHOLDS, explainRating, type RatingBasis } from "@/lib/conditions-engine";
 
 /**
  * Data-derived prose for resort pages: an "about" paragraph and a FAQ block
@@ -380,10 +380,27 @@ export function reportRatingBasis(
  * shows (`cond_rating`) is Fair with no percent of normal behind it, or Poor
  * on a deep base. Null for every other basis; the caller hides it off-season,
  * when the page shows an off-season chip in place of the rating.
+ *
+ * The Poor line names a percentage, and the tile right above it follows
+ * pctOfNormalStatus: so the plain sentence is used only when that tile
+ * shows the number. When the tile holds it back the line says the rating
+ * still checked it, and with no station behind the row (no tile at all)
+ * there is nothing to say about a station.
  */
-export function ratingBasisLine(resort: Pick<ResortWithData, "snow_report" | "cond_rating">): string | null {
+export function ratingBasisLine(resort: Pick<ResortWithData, "snow_report" | "cond_rating" | "snotel_station_id">): string | null {
   const basis = reportRatingBasis(resort.snow_report, resort.cond_rating);
-  return basis ? (RATING_BASIS_NOTE[basis] ?? null) : null;
+  if (!basis) return null;
+  if (basis === "base_below_normal_line") {
+    const { status } = pctOfNormalStatus(resort.snow_report, Boolean(resort.snotel_station_id));
+    if (status === "no_station" || status === "no_report") return null;
+    if (status !== "published") return ratingBasisHiddenPctNote(isPctOfNormalWithheld(status));
+  }
+  return RATING_BASIS_NOTE[basis] ?? null;
+}
+
+/** The Poor-on-a-deep-base line for a station whose percentage the tile above does not print. */
+function ratingBasisHiddenPctNote(withheld: boolean): string {
+  return `Conditions rating: Poor despite the base. The station's percent of normal is ${withheld ? "withheld" : "not shown"} above, but the rating still checks it, and it is under ${RATING_THRESHOLDS.fair.pctOfNormal}%.`;
 }
 
 export function buildAboutParagraphs(resort: ResortWithData, now: Date): string[] {
