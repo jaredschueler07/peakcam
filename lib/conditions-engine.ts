@@ -101,7 +101,7 @@ export const RATING_RULE_COPY = {
     `on a base of ${RATING_THRESHOLDS.good.minDepth} inches or more`,
   fair:
     `at least ${RATING_THRESHOLDS.good.newSnow24h} inches of new snow in 24 hours ` +
-    `on a base of ${RATING_THRESHOLDS.fair.earlySeasonMinDepth} inches or more; failing that, ` +
+    `on a base of ${RATING_THRESHOLDS.fair.earlySeasonMinDepth} inches or more (or with no depth reading); failing that, ` +
     `a base of ${RATING_THRESHOLDS.fair.minDepth} inches or more, unless the station's snowpack ` +
     `is below ${RATING_THRESHOLDS.fair.pctOfNormal}% of normal for the date`,
   poor:

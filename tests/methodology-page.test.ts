@@ -52,7 +52,10 @@ test("/methodology states where a badge can differ from the rule applied to the 
   const text = pageText();
   // A deep base is Fair without new snow, whatever its percent of normal.
   has(text, "A deep base on its own never rates above Fair, however far above normal it sits: Good and Great both need new snow");
-  has(text, "If the depth reading is missing, 2 inches of new snow still rates Fair.");
+  // The missing-depth route is part of the Fair clause itself, with its amount and window;
+  // the looser follow-up sentence ("2 inches of new snow still rates Fair") is gone.
+  has(text, "Fair is at least 2 inches of new snow in 24 hours on a base of 12 inches or more (or with no depth reading); failing that,");
+  assert.doesNotMatch(text, /If the depth reading is missing/);
   // Percent of normal is a veto on one clause, and a missing percentage passes.
   has(text, "at a station below 70% of its 1991–2020 median for the date, a base of 20 inches or more that would have rated Fair on depth alone rates Poor.");
   has(text, "Where there is no percentage to check (every weather-model resort,");

@@ -158,9 +158,7 @@ export default function MethodologyPage() {
           {RATING_RULE_COPY.good}. <strong>Fair</strong> is {RATING_RULE_COPY.fair}.{" "}
           <strong>Poor</strong> is {RATING_RULE_COPY.poor}. A deep base on its own never
           rates above Fair, however far above normal it sits: Good and Great both need new
-          snow, and the Snow Score below is where depth against normal is counted. If the
-          depth reading is missing, {RATING.good.newSnow24h} inches of new snow still rates
-          Fair.
+          snow, and the Snow Score below is where depth against normal is counted.
         </p>
         <p className="mb-4">
           Percent of normal enters the rating in that one place, as a veto: at a station

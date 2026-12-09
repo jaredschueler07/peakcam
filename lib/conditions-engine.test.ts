@@ -87,7 +87,7 @@ test("RATING_RULE_COPY is the exact prose /methodology prints for each tier", ()
     great: "at least 6 inches of new snow in 24 hours, or at least 12 in 48 hours, whatever the base",
     good: "at least 2 inches of new snow in 24 hours on a base of 24 inches or more",
     fair:
-      "at least 2 inches of new snow in 24 hours on a base of 12 inches or more; failing that, " +
+      "at least 2 inches of new snow in 24 hours on a base of 12 inches or more (or with no depth reading); failing that, " +
       "a base of 20 inches or more, unless the station's snowpack is below 70% of normal for the date",
     poor: "everything else, including new snow short of the Great amounts on a base thinner than 12 inches",
   });
@@ -117,9 +117,11 @@ test("rule prose, Fair on new snow: at least 2 in. in 24 h on a base of 12 in. o
   // The percent-of-normal veto belongs to the base-only route, not this one.
   assert.equal(computeSnotelRating(2, 2, 12, 10), "fair");
   assert.equal(computeSnotelRating(2, 2, 23, 10), "fair");
-  // "If the depth reading is missing, 2 inches of new snow still rates Fair."
+  // "(or with no depth reading)": the same 24-hour amount, never the 48-hour one.
   assert.equal(computeSnotelRating(2, 2, null, null), "fair");
   assert.equal(computeSnotelRating(1, 1, null, null), "poor");
+  assert.equal(computeSnotelRating(0, 4, null, null), "poor");
+  assert.equal(computeSnotelRating(2, 2, null, 10), "fair"); // no veto on this route
 });
 
 test("rule prose, Fair on base alone: 20 in. or more, unless the station is below 70% of normal", () => {
@@ -172,7 +174,7 @@ test("every rating threshold is printed in the rule copy, and the dead 100% line
   has(RATING_RULE_COPY.good, `${t.good.newSnow24h} inches of new snow in 24 hours`);
   has(RATING_RULE_COPY.good, `base of ${t.good.minDepth} inches or more`);
   has(RATING_RULE_COPY.fair, `${t.good.newSnow24h} inches of new snow in 24 hours`);
-  has(RATING_RULE_COPY.fair, `base of ${t.fair.earlySeasonMinDepth} inches or more`);
+  has(RATING_RULE_COPY.fair, `base of ${t.fair.earlySeasonMinDepth} inches or more (or with no depth reading)`);
   has(RATING_RULE_COPY.fair, `base of ${t.fair.minDepth} inches or more`);
   has(RATING_RULE_COPY.fair, `below ${t.fair.pctOfNormal}% of normal`);
   has(RATING_RULE_COPY.poor, `thinner than ${t.fair.earlySeasonMinDepth} inches`);
