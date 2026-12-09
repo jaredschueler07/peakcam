@@ -195,6 +195,25 @@ test("the snow table prints two times per number: the station reading's day and 
   assert.ok(!md.includes("23:59:59"));
 });
 
+test("a missing percent of normal says why in the table, on the overview and the snow-report alternate (audit #6b)", () => {
+  const withStatus = (status: NonNullable<ResortPublic["snow"]>["pctOfNormalStatus"], source: "snotel" | "open_meteo" = "snotel") =>
+    resort({ snow: { ...resort().snow!, pctOfNormal: m(null, "percent", source), pctOfNormalStatus: status } });
+  // A weather-model resort.
+  assert.ok(resortMarkdown(withStatus("no_station", "open_meteo")).includes("| Percent of normal | n/a (no station) | weather-model estimate |"));
+  // A station whose figure is withheld this early: the reason, never the raw percentage.
+  const early = resortMarkdown(withStatus("withheld_low_swe"));
+  assert.ok(early.includes("| Percent of normal | n/a (under 2 in. of SWE) | SNOTEL, Hoosier Pass, 11,400 ft |"));
+  assert.doesNotMatch(early, /Snow water equivalent is \d+% of the station/);
+  assert.ok(resortMarkdown(withStatus("no_swe")).includes("| Percent of normal | n/a (no SWE reading) |"));
+  assert.ok(resortMarkdown(withStatus("no_normal")).includes("| Percent of normal | n/a (no normal for this date) |"));
+  assert.ok(resortMarkdown(withStatus("withheld_out_of_band")).includes("| Percent of normal | n/a (outside 10–300%) |"));
+  // The snow-report alternate prints the same table.
+  assert.ok(snowReportMarkdown(withStatus("no_normal"), { now: new Date(AT), history: [], forecast: null, userReportCount48h: 0 }).includes("| Percent of normal | n/a (no normal for this date) |"));
+  // A published figure is unchanged, and a document without the status field keeps the bare n/a.
+  assert.ok(resortMarkdown(resort({ snow: { ...resort().snow!, pctOfNormalStatus: "published" } })).includes("| Percent of normal | 118% |"));
+  assert.ok(resortMarkdown(resort({ snow: { ...resort().snow!, pctOfNormal: m(null, "percent") } })).includes("| Percent of normal | n/a | SNOTEL"));
+});
+
 test("resortMarkdown carries the table, season, cams with capture provenance, links and attribution", () => {
   const md = resortMarkdown(resort());
   const lines = md.split("\n");

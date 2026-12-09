@@ -464,7 +464,7 @@ export interface ReportInput {
   new_snow_24h: number | null;
   new_snow_48h: number | null;
   swe_in: number | null;
-  /** Already clamped to the publishable band by the caller (lib/public-api/serialize.ts clampPctOfNormal). */
+  /** Already the publishable value, null when withheld (lib/resort-copy.ts pctOfNormalStatus, applied by serializeSnow). */
   pct_of_normal: number | null;
   auto_cond_rating?: string | null;
   /** Condition tags from the engine (`Powder Day`, `Spring Skiing`, `Icy`, …). */

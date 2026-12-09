@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { RATING_RULE_COPY, RATING_THRESHOLDS } from "@/lib/conditions-engine";
+import { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN } from "@/lib/resort-copy";
 import { SITE_URL } from "@/lib/site";
 
 const PAGE_URL = `${SITE_URL}/methodology`;
@@ -118,7 +119,10 @@ export default function MethodologyPage() {
           1). That is the &ldquo;% of normal&rdquo; figure — 100% means the snowpack sits at
           its own historical median, not a regional average. Early and late in the season
           the median approaches zero and the percentage becomes meaningless, so PeakCam
-          suppresses it rather than print &ldquo;400% of nothing.&rdquo;
+          prints it only once the station holds at least {PCT_OF_NORMAL_MIN_SWE_IN} inches of
+          snow water equivalent and the figure sits between {PCT_OF_NORMAL_MIN}% and{" "}
+          {PCT_OF_NORMAL_MAX}%; otherwise the snow report says why the number is missing
+          rather than print &ldquo;400% of nothing.&rdquo;
         </p>
 
         <H2 id="history">History and normals</H2>

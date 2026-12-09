@@ -20,6 +20,7 @@ import type {
   Station,
 } from "./schema";
 import { CONDITIONS_RATING_LABEL } from "@/lib/rating-labels";
+import { pctOfNormalNullText } from "@/lib/resort-copy";
 
 // ── Source labels ────────────────────────────────────────────
 
@@ -108,7 +109,8 @@ export function snowSection(snow: SnowPublic | null): string[] {
     ["New snow 48 h", formatMeasurement(snow.newSnow48h)],
     ["Base depth", formatMeasurement(snow.baseDepth)],
     ["Snow water equivalent", formatMeasurement(snow.swe)],
-    ["SWE % of normal", formatMeasurement(snow.pctOfNormal)],
+    // A missing percentage says why (audit #6b): "n/a (no station)", "n/a (under 2 in. of SWE)".
+    ["SWE % of normal", snow.pctOfNormal.value == null ? pctOfNormalNullText(snow.pctOfNormalStatus, "n/a") : formatMeasurement(snow.pctOfNormal)],
     ["7-day SWE trend", snow.trend7d.value ?? "n/a"],
     ["Outlook", snow.outlook ? snow.outlook.replace(/_/g, " ") : "n/a"],
     [CONDITIONS_RATING_LABEL, snow.rating ?? "n/a"],

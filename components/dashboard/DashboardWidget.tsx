@@ -9,6 +9,7 @@ import { isOffSeason } from "@/lib/map-utils";
 import { CONDITIONS_LABEL, conditionsText } from "@/lib/rating-labels";
 import { isModelEstimate } from "@/lib/snow-source";
 import { ModelBadge } from "@/components/ui/ModelBadge";
+import { publishablePctOfNormal } from "@/lib/resort-copy";
 import type { Cam, ConditionRating, ResolvedWidget, Resort, SnowReport, WidgetConfig } from "@/lib/types";
 
 const conditionColors: Record<ConditionRating, { bg: string; text: string; border: string; label: string }> = {
@@ -239,7 +240,8 @@ function ZeroCamFallback({
   const metrics: Array<{ label: string; value: string }> = [];
   if (snow?.new_snow_48h != null) metrics.push({ label: "48h", value: `${snow.new_snow_48h}"` });
   if (snow?.swe_in != null) metrics.push({ label: "SWE", value: `${snow.swe_in}"` });
-  if (snow?.pct_of_normal != null) metrics.push({ label: "Normal", value: `${Math.round(snow.pct_of_normal)}%` });
+  const pctNormal = publishablePctOfNormal(snow, Boolean(resort.snotel_station_id));
+  if (pctNormal != null) metrics.push({ label: "Normal", value: `${Math.round(pctNormal)}%` });
   if (resort.elevation_summit_ft) {
     metrics.push({ label: "Summit", value: `${resort.elevation_summit_ft.toLocaleString()}'` });
   } else if (typeof resort.lat === "number" && typeof resort.lng === "number") {

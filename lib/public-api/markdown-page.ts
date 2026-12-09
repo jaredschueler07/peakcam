@@ -36,6 +36,7 @@ import type {
 } from "./schema";
 import type { ForecastAccuracyPublic, ForecastPublic, MonthlyClimatologyPublic, ResortHistoryPublic, SeasonStatsPublic } from "./schema";
 import { modelLabel } from "@/lib/forecast/open-meteo-models";
+import { pctOfNormalNullText } from "@/lib/resort-copy";
 
 export const MARKDOWN_CONTENT_TYPE = "text/markdown; charset=utf-8";
 
@@ -303,7 +304,8 @@ function snowTable(snow: NonNullable<ResortPublic["snow"]>): string {
     row("New snow, 24 h", snow.newSnow24h, inches),
     row("New snow, 48 h", snow.newSnow48h, inches),
     row("Snow water equivalent", snow.swe, inches),
-    row("Percent of normal", snow.pctOfNormal, percent),
+    // A missing percentage says why (audit #6b): "n/a (no station)", "n/a (under 2 in. of SWE)".
+    row("Percent of normal", snow.pctOfNormal, (v) => (v == null ? pctOfNormalNullText(snow.pctOfNormalStatus, "n/a") : percent(v))),
   ].join("\n");
 }
 

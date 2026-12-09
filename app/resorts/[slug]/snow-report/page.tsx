@@ -21,7 +21,7 @@ import { getOpenMeteoForecast } from "@/lib/open-meteo";
 import { formatMountainTime, resortSentence, sourceLabel } from "@/lib/quotable";
 import { stationFor } from "@/lib/stations";
 import { reportObservedDate, withObservedDate } from "@/lib/provenance";
-import { publishablePctOfNormal, stateLabel } from "@/lib/resort-copy";
+import { pctOfNormalNullText, pctOfNormalStatus, stateLabel } from "@/lib/resort-copy";
 import { breadcrumbListLd, resortBreadcrumb, resortTabMarkdownPath, resortTabPath, resortTabUrl, snowReportTitle } from "@/lib/resort-pages";
 import { formatFeet } from "@/lib/resort-profile";
 import { SITE_URL } from "@/lib/site";
@@ -134,7 +134,7 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
     ...(dateModified ? { dateModified } : {}),
   };
 
-  const pct = snow ? publishablePctOfNormal(snow, Boolean(resort.snotel_station_id)) : null;
+  const pct = pctOfNormalStatus(snow, Boolean(resort.snotel_station_id));
   // updated_at is when the sync last read the source, not when the station took the reading.
   const checkedAt = snow ? formatMountainTime(snow.updated_at) : "";
   const readingDay = snow ? reportObservedDate(snow, Boolean(resort.snotel_station_id)) : null;
@@ -145,7 +145,7 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
         { label: "New snow, 24 h", value: inches(snow.new_snow_24h) },
         { label: "New snow, 48 h", value: inches(snow.new_snow_48h) },
         { label: "Snow water equivalent", value: inches(snow.swe_in) },
-        { label: "Percent of normal", value: pct == null ? "—" : `${pct}%` },
+        { label: "Percent of normal", value: pct.pct == null ? pctOfNormalNullText(pct.status, "—") : `${pct.pct}%` },
       ]
     : [];
 

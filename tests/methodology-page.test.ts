@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import MethodologyPage from "../app/methodology/page";
 import { RATING_RULE_COPY } from "../lib/conditions-engine";
+import { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN } from "../lib/resort-copy";
 
 // /methodology is the published rule. lib/conditions-engine.test.ts pins
 // RATING_RULE_COPY against computeSnotelRating; this file checks that the
@@ -79,6 +80,17 @@ test("/methodology states where a badge can differ from the rule applied to the 
   // Forecast source follows the report's source, not the country.
   has(text, "National Weather Service forecasts where a station feeds the report, Open-Meteo for weather-model resorts.");
   assert.doesNotMatch(text, /National Weather Service forecasts in the U\.S\., Open-Meteo elsewhere/);
+});
+
+test("/methodology#normals states when the percentage is printed and that a missing one is explained (audit #6b)", () => {
+  const text = pageText();
+  // The numbers are the rule's own constants (lib/resort-copy.ts), the same ones every display surface applies.
+  assert.deepEqual([PCT_OF_NORMAL_MIN_SWE_IN, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MAX], [2, 10, 300]);
+  has(
+    text,
+    "so PeakCam prints it only once the station holds at least 2 inches of snow water equivalent and the figure sits between 10% and 300%; otherwise the snow report says why the number is missing rather than print “400% of nothing.”",
+  );
+  assert.doesNotMatch(text, /PeakCam suppresses it rather than print/);
 });
 
 test("/methodology#score no longer calls 100% of normal the rating's good line (audit #2c)", () => {

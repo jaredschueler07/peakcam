@@ -350,6 +350,56 @@ test("pctOfNormal is clamped to the 10–300 band and suppressed under 2 in of S
   assert.equal(early.pctOfNormal.source, "snotel", "provenance survives suppression");
 });
 
+test("snow.pctOfNormalStatus says why the percentage is or is not there (audit #6b)", () => {
+  const snowOf = (r: ResortWithData) => serializeResort(r, { now: NOW }).snow!;
+  // The default fixture: a station at 118% on 9.5 in of SWE.
+  const published = snowOf(resort());
+  assert.equal(published.pctOfNormal.value, 118);
+  assert.equal(published.pctOfNormalStatus, "published");
+  // A weather-model report.
+  const model = snowOf(resort({ snotel_station_id: null, snow_report: report({ source: "open_meteo", swe_in: null, pct_of_normal: null }) }));
+  assert.equal(model.pctOfNormal.value, null);
+  assert.equal(model.pctOfNormalStatus, "no_station");
+  // Copper Mountain on the capture day: a stored 41% on 1.8 in of SWE, withheld.
+  const early = snowOf(resort({ snow_report: report({ swe_in: 1.8, pct_of_normal: 41 }) }));
+  assert.equal(early.pctOfNormal.value, null);
+  assert.equal(early.pctOfNormalStatus, "withheld_low_swe");
+  assert.equal(early.pctOfNormal.source, "snotel", "provenance survives withholding");
+  // A station too new for a 1991–2020 median: SWE, but no percentage was ever stored.
+  const noNormal = snowOf(resort({ snow_report: report({ pct_of_normal: null }) }));
+  assert.equal(noNormal.pctOfNormal.value, null);
+  assert.equal(noNormal.pctOfNormalStatus, "no_normal");
+  // A SCAN site that reports depth but no SWE.
+  assert.equal(snowOf(resort({ snow_report: report({ swe_in: null, pct_of_normal: null }) })).pctOfNormalStatus, "no_swe");
+  assert.equal(snowOf(resort({ snow_report: report({ pct_of_normal: 450 }) })).pctOfNormalStatus, "withheld_out_of_band");
+  for (const doc of [published, model, early, noNormal]) assert.equal(doc.pctOfNormal.value != null, doc.pctOfNormalStatus === "published");
+});
+
+test("a stray percentage on a report that is not a station reading is not published", () => {
+  // The value and its status come from one helper, so they cannot disagree: a
+  // model report on a resort that has a station is `no_station`, value null.
+  const stray = serializeResort(resort({ snow_report: report({ source: "open_meteo" }) }), { now: NOW }).snow!;
+  assert.equal(stray.pctOfNormal.value, null);
+  assert.equal(stray.pctOfNormalStatus, "no_station");
+});
+
+test("the Snow schema publishes pctOfNormalStatus as an optional field and lists every null reason", () => {
+  const doc = buildOpenApiDocument() as { components: { schemas: Record<string, { properties?: Record<string, { description?: string }>; required?: string[]; enum?: string[] }> } };
+  const { Snow, PctOfNormalStatus } = doc.components.schemas;
+  assert.deepEqual(PctOfNormalStatus.enum, ["published", "no_report", "no_station", "no_swe", "no_normal", "withheld_low_swe", "withheld_out_of_band"]);
+  assert.ok(Snow.properties!.pctOfNormalStatus, "Snow.pctOfNormalStatus");
+  assert.ok(!Snow.required!.includes("pctOfNormalStatus"), "additive: older documents without the field still validate");
+  for (const value of PctOfNormalStatus.enum!) assert.ok(Snow.properties!.pctOfNormalStatus.description!.includes(`\`${value}\``), `${value} is not described`);
+  // The value's own description names every reason and points at the status field.
+  assert.equal(
+    Snow.properties!.pctOfNormal.description,
+    "SWE as a percentage of the station's 1991–2020 median for this day of the water year. Null when there is no station, the station reports no SWE or has no median for the date, SWE is under 2 in, or the figure is outside 10–300 %; `pctOfNormalStatus` says which.",
+  );
+  const before = serializeResort(resort(), { now: NOW });
+  delete (before.snow as { pctOfNormalStatus?: unknown }).pctOfNormalStatus;
+  ResortSchema.parse(before);
+});
+
 // ── Rating basis (audit #6) ──────────────────────────────────
 
 test("snow.ratingBasis names the clause behind the rating, from the stored numbers", () => {

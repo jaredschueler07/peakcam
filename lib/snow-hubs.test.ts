@@ -30,7 +30,7 @@ function resort(over: Partial<ResortWithData> & { slug: string; name: string }):
 }
 
 const ROWS: ResortWithData[] = [
-  resort({ slug: "wolf-creek", name: "Wolf Creek", region: "San Juan Mountains", snotel_station_id: "874:CO:SNTL", snow_report: snow({ base_depth: 42, new_snow_24h: 3, pct_of_normal: 120 }) }),
+  resort({ slug: "wolf-creek", name: "Wolf Creek", region: "San Juan Mountains", snotel_station_id: "874:CO:SNTL", snow_report: snow({ base_depth: 42, new_snow_24h: 3, swe_in: 11.4, pct_of_normal: 120 }) }),
   resort({ slug: "loveland", name: "Loveland", snow_report: snow({ base_depth: 12, new_snow_24h: 0, source: "open_meteo", updated_at: "2026-12-20T12:00:00.000Z" }) }),
   resort({ slug: "copper", name: "Copper Mountain", region: "Summit County", snow_report: snow({ base_depth: 12, new_snow_24h: 2 }) }),
   resort({ slug: "eldora", name: "Eldora" }),
@@ -51,6 +51,24 @@ test("measuredRow keeps the source, station name and percent of normal only for 
   assert.equal(loveland.source, "open_meteo");
   assert.equal(loveland.stationId, null);
   assert.equal(measuredRow(ROWS[3]).source, null);
+});
+
+test("measuredRow publishes a percent of normal only under the one publishable rule (audit #6b)", () => {
+  const station = (over: Partial<SnowReport>) =>
+    measuredRow(resort({ slug: "hood", name: "Mt. Hood Meadows", state: "OR", snotel_station_id: "651:OR:SNTL", snow_report: snow({ base_depth: 9, ...over }) }));
+  // An early-December pillow: 0.9 in. of SWE reads as 7% of normal. The API withholds it, and so does the hub.
+  assert.equal(station({ swe_in: 0.9, pct_of_normal: 7 }).pctOfNormal, null);
+  assert.equal(station({ swe_in: 1.9, pct_of_normal: 41 }).pctOfNormal, null);
+  assert.equal(station({ swe_in: 6, pct_of_normal: 450 }).pctOfNormal, null);
+  assert.equal(station({ swe_in: 2, pct_of_normal: 41 }).pctOfNormal, 41);
+  // A stray percentage on a model row, or on a resort with no station, is never printed.
+  assert.equal(station({ swe_in: 6, pct_of_normal: 90, source: "open_meteo" }).pctOfNormal, null);
+  assert.equal(measuredRow(resort({ slug: "x", name: "X", snow_report: snow({ swe_in: 6, pct_of_normal: 90 }) })).pctOfNormal, null);
+  // The markdown table prints the en dash for a withheld figure, not the raw 7%.
+  const early = resort({ slug: "hood", name: "Mt. Hood Meadows", snotel_station_id: "651:OR:SNTL", snow_report: snow({ base_depth: 9, swe_in: 0.9, pct_of_normal: 7 }) });
+  const md = snowHubMarkdown(buildSnowHub("colorado", [early])!);
+  assert.match(md, /\| 1 \| \[Mt\. Hood Meadows\]\(.*\) \| 9 in\. \| – \| – \| – \| SNOTEL/);
+  assert.doesNotMatch(md, /7%/);
 });
 
 test("buildSnowHub resolves a state like /ski-cams and ranks its resorts", () => {

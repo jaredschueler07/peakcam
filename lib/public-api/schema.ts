@@ -26,6 +26,7 @@ import { ASK_INTENTS } from "@/lib/ask/intents";
 import { RATING_BASES, RATING_BASIS_COPY, RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
 import { CONDITIONS_SCHEMA_VERSION, CONDITION_FIELD_NAMES, FIELD_SOURCES, FRESHNESS_TIERS, RESORT_STATUSES } from "@/lib/conditions-contract";
 import { SOURCE_KINDS } from "@/lib/provenance";
+import { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN, PCT_OF_NORMAL_STATUSES } from "@/lib/resort-copy";
 
 export const PUBLIC_API_VERSION = "1.2.0";
 
@@ -104,6 +105,23 @@ export const RatingBasisSchema = z.enum(RATING_BASES).register(publicApiRegistry
   description: `The clause of the conditions rating rule behind \`snow.rating\`, recomputed from the stored numbers. ${RATING_BASIS_VALUES_TEXT}`,
 });
 
+/** Every `PctOfNormalStatus` value in words; the numbers are the rule's own constants (lib/resort-copy.ts). */
+const PCT_OF_NORMAL_STATUS_TEXT: Record<(typeof PCT_OF_NORMAL_STATUSES)[number], string> = {
+  published: "`pctOfNormal.value` is set",
+  no_report: "no snow report on file (the `snow` object is null then, so this value is not served inside one)",
+  no_station: "the report is a weather-model estimate, not a station reading, so there is no station record to compare with",
+  no_swe: "the station reports no snow water equivalent",
+  no_normal: "the station has no usable 1991–2020 median for the date",
+  withheld_low_swe: `a percentage exists but is withheld while SWE is under ${PCT_OF_NORMAL_MIN_SWE_IN} in`,
+  withheld_out_of_band: `a percentage exists but is withheld outside ${PCT_OF_NORMAL_MIN}–${PCT_OF_NORMAL_MAX} %`,
+};
+const PCT_OF_NORMAL_STATUS_VALUES_TEXT = PCT_OF_NORMAL_STATUSES.map((status) => `\`${status}\`: ${PCT_OF_NORMAL_STATUS_TEXT[status]}`).join("; ");
+
+export const PctOfNormalStatusSchema = z.enum(PCT_OF_NORMAL_STATUSES).register(publicApiRegistry, {
+  id: "PctOfNormalStatus",
+  description: `Why \`snow.pctOfNormal.value\` is or is not there. ${PCT_OF_NORMAL_STATUS_VALUES_TEXT}.`,
+});
+
 export const SnowSchema = z
   .object({
     baseDepth: MeasurementSchema.describe("Snow depth at the station or model point, inches."),
@@ -111,7 +129,7 @@ export const SnowSchema = z
     newSnow48h: MeasurementSchema.describe("New snow in the last 48 hours, inches."),
     swe: MeasurementSchema.describe("Snow water equivalent, inches."),
     pctOfNormal: MeasurementSchema.describe(
-      "SWE as a percentage of the station's 1991–2020 median for this day of the water year. Null when there is no station, when SWE is under 2 in, or outside the 10–300 % band where the ratio is meaningful.",
+      `SWE as a percentage of the station's 1991–2020 median for this day of the water year. Null when there is no station, the station reports no SWE or has no median for the date, SWE is under ${PCT_OF_NORMAL_MIN_SWE_IN} in, or the figure is outside ${PCT_OF_NORMAL_MIN}–${PCT_OF_NORMAL_MAX} %; \`pctOfNormalStatus\` says which.`,
     ),
     trend7d: TrendMeasurementSchema,
     outlook: SnowOutlookSchema.nullable().describe("Derived short-term outlook from the conditions engine."),
@@ -126,6 +144,9 @@ export const SnowSchema = z
     sourceKind: SourceKindSchema.nullable().optional().describe(SOURCE_KIND_DOC),
     ratingBasis: RatingBasisSchema.nullable().optional().describe(
       `Which clause of the rating rule \`rating\` rests on, recomputed from the stored numbers. ${RATING_BASIS_VALUES_TEXT} It reads the station's stored percent of normal even on a day when \`pctOfNormal.value\` is withheld, as the rating does. Null when \`rating\` is null.`,
+    ),
+    pctOfNormalStatus: PctOfNormalStatusSchema.optional().describe(
+      `Why \`pctOfNormal.value\` is or is not there. ${PCT_OF_NORMAL_STATUS_VALUES_TEXT}. The conditions rating reads the stored percentage in both \`withheld_\` states (see \`ratingBasis\`).`,
     ),
   })
   .register(publicApiRegistry, { id: "Snow", description: "The latest snow report, per field with provenance." });

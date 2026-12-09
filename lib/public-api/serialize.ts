@@ -14,7 +14,7 @@ import { SCORE_VERSION, parseStoredComponents, scoreRating } from "@/lib/score";
 import { scoreSentence } from "@/lib/quotable";
 import { cameraPreview } from "@/lib/cam-preview";
 import { camDisplayName } from "@/lib/cam-name";
-import { conditionsNarrative, reportRatingBasis } from "@/lib/resort-copy";
+import { conditionsNarrative, pctOfNormalStatus, publishablePctOfNormal, reportRatingBasis } from "@/lib/resort-copy";
 import { openingStatus, type ResortOpening } from "@/lib/openings";
 import { resortLocalDay } from "@/lib/resort-timezone";
 import { reportObservedAt, sourceKindOf } from "@/lib/provenance";
@@ -146,26 +146,22 @@ function stationFor(resort: ResortWithData, stations: Record<string, StationMeta
   return { id, name: meta?.name ?? null, elevationFt: meta?.elevationFt ?? null };
 }
 
-/** Percent-of-normal band outside which the ratio is noise (lib/resort-copy.ts uses the same). */
-export const PCT_OF_NORMAL_MIN = 10;
-export const PCT_OF_NORMAL_MAX = 300;
-/** Below this much SWE the median is near zero and the ratio is meaningless. */
-export const PCT_OF_NORMAL_MIN_SWE_IN = 2;
+/** The percent-of-normal band and SWE floor: one copy, in lib/resort-copy.ts. */
+export { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN } from "@/lib/resort-copy";
 
 /**
  * Null outside the 10–300 % band or when SWE is under 2 in, and null without
  * a station (the Open-Meteo path never has normals; a stray value would be a
- * pipeline artefact).
+ * pipeline artefact). The rule itself is pctOfNormalStatus in
+ * lib/resort-copy.ts; this applies it to bare station values. serializeSnow
+ * calls the helper with the whole report, so it also checks the source.
  */
 export function clampPctOfNormal(
   pct: number | null | undefined,
   swe: number | null | undefined,
   hasStation: boolean,
 ): number | null {
-  if (!hasStation || pct == null || !Number.isFinite(pct)) return null;
-  if (swe == null || swe < PCT_OF_NORMAL_MIN_SWE_IN) return null;
-  if (pct < PCT_OF_NORMAL_MIN || pct > PCT_OF_NORMAL_MAX) return null;
-  return pct;
+  return publishablePctOfNormal({ pct_of_normal: pct ?? null, swe_in: swe ?? null, source: "snotel" }, hasStation);
 }
 
 /** `"tag1,tag2||narrative"` → tags; a string with no `||` is all tags. */
@@ -217,18 +213,15 @@ export function serializeSnow(resort: ResortWithData, options: SerializeOptions 
     sourceKind: sourceKindOf(source, Boolean(station)),
   };
   if (station && source === "snotel") trend.station = station;
+  // One rule for the value and the reason it is missing (lib/resort-copy.ts).
+  const pct = pctOfNormalStatus(report, Boolean(resort.snotel_station_id));
 
   return {
     baseDepth: measurement(report.base_depth, "in", report, station),
     newSnow24h: measurement(report.new_snow_24h, "in", report, station),
     newSnow48h: measurement(report.new_snow_48h, "in", report, station),
     swe: measurement(report.swe_in, "in", report, station),
-    pctOfNormal: measurement(
-      clampPctOfNormal(report.pct_of_normal, report.swe_in, Boolean(resort.snotel_station_id)),
-      "percent",
-      report,
-      station,
-    ),
+    pctOfNormal: measurement(pct.pct, "percent", report, station),
     trend7d: trend,
     outlook: report.outlook ?? null,
     rating: report.auto_cond_rating ?? resort.cond_rating ?? null,
@@ -240,6 +233,8 @@ export function serializeSnow(resort: ResortWithData, options: SerializeOptions 
     sourceKind: sourceKindOf(source, Boolean(station)),
     // Audit #6: which rule clause the `rating` above rests on, from the stored (unclamped) numbers.
     ratingBasis: reportRatingBasis(report, report.auto_cond_rating ?? resort.cond_rating ?? null),
+    // Audit #6b: why `pctOfNormal.value` is or is not there.
+    pctOfNormalStatus: pct.status,
   };
 }
 

@@ -64,16 +64,20 @@ function resort(over: Partial<ResortWithData> = {}): ResortWithData {
   };
 }
 
-/** The `#conditions-report` section as text: tags dropped, entities decoded, whitespace collapsed. */
-function snowSection(t: TestContext, r: ResortWithData): string {
+/** The `#conditions-report` section's markup, rendered as of 9 December. */
+function snowSectionHtml(t: TestContext, r: ResortWithData): string {
   t.mock.timers.enable({ apis: ["Date"], now: DECEMBER });
   const html = renderToStaticMarkup(
     createElement(AppRouterContext.Provider, { value: ROUTER }, createElement(ResortDetailPage, { resort: r, weather: null })),
   );
   const start = html.indexOf('<section id="conditions-report"');
   assert.ok(start >= 0, "the Snow Report section did not render");
-  return html
-    .slice(start, html.indexOf("</section>", start))
+  return html.slice(start, html.indexOf("</section>", start));
+}
+
+/** The same section as text: tags dropped, entities decoded, whitespace collapsed. */
+function snowSection(t: TestContext, r: ResortWithData): string {
+  return snowSectionHtml(t, r)
     .replace(/<[^>]+>/g, " ")
     .replace(/&#x27;/g, "'")
     .replace(/&amp;/g, "&")
@@ -110,4 +114,44 @@ test("off-season the page shows no rating, so it prints no basis line either", (
   const text = snowSection(t, resort({ lat: -32.8, country: "CL", state: "Chile", snotel_station_id: null, snow_report: snow(MODEL) }));
   assert.doesNotMatch(text, /Conditions rating:/);
   assert.match(text, /Base Depth/, "the snow strip itself still renders");
+});
+
+// ── Percent-of-normal tile (audit #6b) ───────────────────────
+
+test("a publishable percent of normal prints as before", (t) => {
+  const text = snowSection(t, resort());
+  assert.match(text, /95% % of Normal/);
+});
+
+test("a percentage the API withholds is not printed: the tile says why instead", (t) => {
+  // Copper Mountain on the capture day: a stored 41% on 1.8 in. of SWE.
+  const html = snowSectionHtml(t, resort({ cond_rating: "poor", snow_report: snow({ base_depth: 10, swe_in: 1.8, pct_of_normal: 41, auto_cond_rating: "poor" }) }));
+  assert.doesNotMatch(html, /41%/);
+  const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  assert.match(text, /— % of Normal Under 2 in\. of SWE/);
+  // The full sentence rides on the label for a pointer.
+  assert.ok(html.includes('title="Percent of normal is withheld while the station holds under 2 in. of snow water equivalent; below that the ratio is noise."'));
+  assert.ok(html.includes('<div class="text-bark text-[11px] mt-0.5"'), "the reason is one small bark line, like the label above it");
+});
+
+test("a station with no SWE reading or no median says which, and one outside the band says so", (t) => {
+  assert.match(snowSection(t, resort({ snow_report: snow({ swe_in: null, pct_of_normal: null }) })), /— % of Normal No SWE reading/);
+  t.mock.timers.reset();
+  // Alta on the capture day: SWE on the pillow, but the station is too new for a 1991–2020 median.
+  assert.match(snowSection(t, resort({ snow_report: snow({ pct_of_normal: null }) })), /— % of Normal No normal for this date/);
+  t.mock.timers.reset();
+  const out = snowSection(t, resort({ snow_report: snow({ pct_of_normal: 450 }) }));
+  assert.match(out, /— % of Normal Outside 10–300%/);
+  assert.doesNotMatch(out, /450%/);
+});
+
+test("a weather-model resort gets no percent tile, and nobody gets one off-season", (t) => {
+  const model = snowSection(t, resort({ snotel_station_id: null, snow_report: snow(MODEL) }));
+  assert.doesNotMatch(model, /% of Normal/);
+  t.mock.timers.reset();
+  // A stray percentage on a model report never reaches the page.
+  assert.doesNotMatch(snowSection(t, resort({ snow_report: snow({ source: "open_meteo", pct_of_normal: 88 }) })), /88%|% of Normal/);
+  t.mock.timers.reset();
+  // South of the equator in December the tile is hidden, publishable or not.
+  assert.doesNotMatch(snowSection(t, resort({ lat: -32.8, country: "CL", state: "Chile" })), /% of Normal/);
 });

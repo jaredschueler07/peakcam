@@ -10,6 +10,7 @@ import { matchesResortSearch } from "@/lib/resort-search";
 import { recordBugAction } from "@/lib/bug-reports/client";
 import { isModelEstimate } from "@/lib/snow-source";
 import { ModelBadge } from "@/components/ui/ModelBadge";
+import { PCT_OF_NORMAL_NULL_COPY, pctOfNormalStatus, publishablePctOfNormal } from "@/lib/resort-copy";
 import type { ResortWithData } from "@/lib/types";
 
 type SortKey = "name" | "base" | "24h" | "48h" | "trails" | "lifts" | "conditions" | "pctNormal" | "trend";
@@ -27,7 +28,7 @@ export function SnowReportPage({ resorts }: { resorts: ResortWithData[] }) {
   const [query, setQuery] = useState("");
 
   const states = useMemo(() => [...new Set(resorts.map((r) => r.state))].sort(), [resorts]);
-  const hasPctNormal = useMemo(() => resorts.some(r => r.snow_report?.pct_of_normal != null), [resorts]);
+  const hasPctNormal = useMemo(() => resorts.some(r => publishablePctOfNormal(r.snow_report, Boolean(r.snotel_station_id)) != null), [resorts]);
   const hasTrend = useMemo(() => resorts.some(r => r.snow_report?.trend_7d != null), [resorts]);
   const hasTrails = useMemo(() => resorts.some(r => r.snow_report?.trails_open != null), [resorts]);
   const hasLifts = useMemo(() => resorts.some(r => r.snow_report?.lifts_open != null), [resorts]);
@@ -48,7 +49,7 @@ export function SnowReportPage({ resorts }: { resorts: ResortWithData[] }) {
         case "48h": diff = (sa.new_snow_48h ?? -1) - (sb.new_snow_48h ?? -1); break;
         case "trails": diff = (sa.trails_open ?? -1) - (sb.trails_open ?? -1); break;
         case "lifts": diff = (sa.lifts_open ?? -1) - (sb.lifts_open ?? -1); break;
-        case "pctNormal": diff = (sa.pct_of_normal ?? -1) - (sb.pct_of_normal ?? -1); break;
+        case "pctNormal": diff = (publishablePctOfNormal(sa, Boolean(a.snotel_station_id)) ?? -1) - (publishablePctOfNormal(sb, Boolean(b.snotel_station_id)) ?? -1); break;
         case "trend": {
           const tOrd: Record<string, number> = { rising: 2, stable: 1, falling: 0 };
           diff = (tOrd[sa.trend_7d ?? ""] ?? -1) - (tOrd[sb.trend_7d ?? ""] ?? -1); break;
@@ -168,6 +169,9 @@ export function SnowReportPage({ resorts }: { resorts: ResortWithData[] }) {
               {sorted.map((resort, i) => {
                 const snow = resort.snow_report!;
                 const offSeason = isOffSeason(resort.lat, now);
+                // The publishable figure, or why there is none (lib/resort-copy.ts): the same rule as the API.
+                const pct = pctOfNormalStatus(snow, Boolean(resort.snotel_station_id));
+                const pctNote = pct.status === "published" ? undefined : PCT_OF_NORMAL_NULL_COPY[pct.status];
                 const ratingChip = offSeason ? (
                   <span
                     className="inline-flex items-center rounded-full border border-ink px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink"
@@ -237,16 +241,18 @@ export function SnowReportPage({ resorts }: { resorts: ResortWithData[] }) {
                     )}
                     {hasPctNormal && (
                     <td className="px-3 py-3 text-right hidden lg:table-cell">
-                      {!offSeason && snow.pct_of_normal != null ? (
+                      {!offSeason && pct.pct != null ? (
                         <span className={`font-bold tabular-nums ${
-                          snow.pct_of_normal >= 110 ? "text-forest" :
-                          snow.pct_of_normal >= 90 ? "text-ink" :
-                          snow.pct_of_normal >= 70 ? "text-mustard-dk" : "text-alpen-dk"
+                          pct.pct >= 110 ? "text-forest" :
+                          pct.pct >= 90 ? "text-ink" :
+                          pct.pct >= 70 ? "text-mustard-dk" : "text-alpen-dk"
                         }`}>
-                          {snow.pct_of_normal}%
+                          {pct.pct}%
                         </span>
+                      ) : !offSeason && pctNote && pct.status !== "no_station" ? (
+                        <span className="text-[11px] text-bark" title={pctNote.note}>{pctNote.short}</span>
                       ) : (
-                        <span className="text-bark">—</span>
+                        <span className="text-bark" title={offSeason ? undefined : pctNote?.note}>—</span>
                       )}
                     </td>
                     )}

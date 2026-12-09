@@ -12,6 +12,7 @@ import { SearchIndexSchema, StatusSchema } from "./schema";
 import { ASK_SUGGESTIONS } from "@/lib/ask/answer";
 import { ASK_INTENTS } from "@/lib/ask/intents";
 import { RATING_BASES, RATING_BASIS_COPY, RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
+import { PCT_OF_NORMAL_STATUSES } from "@/lib/resort-copy";
 import { buildOpenApiDocument, deprecationPolicyText } from "./openapi";
 import { computeConditions } from "@/lib/conditions-engine";
 import { serializeSnow } from "./serialize";
@@ -318,6 +319,21 @@ test("snow.ratingBasis is in the well-known schemas and the long guide (audit #6
   assert.match(guide, /`snow\.ratingBasis` names the rule clause behind `snow\.rating`/);
   assert.match(guide, /`base_no_normal` means a base of 20 in or more rated fair with no percent of normal to check/);
   assert.match(guide, /`base_below_normal_line` means a base that deep rated poor because the station is under 70 % of normal/);
+});
+
+test("snow.pctOfNormalStatus is in the well-known schemas and the long guide (audit #6b)", () => {
+  const files = buildJsonSchemas() as Record<string, { enum?: string[]; properties?: Record<string, { description?: string; $ref?: string }>; required?: string[] }>;
+  assert.deepEqual(files["pct-of-normal-status"].enum, [...PCT_OF_NORMAL_STATUSES]);
+  const field = files.snow.properties!.pctOfNormalStatus;
+  assert.equal(field.$ref, schemaUrl("PctOfNormalStatus"));
+  assert.ok(!files.snow.required!.includes("pctOfNormalStatus"), "the field is additive: optional in the published schema");
+  for (const status of PCT_OF_NORMAL_STATUSES) assert.ok(field.description!.includes(`\`${status}\``), `${status} is not explained`);
+  // The value's description no longer lists only three of the reasons.
+  assert.match(files.snow.properties!.pctOfNormal.description!, /the station reports no SWE or has no median for the date/);
+  assert.match(files.snow.properties!.pctOfNormal.description!, /`pctOfNormalStatus` says which\.$/);
+  const guide = buildLlmsFull();
+  assert.match(guide, /It is null when there is no station, the station reports no SWE or has no median for the date, SWE is under 2 in, or the figure is outside 10–300 %; `snow\.pctOfNormalStatus` says which/);
+  for (const status of ["no_station", "no_swe", "no_normal", "withheld_low_swe", "withheld_out_of_band"]) assert.ok(guide.includes(`\`${status}\``), `${status} is not in llms-full.txt`);
 });
 
 // ── llms-full.txt and gpt-instructions.md ────────────────────

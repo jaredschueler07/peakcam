@@ -10,6 +10,7 @@ import type { ResortWithData, SnowReportSource } from "./types";
 import { LEADERBOARD_KINDS } from "./leaderboards";
 import { listHubs, resolveHub, type Hub, type HubResortLike, type RegionGroup, type StateGroup } from "./hubs";
 import { formatMountainTime, inches, latestUpdatedAt, sourceLabel, type Quotable, type QuotableSegment } from "./quotable";
+import { publishablePctOfNormal } from "./resort-copy";
 import { stationMeta } from "./stations";
 import { SITE_URL } from "./site";
 import { PUBLIC_API_ATTRIBUTION } from "./public-api/headers";
@@ -77,7 +78,7 @@ export function measuredRow(r: ResortWithData, lifts: HubLiftsIndex = {}): Measu
     baseIn: num(snow?.base_depth),
     new24In: num(snow?.new_snow_24h),
     new48In: num(snow?.new_snow_48h),
-    pctOfNormal: snow?.source === "snotel" ? num(snow.pct_of_normal) : null,
+    pctOfNormal: publishablePctOfNormal(snow, Boolean(r.snotel_station_id)),
     source: snow?.source ?? null,
     stationId,
     stationName: stationId ? (stationMeta(stationId)?.name ?? null) : null,

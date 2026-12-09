@@ -140,6 +140,19 @@ test("snowSection and camLine carry provenance", () => {
   assert.equal(camLine(resort.cams[1]), "- **Base** (11,000 ft) · down as of 2026-12-20 11:00 UTC · youtube");
 });
 
+test("snowSection says why a percent of normal is missing (audit #6b)", () => {
+  const without = (status: NonNullable<ResortPublic["snow"]>["pctOfNormalStatus"]) =>
+    snowSection({ ...resort.snow!, pctOfNormal: m(null, "percent"), pctOfNormalStatus: status });
+  assert.ok(without("no_station").includes("| SWE % of normal | n/a (no station) |"));
+  assert.ok(without("no_swe").includes("| SWE % of normal | n/a (no SWE reading) |"));
+  assert.ok(without("no_normal").includes("| SWE % of normal | n/a (no normal for this date) |"));
+  assert.ok(without("withheld_low_swe").includes("| SWE % of normal | n/a (under 2 in. of SWE) |"));
+  assert.ok(without("withheld_out_of_band").includes("| SWE % of normal | n/a (outside 10–300%) |"));
+  // No status on the document (one serialized before the field existed): the bare n/a, as before.
+  assert.ok(without(undefined).includes("| SWE % of normal | n/a |"));
+  assert.ok(snowSection({ ...resort.snow!, pctOfNormalStatus: "published" }).includes("| SWE % of normal | 118 % |"));
+});
+
 test("resortMarkdown renders the full document and the count-only variant", () => {
   const md = resortMarkdown(resort);
   assert.match(md, /^# Vail Mountain snow report\n\nColorado Rockies, CO, US · base 8,120 ft\nSeason: open \(confirmed opening 2026-11-13; as of 2026-12-20\)\nPeakCam page \(cite this\): https:\/\/www\.peakcam\.io\/resorts\/vail\nJSON: https:\/\/www\.peakcam\.io\/api\/v1\/resorts\/vail\n\n## Snow\n/);
