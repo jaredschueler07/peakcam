@@ -97,6 +97,7 @@ export async function loadResortAccuracy(
   };
 }
 import { getSeasonAggregates, getSnowpackDailySince, getStationCumulativeNormals, getStationMonthlyNormals } from "@/lib/supabase";
+import { keyedSingleFlight } from "@/lib/keyed-single-flight";
 import { deriveNewSnow, normalizeRows, type CumulativeNormalRow, type DailyRow, type MonthlyNormalRow } from "@/lib/snow-history";
 import type { SeasonAggregateRow } from "@/lib/leaderboards";
 import { PAST_SEASONS, POWDER_DAY_IN } from "@/lib/season-stats";
@@ -213,8 +214,24 @@ export function loadResortHistory(resort: Pick<ResortWithData, "id" | "snotel_st
   return getResortHistoryCached(resort.id, resort.snotel_station_id ?? null, historySince(now));
 }
 
-const getSeasonAggregatesCached = unstable_cache(
+// The three season leaderboards render in the same tick at build time and on
+// a shared ISR revalidation. `unstable_cache` only reuses a finished load, so
+// each started its own `season_stats()` call; three of them running against
+// each other took over 3 s apiece and tripped the anon role's statement
+// timeout (57014), which fails the prerender. One in-flight read is shared.
+//
+// The single flight sits inside `unstable_cache`, as in lib/supabase.ts: every
+// caller still goes through the cache wrapper under its own request, which is
+// where Next records this read's `revalidate` and tags against that caller's
+// page. Sharing the promise outside it would leave the second and third page
+// on their own 3600 s instead of this read's 900 s.
+const fetchSeasonAggregatesSingleFlight = keyedSingleFlight(
   (seasonStart: string, weekStart: string) => getSeasonAggregates(POWDER_DAY_IN, seasonStart, weekStart),
+  (seasonStart, weekStart) => `${seasonStart}|${weekStart}`,
+);
+
+const getSeasonAggregatesCached = unstable_cache(
+  (seasonStart: string, weekStart: string) => fetchSeasonAggregatesSingleFlight(seasonStart, weekStart),
   ["peakcam:public-api:season-aggregates:v1"],
   { revalidate: 900, tags: ["peakcam-resort-catalog"] },
 );
