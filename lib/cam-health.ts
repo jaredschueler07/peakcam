@@ -60,3 +60,29 @@ export function openedCamBadge(cam: Pick<Cam, "embed_type" | "auto_disabled" | "
   if (cam.embed_type === "link") return null;
   return camLive(cam) === true ? "live" : null;
 }
+
+/**
+ * The corner badge of a dashboard cam tile, which mounts its players by
+ * itself once the card is on screen (nobody taps).
+ *   "live"    a mounted player (YouTube / iframe) whose last health check
+ *             passed and whose still has not just failed to load
+ *   "still"   an operator's refreshing image or a provider snapshot on screen
+ *   "preview" a player's poster or an earlier capture on screen
+ *   null      nothing to name: a mounted player that is not known to be
+ *             live, or no picture at all
+ * Only "live" carries the pulsing dot.
+ */
+export function dashboardCamBadge(state: {
+  playerMounted: boolean;
+  /** camLive(cam). */
+  health: boolean | null;
+  /** The tile had a still and it failed to load: newer evidence than the daily probe. */
+  stillFailed: boolean;
+  stillShown: boolean;
+  /** The still on screen is one that refreshes (an operator image, a provider snapshot). */
+  refreshingStill: boolean;
+}): "live" | "still" | "preview" | null {
+  if (state.playerMounted) return state.health === true && !state.stillFailed ? "live" : null;
+  if (!state.stillShown) return null;
+  return state.refreshingStill ? "still" : "preview";
+}

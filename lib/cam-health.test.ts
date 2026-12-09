@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CAM_PROMPT_LIVE, camLive, camPlayPrompt, openedCamBadge } from "./cam-health";
+import { CAM_PROMPT_LIVE, camLive, camPlayPrompt, dashboardCamBadge, openedCamBadge } from "./cam-health";
 import { camLive as camLiveFromSerializer } from "./public-api/serialize";
 
 const CHECKED = "2026-12-08T12:00:00Z";
@@ -66,4 +66,29 @@ test("openedCamBadge: live only for a player that passed its probe; an operator 
   assert.equal(openedCamBadge(cam("image", { consecutive_failures: 2 })), "still");
   assert.equal(openedCamBadge(cam("image", { last_checked_at: null })), "still");
   assert.equal(openedCamBadge(cam("link")), null);
+});
+
+// review r3-1: the dashboard tile mounts players by itself and badged every one "Live" with a pulsing dot,
+// whatever the health check said; a still that 404ed turned an "Auto" tile into a "Live" one.
+test("dashboardCamBadge: live needs a mounted player, a passed probe and a still that did not fail", () => {
+  const state = { playerMounted: true, health: true as boolean | null, stillFailed: false, stillShown: true, refreshingStill: false };
+  assert.equal(dashboardCamBadge(state), "live");
+  // A player with no still endpoint is judged on health alone.
+  assert.equal(dashboardCamBadge({ ...state, stillShown: false }), "live");
+  // A failed or missing probe, or a still that just failed, takes the word away: no badge on a mounted player.
+  assert.equal(dashboardCamBadge({ ...state, health: false }), null);
+  assert.equal(dashboardCamBadge({ ...state, health: null }), null);
+  assert.equal(dashboardCamBadge({ ...state, stillFailed: true, stillShown: false }), null);
+  // No player: the picture on screen is named for what it is.
+  assert.equal(dashboardCamBadge({ ...state, playerMounted: false, refreshingStill: true }), "still");
+  assert.equal(dashboardCamBadge({ ...state, playerMounted: false, refreshingStill: false }), "preview");
+  // A healthy probe does not make an operator's still live.
+  assert.equal(dashboardCamBadge({ playerMounted: false, health: true, stillFailed: false, stillShown: true, refreshingStill: true }), "still");
+  // Nothing on screen: nothing to name.
+  assert.equal(dashboardCamBadge({ ...state, playerMounted: false, stillShown: false, stillFailed: true }), null);
+  // Exhaustive: "live" exactly when all three hold.
+  for (const playerMounted of [true, false]) for (const health of [true, false, null]) for (const stillFailed of [true, false]) for (const stillShown of [true, false]) for (const refreshingStill of [true, false]) {
+    const badge = dashboardCamBadge({ playerMounted, health, stillFailed, stillShown, refreshingStill });
+    assert.equal(badge === "live", playerMounted && health === true && !stillFailed);
+  }
 });
