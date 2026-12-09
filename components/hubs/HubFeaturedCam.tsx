@@ -5,6 +5,7 @@ import { Camera, Play } from "lucide-react";
 import type { Cam } from "@/lib/types";
 import { camDisplayName, camElevationFt } from "@/lib/cam-name";
 import { cameraPreview } from "@/lib/cam-preview";
+import { camLive } from "@/lib/cam-health";
 import { trackCamClick } from "@/lib/posthog";
 import { CamEmbed } from "@/components/cam/CamEmbed";
 
@@ -47,13 +48,16 @@ export function HubFeaturedCam({ cam, resortSlug, resortName, resortUrl }: Props
       {loaded ? (
         <>
           <CamEmbed cam={cam} resortSlug={resortSlug} variant="tile" resortUrl={resortUrl} surface={SURFACE} />
-          <div
-            className="pointer-events-none absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-alpen px-2.5 py-0.5
-                       text-[11px] font-bold uppercase tracking-[0.14em] text-cream-50 shadow-stamp-sm"
-          >
-            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-cream-50 animate-pulse-live" />
-            Live
-          </div>
+          {/* "Live" is the last health check's verdict, not the fact that the player mounted. */}
+          {camLive(cam) === true && (
+            <div
+              className="pointer-events-none absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-alpen px-2.5 py-0.5
+                         text-[11px] font-bold uppercase tracking-[0.14em] text-cream-50 shadow-stamp-sm"
+            >
+              <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-cream-50 animate-pulse-live" />
+              Live
+            </div>
+          )}
         </>
       ) : (
         <button

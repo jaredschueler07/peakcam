@@ -7,6 +7,7 @@ import type { Cam } from "@/lib/types";
 import { camDisplayName } from "@/lib/cam-name";
 import { camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
 import { cameraPreview } from "@/lib/cam-preview";
+import { openedCamBadge } from "@/lib/cam-health";
 import { entranceMotionProps } from "@/lib/motion-entrance";
 import { trackCamPlayed } from "@/lib/posthog";
 
@@ -101,9 +102,9 @@ function WebcamTile({
   const embedSrc = camEmbedSrc(cam);
   const externalLink = safeCamUrl(cam.embed_url);
   const isImage = cam.embed_type === "image";
-  const showLiveBadge = Boolean(
-    isLoaded && !imageFailed && cam.embed_type !== "link" && embedSrc,
-  );
+  // "Live" needs a player that passed its last health check; an operator's
+  // still is labelled "Still" (lib/cam-health.ts). Opening a tile proves nothing.
+  const badge = isLoaded && !imageFailed && embedSrc ? openedCamBadge(cam) : null;
 
   // The feed actually showing (player document loaded), as opposed to the
   // "Load live feed" click. Once per tile: a player that navigates internally
@@ -218,18 +219,18 @@ function WebcamTile({
                        transition-[transform,box-shadow] duration-100"
           >
             <Play size={16} />
-            Load live feed
+            {isImage ? "Load latest still" : openedCamBadge(cam) === "live" ? "Load live feed" : "Load feed"}
           </button>
         </motion.div>
       )}
 
-      {/* Live indicator on loaded cams — alpen stamp pill */}
-      {showLiveBadge && (
+      {/* Indicator on loaded cams — alpen stamp pill; the dot pulses only on a live claim */}
+      {badge && (
         <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-0.5
                         bg-alpen text-cream-50 border-[1.5px] border-ink rounded-full
                         shadow-[2px_2px_0_#2a1f14] font-bold text-[11px] uppercase tracking-[0.14em]">
-          <span className="w-1.5 h-1.5 bg-cream-50 rounded-full motion-safe:animate-pulse-live" />
-          Live
+          {badge === "live" && <span className="w-1.5 h-1.5 bg-cream-50 rounded-full motion-safe:animate-pulse-live" />}
+          {badge === "live" ? "Live" : "Still"}
         </div>
       )}
     </motion.div>

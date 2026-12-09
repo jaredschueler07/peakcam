@@ -343,7 +343,10 @@ export default async function ResortPage({
         ...(cam.created_at && broadcastEndDate
           ? {
               uploadDate: cam.created_at,
-              publication: {
+              // Only a cam that passed its last health check is asserted to be
+              // broadcasting; otherwise the key is undefined and JSON.stringify
+              // drops it, leaving a plain VideoObject with its uploadDate.
+              publication: camLive(cam) !== true ? undefined : {
                 "@type": "BroadcastEvent",
                 isLiveBroadcast: true,
                 startDate: cam.created_at,

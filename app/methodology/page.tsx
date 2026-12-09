@@ -327,6 +327,10 @@ export default function MethodologyPage() {
           one reading a day, and the page names that reading&apos;s day. A dead feed currently pages the
           operators — it does not yet put a warning banner on the resort page.
         </p>
+        <p className="mb-4">
+          Webcams are probed once a day; a cam&apos;s &ldquo;live&rdquo; label is the result of that
+          probe, and a still&apos;s age is known only for frames PeakCam captured itself.
+        </p>
 
         <H2 id="forecast">Forecast models and verification</H2>
         <p className="mb-4">

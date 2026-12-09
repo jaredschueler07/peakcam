@@ -288,6 +288,27 @@ test("featuredHubCams takes the first playable YouTube cam of the best-rated res
   assert.deepEqual(featuredHubCams(flat).map((item) => item.resort.slug), ["vail", "breckenridge", "zzz"]);
 });
 
+test("featuredHubCams never features a YouTube cam that failed its last liveness probe (audit #9)", () => {
+  // The caption calls every tile "live": a stream on its first or second
+  // failed probe is still an active row, but it is not that.
+  const resort = makeResort({
+    slug: "mixed",
+    cond_rating: "great",
+    cams: [
+      makeCam({ id: "failed-once", consecutive_failures: 1, last_checked_at: "2026-01-15T12:00:00Z" }),
+      makeCam({ id: "failed-twice", consecutive_failures: 2, last_checked_at: "2026-01-15T12:00:00Z" }),
+      makeCam({ id: "not-counted", consecutive_failures: -1, last_checked_at: "2026-01-15T12:00:00Z" }),
+      makeCam({ id: "passing", last_checked_at: "2026-01-15T12:00:00Z" }),
+    ],
+  });
+  assert.equal(featuredHubCams([resort])[0]?.cam.id, "passing");
+  // A resort whose only YouTube cam is failing is skipped; the next resort is featured.
+  const failing = makeResort({ slug: "failing", cond_rating: "great", cams: [makeCam({ consecutive_failures: 1 })] });
+  const fine = makeResort({ slug: "fine", cond_rating: "poor", cams: [makeCam({ id: "ok" })] });
+  assert.deepEqual(featuredHubCams([failing, fine]).map((item) => item.cam.id), ["ok"]);
+  assert.match(FEATURED_HUB_CAMS_CAPTION, /live YouTube cam/);
+});
+
 test("hubCamStats, hubProvenance and hubSyncLabel count what the data says", () => {
   const resorts = coloradoResorts();
   assert.deepEqual(hubCamStats(resorts), { withCams: 4, total: 6, liveVideo: 5 });

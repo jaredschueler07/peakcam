@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CAM_PROMPT_LIVE, camLive, camPlayPrompt } from "./cam-health";
+import { CAM_PROMPT_LIVE, camLive, camPlayPrompt, openedCamBadge } from "./cam-health";
 import { camLive as camLiveFromSerializer } from "./public-api/serialize";
 
 const CHECKED = "2026-12-08T12:00:00Z";
@@ -41,4 +41,27 @@ test("camPlayPrompt: nothing but a passed probe plus a loaded still may say live
       assert.match(prompt.text, /Tap to /);
     }
   }
+});
+
+test("openedCamBadge: live only for a player that passed its probe; an operator still is a still; nothing else gets a badge", () => {
+  const cam = (embed_type: "youtube" | "iframe" | "image" | "link", over: { consecutive_failures?: number; last_checked_at?: string | null; auto_disabled?: boolean } = {}) => ({
+    embed_type,
+    auto_disabled: false,
+    consecutive_failures: 0,
+    last_checked_at: CHECKED as string | null,
+    ...over,
+  });
+  assert.equal(openedCamBadge(cam("youtube")), "live");
+  assert.equal(openedCamBadge(cam("iframe")), "live");
+  for (const type of ["youtube", "iframe"] as const) {
+    assert.equal(openedCamBadge(cam(type, { consecutive_failures: 1 })), null);
+    assert.equal(openedCamBadge(cam(type, { consecutive_failures: -1 })), null);
+    assert.equal(openedCamBadge(cam(type, { last_checked_at: null })), null);
+    assert.equal(openedCamBadge(cam(type, { auto_disabled: true })), null);
+  }
+  // PeakCam does not know how old an operator's still is, healthy probe or not.
+  assert.equal(openedCamBadge(cam("image")), "still");
+  assert.equal(openedCamBadge(cam("image", { consecutive_failures: 2 })), "still");
+  assert.equal(openedCamBadge(cam("image", { last_checked_at: null })), "still");
+  assert.equal(openedCamBadge(cam("link")), null);
 });

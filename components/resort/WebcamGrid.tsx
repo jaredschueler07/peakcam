@@ -62,11 +62,18 @@ export function WebcamGrid({ cams, resortSlug, resortName, resortUrl, timelines 
 
 const UTC_TIME = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" });
 
-/** "Live · checked Oct 18, 6:02 AM UTC" — the same health rule as the public API's `cams[].live`. */
+/**
+ * "Live · checked Oct 18, 6:02 AM UTC" — the same health rule as the public API's `cams[].live`.
+ * A link-out is only ever probed as a web page (HTTP status), so it says what
+ * was checked, the link, and never "Live".
+ */
 function CamHealth({ cam }: { cam: Cam }) {
   const hydrated = useHydrated();
   const live = camLive(cam);
-  const word = live === true ? "Live" : live === false ? "Offline at last check" : "Not yet health-checked";
+  const word =
+    cam.embed_type === "link"
+      ? live === true ? "Link working" : live === false ? "Link failing at last check" : "Not yet health-checked"
+      : live === true ? "Live" : live === false ? "Offline at last check" : "Not yet health-checked";
   const tone = live === true ? "text-forest" : live === false ? "text-alpen" : "text-bark";
   const checked = cam.last_checked_at ? new Date(cam.last_checked_at) : null;
   const when =

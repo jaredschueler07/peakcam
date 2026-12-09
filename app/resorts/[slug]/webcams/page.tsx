@@ -202,7 +202,8 @@ export default async function ResortWebcamsPage({ params }: { params: Promise<{ 
           </h2>
           <p className="mt-3 text-[15.5px] leading-relaxed text-ink">
             Every feed belongs to its operator and plays only when you tap it. &ldquo;Live&rdquo; is the result of PeakCam&rsquo;s last
-            health check, not proof of a live broadcast. Frames on tape are PeakCam&rsquo;s own captures, every 15 minutes, of cams
+            health check, not proof of a live broadcast. A still carries a capture time only when PeakCam captured the frame
+            itself; operator stills are shown as published and their age is not known. Frames on tape are PeakCam&rsquo;s own captures, every 15 minutes, of cams
             whose operators allow archiving; a frame taken while the resort&rsquo;s 24-hour number was 6&Prime; or more is kept as the
             &ldquo;last storm on tape&rdquo;. Timelapse clips are rendered from those frames every six hours (the last 24 hours, and a
             storm reel once the resort&rsquo;s measured 24-hour snowfall reaches 8&Prime;); rights stay with the operator.{" "}

@@ -10,6 +10,7 @@ import type { Cam, ResortWithData } from "@/lib/types";
 import { camDisplayName } from "@/lib/cam-name";
 import { camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
 import { cameraPreview } from "@/lib/cam-preview";
+import { openedCamBadge } from "@/lib/cam-health";
 import { entranceMotionProps } from "@/lib/motion-entrance";
 import { trackCamPlayed } from "@/lib/posthog";
 import { isModelEstimate } from "@/lib/snow-source";
@@ -117,9 +118,9 @@ function SnowCamCard({
   const embedSrc = camEmbedSrc(cam);
   const externalLink = safeCamUrl(cam.embed_url);
   const isImage = cam.embed_type === "image";
-  const showLiveBadge = Boolean(
-    isLoaded && !imageFailed && cam.embed_type !== "link" && embedSrc,
-  );
+  // "Live" needs a player that passed its last health check; an operator's
+  // still is labelled "Still" (lib/cam-health.ts). Opening a card proves nothing.
+  const badge = isLoaded && !imageFailed && embedSrc ? openedCamBadge(cam) : null;
 
   // The feed actually showing (still or player document loaded), as opposed
   // to the "Load cam" click. Once per card.
@@ -225,12 +226,12 @@ function SnowCamCard({
           Snow forecast
         </div>
 
-        {/* Live indicator */}
-        {showLiveBadge && (
+        {/* Indicator on an opened cam; the dot pulses only on a live claim */}
+        {badge && (
           <div className="absolute top-3 right-3 inline-flex items-center gap-1 px-2 py-0.5
                           bg-ink text-cream-50 border-[1.5px] border-ink rounded-full">
-            <span className="w-1.5 h-1.5 bg-alpen rounded-full motion-safe:animate-pulse-live" />
-            <span className="font-mono font-bold text-[10px] uppercase tracking-[0.14em]">Live</span>
+            {badge === "live" && <span className="w-1.5 h-1.5 bg-alpen rounded-full motion-safe:animate-pulse-live" />}
+            <span className="font-mono font-bold text-[10px] uppercase tracking-[0.14em]">{badge === "live" ? "Live" : "Still"}</span>
           </div>
         )}
       </div>

@@ -44,3 +44,17 @@ export function camPlayPrompt(health: boolean | null, stillDown: boolean): CamPl
   if (health === true) return { text: CAM_PROMPT_LIVE, claimLive: true };
   return { text: "Tap to load cam", claimLive: false };
 }
+
+/**
+ * The badge over a cam the visitor has opened on a strip that plays cams in
+ * place (the homepage "Live feeds" and "Snow forecast" strips).
+ *   "live"  a video player (YouTube / iframe) whose last health check passed
+ *   "still" an operator's refreshing image: PeakCam does not know its age,
+ *           so it is named for what it is and never called live
+ *   null    a link-out, or a player whose last probe failed or has not run
+ */
+export function openedCamBadge(cam: Pick<Cam, "embed_type" | "auto_disabled" | "consecutive_failures" | "last_checked_at">): "live" | "still" | null {
+  if (cam.embed_type === "image") return "still";
+  if (cam.embed_type === "link") return null;
+  return camLive(cam) === true ? "live" : null;
+}

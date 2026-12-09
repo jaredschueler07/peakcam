@@ -183,9 +183,13 @@ export interface FeaturedHubCam {
   cam: Cam;
 }
 
-/** A YouTube cam the tile can actually play: active, not health-disabled, with a real 11-char id. */
+/**
+ * A YouTube cam the tile can actually play: active, not health-disabled, no
+ * failed liveness probe on record, with a real 11-char id. The failure test
+ * keeps FEATURED_HUB_CAMS_CAPTION ("live YouTube cam") true as written.
+ */
 function isPlayableYoutube(cam: Cam): boolean {
-  return cam.embed_type === "youtube" && cam.is_active && !cam.auto_disabled && /^[\w-]{11}$/.test(cam.youtube_id ?? "");
+  return cam.embed_type === "youtube" && cam.is_active && !cam.auto_disabled && (cam.consecutive_failures ?? 0) === 0 && /^[\w-]{11}$/.test(cam.youtube_id ?? "");
 }
 
 /**
