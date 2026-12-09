@@ -98,12 +98,14 @@ export function buildHistoryTools(data: McpDataSource) {
       if (!history) return ok(`${UNAVAILABLE}\n\nPage: ${doc.pageUrl}`, { ...doc, sentence: UNAVAILABLE, available: false });
       const p = doc.percentOfNormal;
       const station = formatStation(doc.station);
+      // "Measured" and "station day" are said of station rows only; Open-Meteo days are model data.
+      const model = doc.source === "open_meteo";
       const lines = [
         `# ${doc.name} season ${doc.season.label} to date — ${doc.pageUrl}`,
         "",
         doc.sentence,
         "",
-        `- Snowfall since ${doc.season.startDate}: ${formatInches(doc.seasonToDateIn)} (${doc.daysMeasured} days measured, ${doc.snowDays} snow days, ${doc.powderDays} powder days at ≥ ${doc.powderDayThresholdIn} in)`,
+        `- Snowfall since ${doc.season.startDate}: ${formatInches(doc.seasonToDateIn)} (${doc.daysMeasured} days ${model ? "of model data" : "measured"}, ${doc.snowDays} snow days, ${doc.powderDays} powder days at ≥ ${doc.powderDayThresholdIn} in)`,
         `- Base now ${formatInches(doc.currentBaseIn)}${doc.deepestBase ? `; deepest ${formatInches(doc.deepestBase.depthIn)} on ${doc.deepestBase.date}` : ""}`,
         p.thirtyYear != null
           ? `- Percent of normal to date: ${p.thirtyYear}% of the ${p.normalYears ?? 30}-winter mean (${formatInches(p.normalToDateIn)})${p.recentDecade != null ? `; ${p.recentDecade}% of the last ${p.recentYears ?? 10} winters (${formatInches(p.recentNormalToDateIn)})` : ""}`
@@ -114,7 +116,7 @@ export function buildHistoryTools(data: McpDataSource) {
           : "- No rows for last season on file",
         `- Trend: ${doc.trend.direction} (last 7 days ${formatInches(doc.trend.last7In)}, the 7 before ${formatInches(doc.trend.prior7In)})`,
         "",
-        `Source: ${doc.source ? sourceLabel(doc.source === "open_meteo" ? "open_meteo" : "snotel") : "no daily record"}${station ? `, station ${station}` : ""}. Dated ${doc.asOf ?? "n/a"} (station day). JSON: ${doc.apiUrl}`,
+        `Source: ${doc.source ? sourceLabel(doc.source === "open_meteo" ? "open_meteo" : "snotel") : "no daily record"}${station ? `, station ${station}` : ""}. Dated ${doc.asOf ?? "n/a"} (${model ? "model day" : "station day"}). JSON: ${doc.apiUrl}`,
       ].filter((l): l is string => l != null);
       return ok(lines.join("\n"), { ...doc, available: true });
     },

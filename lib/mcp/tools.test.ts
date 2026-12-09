@@ -1090,6 +1090,28 @@ test("get_season_stats for a resort with no rows answers zeros, not an error; a 
   assert.equal((board.structuredContent as Record<string, unknown>).unavailable, true);
 });
 
+test("get_season_stats says model data and model day for a weather-model resort, measured and station day for a station", async () => {
+  // Portillo has no station: its daily rows are Open-Meteo estimates (the Andes season starts Apr 1).
+  const modelRows = deriveNewSnow(
+    Array.from({ length: 120 }, (_, i): DailyRow => ({ date: addDays("2026-04-01", i), snowDepthIn: Math.floor((i + 1) / 3) * 2, sweIn: null, newSnowIn: null, qcFlag: "valid" })),
+  );
+  const data = fixtureData({
+    async resortHistory(resort) {
+      return resort.id === "id-ski-portillo" ? { rows: modelRows, normals: [], monthly: [] } : HISTORY_DATA;
+    },
+  });
+  const model = await callWith(data, "get_season_stats", { slug: "ski-portillo" });
+  assert.notEqual(model.isError, true);
+  assert.equal((model.structuredContent as { source: string }).source, "open_meteo");
+  assert.match(text(model), /^- Snowfall since 2026-04-01: \d+ in \(120 days of model data, \d+ snow days, /m);
+  assert.match(text(model), /\. Dated 2026-07-29 \(model day\)\. JSON: /);
+  assert.doesNotMatch(text(model), /measured|station day/i);
+
+  const station = await callWith(data, "get_season_stats", { slug: "breckenridge" });
+  assert.match(text(station), /^- Snowfall since 2026-10-01: \d+ in \(80 days measured, \d+ snow days, /m);
+  assert.match(text(station), /\. Dated 2026-12-19 \(station day\)\. JSON: /);
+});
+
 test("get_monthly_climatology: months in season order, both baselines, the January note", async () => {
   const res = await call("get_monthly_climatology", { slug: "breckenridge" });
   assert.notEqual(res.isError, true);

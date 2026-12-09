@@ -163,7 +163,7 @@ export default async function ResortHistoryPage({ params }: { params: Promise<{ 
             </p>
           </div>
           <div className="mt-3">
-            <SeasonCurveChart season={history.season} points={history.curve.points} band={history.curve.band} lastSeason={lastSeason} normalYears={history.curve.normalYears} recentYears={history.curve.recentYears} />
+            <SeasonCurveChart season={history.season} points={history.curve.points} band={history.curve.band} lastSeason={lastSeason} normalYears={history.curve.normalYears} recentYears={history.curve.recentYears} modelEstimated={history.source === "open_meteo"} />
           </div>
         </section>
 

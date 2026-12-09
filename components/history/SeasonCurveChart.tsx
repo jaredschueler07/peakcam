@@ -15,6 +15,8 @@ export interface SeasonCurveChartProps {
   lastSeason?: { label: string; points: Array<{ dayOfSeason: number; cumulativeIn: number }> } | null;
   normalYears: number | null;
   recentYears: number | null;
+  /** The points are weather-model daily estimates (history.source "open_meteo"), not station readings. */
+  modelEstimated?: boolean;
 }
 
 const W = 720;
@@ -37,7 +39,7 @@ function fmt(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
 }
 
-export function SeasonCurveChart({ season, points, band, lastSeason, normalYears, recentYears }: SeasonCurveChartProps) {
+export function SeasonCurveChart({ season, points, band, lastSeason, normalYears, recentYears, modelEstimated = false }: SeasonCurveChartProps) {
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
   const days = SEASON_CURVE_DAYS;
@@ -70,7 +72,7 @@ export function SeasonCurveChart({ season, points, band, lastSeason, normalYears
   const normalAtToday = last ? band.find((b) => b.dayOfSeason === last.dayOfSeason) : undefined;
 
   const desc = last
-    ? `Cumulative measured snowfall for ${season.label}: ${fmt(last.cumulativeIn)} inches by ${last.date}` +
+    ? `Cumulative ${modelEstimated ? "model-estimated" : "measured"} snowfall for ${season.label}: ${fmt(last.cumulativeIn)} inches by ${last.date}` +
       (normalAtToday ? `, against a ${normalYears ?? 30}-winter mean of ${fmt(normalAtToday.meanIn)} inches by the same day (middle half ${fmt(normalAtToday.p25In)} to ${fmt(normalAtToday.p75In)}).` : ".")
     : `No daily readings yet for ${season.label}.`;
 
@@ -107,7 +109,7 @@ export function SeasonCurveChart({ season, points, band, lastSeason, normalYears
       </svg>
       <figcaption className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-bark">
         <span className="inline-flex items-center gap-2">
-          <span aria-hidden className="inline-block h-[3px] w-6 rounded bg-ink" /> {season.label} measured
+          <span aria-hidden className="inline-block h-[3px] w-6 rounded bg-ink" /> {season.label} {modelEstimated ? "model estimate" : "measured"}
         </span>
         {lastSeason && (
           <span className="inline-flex items-center gap-2">

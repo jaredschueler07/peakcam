@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PastSeasonsTable } from "../components/history/PastSeasonsTable";
+import { SeasonCurveChart } from "../components/history/SeasonCurveChart";
 import { SeasonStatTiles } from "../components/history/SeasonStatTiles";
 import { PowderTicker } from "../components/home/PowderTicker";
 import { HubResortTable } from "../components/hubs/HubResortTable";
@@ -25,7 +26,10 @@ import { ConditionsHero } from "../components/resort/ConditionsHero";
 import { NearbyResorts } from "../components/resort/NearbyResorts";
 import { ModelBadge } from "../components/ui/ModelBadge";
 import type { HubSummary } from "../lib/hubs";
+import { buildMonthlyClimatology, buildResortHistory, buildSeasonStats } from "../lib/public-api/history";
+import { historyMarkdown } from "../lib/public-api/markdown-page";
 import type { PastSeasonPublic, SeasonStatsPublic } from "../lib/public-api/schema";
+import { addDays, deriveNewSnow, type DailyRow } from "../lib/snow-history";
 import { MODEL_ESTIMATE_TITLE } from "../lib/snow-source";
 import type { ResortWithData, SnowReportSource } from "../lib/types";
 
@@ -204,6 +208,52 @@ test("the history page counts model days as model data, station days as measured
   assert.match(table(false), /2025–26 180 days measured/);
   assert.match(table(), /2025–26 180 days measured/);
   assert.match(code("app/resorts/[slug]/history/page.tsx"), /history\.source === "snotel" \? "Measured snowfall" : history\.source === "open_meteo" \? "Model-estimated snowfall" : "Snowfall"/);
+});
+
+test("the season curve's legend and its text alternative say model estimate for a model resort", () => {
+  const season = { key: 2027, label: "2026–27", startDate: "2026-10-01" };
+  const points = [
+    { date: "2026-12-08", dayOfSeason: 69, cumulativeIn: 110, snowDepthIn: 38 },
+    { date: "2026-12-09", dayOfSeason: 70, cumulativeIn: 120, snowDepthIn: 40 },
+  ];
+  const chart = (modelEstimated?: boolean) =>
+    renderToStaticMarkup(createElement(SeasonCurveChart, { season, points, band: [], normalYears: null, recentYears: null, modelEstimated }));
+
+  const model = chart(true);
+  assert.match(model, /<\/span> 2026–27 model estimate<\/span>/);
+  assert.match(model, /<desc id="season-curve-desc">Cumulative model-estimated snowfall for 2026–27: 120 inches by 2026-12-09\.<\/desc>/);
+  assert.match(model, /<p class="sr-only">Cumulative model-estimated snowfall for 2026–27: 120 inches by 2026-12-09\.<\/p>/);
+  assert.doesNotMatch(model, /measured/i);
+
+  // A station curve keeps its wording, with the prop false or left out.
+  for (const station of [chart(false), chart()]) {
+    assert.match(station, /<\/span> 2026–27 measured<\/span>/);
+    assert.match(station, /<desc id="season-curve-desc">Cumulative measured snowfall for 2026–27: 120 inches by 2026-12-09\.<\/desc>/);
+    assert.doesNotMatch(station, /model/i);
+  }
+  assert.match(code("app/resorts/[slug]/history/page.tsx"), /<SeasonCurveChart [^>]*modelEstimated=\{history\.source === "open_meteo"\}/);
+});
+
+test("the history markdown alternate does not call model days measured", () => {
+  const now = new Date("2027-01-12T15:00:00Z");
+  const rows: DailyRow[] = deriveNewSnow(
+    Array.from({ length: 104 }, (_, i) => ({ date: addDays("2026-10-01", i), snowDepthIn: Math.floor((i + 1) / 3) * 2, sweIn: null, newSnowIn: null, qcFlag: "valid" as const })),
+  );
+  const data = { rows, normals: [], monthly: [] };
+  const markdown = (r: ResortWithData) =>
+    historyMarkdown(buildResortHistory(r, data, { now }), buildSeasonStats(r, data, { now }), buildMonthlyClimatology(r, data, { now }));
+  const base = { ...resort("snotel"), lat: 54.5, is_active: true, snotel_station_id: "1041:CO:SNTL" } as ResortWithData;
+
+  const model = markdown({ ...base, ...resort("open_meteo"), lat: 54.5, snotel_station_id: null } as ResortWithData);
+  assert.match(model, /^Source: Open-Meteo weather-model daily estimates/m);
+  assert.match(model, /^- Snow since 2026-10-01: \d+ in \(104 days of model data, \d+ snow days, /m);
+  assert.match(model, /^\| Date \| Day \| Model estimate so far \| 30-winter mean \|/m);
+  assert.doesNotMatch(model, /measured/i);
+
+  const station = markdown(base);
+  assert.match(station, /^Source: NRCS SNOTEL station /m);
+  assert.match(station, /^- Snow since 2026-10-01: \d+ in \(104 days measured, \d+ snow days, /m);
+  assert.match(station, /^\| Date \| Day \| Measured so far \| 30-winter mean \|/m);
 });
 
 test("pages that cover model resorts too do not promise measured or sensor data in their body copy", () => {
