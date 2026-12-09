@@ -63,3 +63,22 @@ for (const width of [390, 320]) {
     await expect(dialog).toHaveCount(0);
   });
 }
+
+test("a webcam still that 404s keeps its tile and stops calling it live", async ({ page }) => {
+  // Fulfilled at once, so the error fires before React hydrates the
+  // server-rendered <img>: the case an onError handler alone never sees.
+  await page.route("**/player/snapshot.php**", route => route.fulfill({ status: 404, contentType: "text/html", body: "" }));
+  await page.goto("/resorts/ski-portillo/webcams");
+  const summary = await page.getByTestId("webcams-summary").textContent();
+  const listed = Number(summary?.match(/^(\d+) webcams? at/)?.[1]);
+  expect(listed).toBeGreaterThan(0);
+  const tiles = page.locator('ol[aria-label="Webcams"] > li');
+  await expect(tiles).toHaveCount(listed);
+  await expect(tiles.first().getByText("Preview unavailable · Tap to try")).toBeVisible();
+  await expect(tiles.first().getByText(/Tap to load live cam/)).toHaveCount(0);
+  // No broken image is left under the tile's text, and no tile was dropped.
+  await expect
+    .poll(() => tiles.locator('img[src*="snapshot.php"]').evaluateAll(imgs => imgs.filter(img => (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth === 0).length))
+    .toBe(0);
+  await expect(tiles).toHaveCount(listed);
+});

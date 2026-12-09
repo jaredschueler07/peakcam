@@ -30,6 +30,7 @@ import type { ForecastStripData } from "@/components/resort/ForecastStrip";
 import { ResortDetailPage } from "@/components/resort/ResortDetailPage";
 import { camDisplayName } from "@/lib/cam-name";
 import { cameraPreview } from "@/lib/cam-preview";
+import { camLive } from "@/lib/cam-health";
 import {
   buildResortMetaDescription,
   buildResortSchemaDescription,
@@ -316,7 +317,9 @@ export default async function ResortPage({
   // that are actually on the page. Players with no known still fall back to
   // the resort's OG card as before.
   const activeCams = resort.cams.filter((cam) => cam.is_active && !cam.auto_disabled);
-  const camStills = activeCams.flatMap((cam) => {
+  // A cam that failed its last health check is left out: its snapshot URL is
+  // as likely a 404 as a picture, and structured data should not list it.
+  const camStills = activeCams.filter((cam) => camLive(cam) !== false).flatMap((cam) => {
     const still = cameraPreview(cam);
     return still ? [still.src] : [];
   });

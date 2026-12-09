@@ -66,6 +66,8 @@ export function HubFeaturedCam({ cam, resortSlug, resortName, resortUrl }: Props
             <>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
+                // Server-rendered: an error that fired before hydration is never replayed, so check the settled element too.
+                ref={(img) => { if (img && img.complete && img.naturalWidth === 0) setPosterFailed(true); }}
                 src={preview.src}
                 alt=""
                 loading="lazy"

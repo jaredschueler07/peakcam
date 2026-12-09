@@ -13,6 +13,7 @@ import { SITE_URL } from "@/lib/site";
 import { SCORE_VERSION, parseStoredComponents, scoreRating } from "@/lib/score";
 import { scoreSentence } from "@/lib/quotable";
 import { cameraPreview } from "@/lib/cam-preview";
+import { camLive } from "@/lib/cam-health";
 import { camDisplayName } from "@/lib/cam-name";
 import { conditionsNarrative, pctOfNormalStatus, publishablePctOfNormal, reportRatingBasis } from "@/lib/resort-copy";
 import { openingStatus, type ResortOpening } from "@/lib/openings";
@@ -280,15 +281,10 @@ export function serializeSeason(resort: ResortWithData, options: SerializeOption
 
 // ── Cams ─────────────────────────────────────────────────────
 
-/**
- * Health → `live`. Null until the health check has run once; false when the
- * last probe failed (any consecutive failure) or the cam was auto-disabled.
- */
-export function camLive(cam: Pick<Cam, "auto_disabled" | "consecutive_failures" | "last_checked_at">): boolean | null {
-  if (cam.auto_disabled) return false;
-  if (!cam.last_checked_at) return null;
-  return (cam.consecutive_failures ?? 0) === 0;
-}
+// Health → `live`. The rule lives in lib/cam-health.ts so client components
+// can use it without bundling this serializer; re-exported for the callers
+// and tests that import it from here.
+export { camLive };
 
 function camSourceUrl(cam: Cam): string | null {
   if (cam.embed_type === "youtube" && cam.youtube_id) return `https://www.youtube.com/watch?v=${cam.youtube_id}`;

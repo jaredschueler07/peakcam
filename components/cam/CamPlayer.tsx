@@ -8,6 +8,7 @@ import { CamEmbed } from "@/components/cam/CamEmbed";
 import { camDisplayName, camElevationFt } from "@/lib/cam-name";
 import { camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
 import { cameraPreview } from "@/lib/cam-preview";
+import { camLive, camPlayPrompt } from "@/lib/cam-health";
 import { trackCamClick } from "@/lib/posthog";
 import { FavoriteButton } from "@/components/ui/FavoriteButton";
 
@@ -65,6 +66,10 @@ export function CamPlayer({
   const still = cameraPreview(cam);
   const [stillFailed, setStillFailed] = useState(false);
   const onStill = still !== null && !stillFailed;
+  // What the click-to-play pill may claim (lib/cam-health.ts): "live" needs a
+  // passed health check and a still that loaded. The tile stays in the grid
+  // either way; only the words and the pulsing dot change.
+  const { text: pillText, claimLive } = camPlayPrompt(camLive(cam), still !== null && stillFailed);
   const stillAlt = `${label} webcam at ${resortName}${elevation ? `, ${elevation}` : ""}`;
   const titleClass = onStill ? "text-cream-50 drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]" : "text-ink";
   const subClass = onStill ? "text-cream-50/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]" : "text-bark";
@@ -73,6 +78,10 @@ export function CamPlayer({
     <>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
+        // The still is in the server HTML, so a 404 can fire `error` before
+        // React hydrates and is never replayed: check the settled element too.
+        // A lazy image that has not started loading is not `complete`.
+        ref={(img) => { if (img && img.complete && img.naturalWidth === 0) setStillFailed(true); }}
         src={still.src}
         alt={stillAlt}
         loading={index < 2 ? "eager" : "lazy"}
@@ -227,8 +236,10 @@ export function CamPlayer({
               )}
               <span className={`mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full
                                border-[1.5px] ${pillClass} text-[11px] font-semibold uppercase tracking-wider`}>
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-alpen motion-safe:animate-[livePulse_2s_ease-in-out_infinite]" />
-                Tap to load live cam
+                {claimLive && (
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-alpen motion-safe:animate-[livePulse_2s_ease-in-out_infinite]" />
+                )}
+                {pillText}
               </span>
             </div>
           </button>
