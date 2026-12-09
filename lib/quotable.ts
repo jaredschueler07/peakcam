@@ -18,7 +18,9 @@
 // - Mountain time with the zone named, because that is where most of the
 //   catalogue's stations are and because an unlabelled time is unquotable.
 // - Every number is labelled with where it came from: "SNOTEL" for a
-//   telemetry station, "model estimate" for Open-Meteo / pipeline rows.
+//   telemetry station, "model estimate" for Open-Meteo rows only, "PeakCam
+//   blend" for pipeline rows; an unrecognised source is "source unknown",
+//   never dressed up as a model.
 // - Missing fields drop out of the sentence; they are never papered over.
 // ─────────────────────────────────────────────────────────────
 

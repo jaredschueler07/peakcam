@@ -298,6 +298,14 @@ test("the published schemas register SourceKind once and keep sourceKind out of 
   assert.deepEqual(doc.components.schemas.ScoreSource.enum, ["snotel", "model", "operator", "profile", "derived", "none"]);
 });
 
+test("stations[].source is documented with the network ids the API really serves", () => {
+  const doc = buildOpenApiDocument() as { components: { schemas: Record<string, { enum?: string[]; properties?: Record<string, { description?: string }> }> } };
+  const description = doc.components.schemas.ObservationStation.properties?.source.description ?? "";
+  // The same words as measuredNow[].source (StationSource), not provider names the column never holds.
+  for (const id of doc.components.schemas.StationSource.enum ?? []) assert.ok(description.includes(`\`${id}\``), `names ${id}`);
+  assert.doesNotMatch(description, /nrcs|udot/);
+});
+
 test("an unknown station id still gets an id with null name/elevation", () => {
   const snow = serializeResort(resort({ snotel_station_id: "999:ZZ:SNTL" }), { now: NOW }).snow!;
   assert.deepEqual(snow.baseDepth.station, { id: "999:ZZ:SNTL", name: null, elevationFt: null });

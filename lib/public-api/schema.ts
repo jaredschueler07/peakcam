@@ -199,7 +199,7 @@ export const StationRoleSchema = z.enum(["summit", "mid", "base", "approach"]);
 export const ObservationStationSchema = z
   .object({
     id: z.string().describe("PeakCam station id (UUID)."),
-    source: z.string().describe("Provider, e.g. `nrcs`, `nws`, `eccc`, `udot`."),
+    source: z.string().describe("Station network id as stored: `snotel`, `ghcn`, `nws`, `bc_asws` or `eccc` (the same words as `measuredNow[].source`)."),
     sourceId: z.string().describe("The provider's own identifier (SNOTEL triplet, ICAO code, GHCN id)."),
     name: z.string().nullable(),
     kind: StationKindSchema,

@@ -92,7 +92,13 @@ test("inches and sourceLabel", () => {
   assert.equal(inches(0.25), "0.3 in.");
   assert.equal(sourceLabel("snotel"), "SNOTEL");
   assert.equal(sourceLabel("open_meteo"), "model estimate");
-  assert.equal(sourceLabel("pipeline"), "model estimate");
+  // audit #5: only Open-Meteo is a "model estimate". The pipeline blend has its own
+  // label (the one lib/score.ts already uses) and an unrecognised source says so.
+  assert.equal(sourceLabel("pipeline"), "PeakCam blend");
+  assert.equal(sourceLabel("manual"), "resort-reported");
+  assert.equal(sourceLabel(null), "source unknown");
+  assert.equal(sourceLabel(undefined), "source unknown");
+  assert.equal(sourceLabel("something-new" as Parameters<typeof sourceLabel>[0]), "source unknown");
   assert.equal(sourceLabel("resort"), "resort-reported");
 });
 
