@@ -45,15 +45,22 @@ export const MeasurementSourceSchema = z
   .register(publicApiRegistry, {
     id: "MeasurementSource",
     description:
-      "Where a snow number came from. `snotel`: NRCS SNOTEL/SCAN station telemetry, quality-controlled. `open_meteo`: weather-model estimate for resorts without a station. `pipeline`: PeakCam multi-source blend. `manual`/`resort`: hand-entered or resort-published. This names the feed; `sourceKind` beside it gives the kind of evidence in the words every object shares.",
+      "Where a snow number came from. `snotel`: NRCS SNOTEL/SCAN station telemetry, quality-controlled. `open_meteo`: weather-model estimate for resorts without a station. `pipeline`: PeakCam multi-source blend. `manual`/`resort`: hand-entered or resort-published. This names the feed; `sourceKind`, on the objects that carry it, gives the kind of evidence in one shared vocabulary.",
   });
 
 export const SourceKindSchema = z.enum(SOURCE_KINDS).register(publicApiRegistry, {
   id: "SourceKind",
   description:
-    "What kind of evidence a number rests on, the same words on every object. `station`: measured by an instrument (NRCS SNOTEL/SCAN, GHCN, NWS, ECCC, BC ASWS). `model`: a weather-model estimate (Open-Meteo); nothing was measured. `operator`: published by the resort (lift feed, confirmed date, resort report). `derived`: computed by PeakCam from other values. `profile`: a static catalogue fact. `source` keeps naming the specific feed, and its words differ by object (`open_meteo` on a snow report is `model` on a score component).",
+    "What kind of evidence a number rests on, in the same words on every object that carries it. `station`: measured by an instrument (NRCS SNOTEL/SCAN, GHCN, NWS, ECCC, BC ASWS). `model`: a weather-model estimate (Open-Meteo); nothing was measured. `operator`: published by the resort (lift feed, confirmed date, resort report). `derived`: computed by PeakCam from other values. `profile`: a static catalogue fact. `source` keeps naming the specific feed, and its words differ by object (`open_meteo` on a snow report is `model` on a score component).",
 });
-const SOURCE_KIND_DOC = "The kind of evidence behind `source`, in the vocabulary every object shares. Null when the source is unknown or `none`.";
+const SOURCE_KIND_DOC = "The kind of evidence behind `source`, in the one vocabulary `sourceKind` uses wherever it appears. Null when the source is unknown or `none`.";
+/**
+ * Where `sourceKind` is emitted, in the one sentence llms-full.txt, the OpenAPI description and
+ * gpt-instructions.md share. serialize.test.ts walks the published schemas against it: add an
+ * emitter and this sentence (and that test's table) must say so.
+ */
+export const SOURCE_KIND_PLACES_TEXT =
+  "`sourceKind` is emitted beside `source` on every snow number (the fields of `snow`, `snow.trend7d`, the snow fields of a powder entry), on `snow` itself, on the list rows' `snow`, on each Snow Score component, on each leaderboard row and, on the conditions document, as `meta.snowReport.sourceKind`; no other object carries it. The fields of the conditions document (`data.*`) carry `source` only, in their own vocabulary (`snotel`, `station:<network>`, `operator`, `model`, `profile`, `derived`, `none`); read `meta.snowReport.sourceKind` for the kind of the report behind its snow fields.";
 
 export const StationSchema = z
   .object({

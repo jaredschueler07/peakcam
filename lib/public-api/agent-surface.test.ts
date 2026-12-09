@@ -8,7 +8,7 @@ import { matchBatchPath, parseBatchBody, BATCH_MAX_REQUESTS } from "./batch";
 import { buildJsonSchemas, buildSchemaIndex, schemaFileStem, schemaUrl } from "./json-schemas";
 import { buildLlmsFull, RATE_LIMIT_TEXT } from "./llms-full";
 import { buildGptInstructions } from "./gpt-instructions";
-import { ResortStatusSchema, SearchIndexSchema, StatusSchema, publicApiRegistry } from "./schema";
+import { ResortStatusSchema, SearchIndexSchema, SOURCE_KIND_PLACES_TEXT, StatusSchema, publicApiRegistry } from "./schema";
 import { ASK_SUGGESTIONS } from "@/lib/ask/answer";
 import { ASK_INTENTS } from "@/lib/ask/intents";
 import { RATING_BASES, RATING_BASIS_COPY, RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
@@ -407,8 +407,73 @@ test("gpt-instructions.md names the OpenAPI Action, the ask-first workflow, the 
   assert.match(text, /`fetchedAt` \(older name `measuredAt`\)[^.]*never a measurement time/);
   assert.doesNotMatch(text, /Give the time from `measuredAt`/);
   assert.match(text, /say "checked N hours ago", never "measured N hours ago"/);
-  assert.match(text, /`sourceKind` is the same word on every object: `station` \(measured\), `model` \(estimate\)/);
+  assert.match(text, /`sourceKind` is one vocabulary wherever it is present: `station` \(measured\), `model` \(estimate\)/);
   assert.match(text, /`meta\.snowReport\.observedAt`/);
+});
+
+// review r1-1: the three agent documents said `sourceKind` sits "on every object" and on a conditions field.
+// It does not: the conditions fields keep their own `source` vocabulary and five other `source`-bearing shapes
+// have none. The documents now share one sentence that names the carriers, and this walks the published
+// schemas against it, so an emitter added later (or one removed) has to be written into that sentence.
+type WalkedSchema = { $ref?: string; enum?: string[]; properties?: Record<string, WalkedSchema>; anyOf?: WalkedSchema[]; oneOf?: WalkedSchema[]; allOf?: WalkedSchema[]; items?: WalkedSchema; additionalProperties?: WalkedSchema | boolean };
+
+function objectsWithProperty(schemas: Record<string, WalkedSchema>, property: string): string[] {
+  const found: string[] = [];
+  const walk = (node: WalkedSchema | boolean | undefined, path: string) => {
+    if (!node || typeof node !== "object") return;
+    if (node.properties) {
+      if (property in node.properties) found.push(path);
+      for (const [key, child] of Object.entries(node.properties)) walk(child, `${path}.${key}`);
+    }
+    for (const variant of [...(node.anyOf ?? []), ...(node.oneOf ?? []), ...(node.allOf ?? [])]) walk(variant, path);
+    walk(node.items, `${path}[]`);
+    walk(node.additionalProperties, `${path}{}`);
+  };
+  for (const [id, schema] of Object.entries(schemas)) walk(schema, id);
+  return found.sort();
+}
+
+test("the agent documents name exactly the schemas that carry sourceKind, and say the conditions fields carry only their own source", () => {
+  const api = buildOpenApiDocument() as unknown as { info: { description: string }; components: { schemas: Record<string, WalkedSchema> } };
+  const schemas = api.components.schemas;
+
+  // Every published object with a `sourceKind` property, and the words the shared sentence uses for it.
+  const named: Record<string, string> = {
+    Measurement: "on every snow number (the fields of `snow`,",
+    TrendMeasurement: "`snow.trend7d`",
+    Snow: "on `snow` itself",
+    "ResortLight.snow": "on the list rows' `snow`",
+    ScoreComponent: "on each Snow Score component",
+    LeaderboardEntry: "on each leaderboard row",
+    "ResortConditions.meta.snowReport": "as `meta.snowReport.sourceKind`",
+  };
+  assert.deepEqual(objectsWithProperty(schemas, "sourceKind"), Object.keys(named).sort(), "a schema gained or lost sourceKind: update SOURCE_KIND_PLACES_TEXT and this table");
+  for (const [id, phrase] of Object.entries(named)) assert.ok(SOURCE_KIND_PLACES_TEXT.includes(phrase), `${id} is named as "${phrase}"`);
+  assert.match(SOURCE_KIND_PLACES_TEXT, /; no other object carries it\./);
+  // "the fields of `snow`" and "the snow fields of a powder entry" are Measurements, by reference.
+  const measurement = "#/components/schemas/Measurement";
+  for (const key of ["baseDepth", "newSnow24h", "newSnow48h", "swe", "pctOfNormal"]) assert.ok(JSON.stringify(schemas.Snow.properties![key]).includes(measurement), `Snow.${key}`);
+  for (const key of ["newSnow24h", "newSnow48h", "baseDepth"]) assert.ok(JSON.stringify(schemas.PowderEntry.properties![key]).includes(measurement), `PowderEntry.${key}`);
+  assert.match(SOURCE_KIND_PLACES_TEXT, /the snow fields of a powder entry/);
+
+  // The conditions fields carry `source` in the conditions vocabulary and no `sourceKind`; the sentence says so
+  // and lists that vocabulary (the station networks collapsed to `station:<network>`).
+  for (const id of ["ConditionNumberField", "ConditionTextField", "ConditionStatusField", "ConditionSnowQualityField"]) {
+    assert.ok("source" in schemas[id].properties!, `${id}.source`);
+    assert.equal("sourceKind" in schemas[id].properties!, false, `${id} has no sourceKind`);
+    assert.ok(JSON.stringify(schemas[id].properties!.source).includes("#/components/schemas/ConditionSource"), `${id}.source is a ConditionSource`);
+  }
+  assert.match(SOURCE_KIND_PLACES_TEXT, /The fields of the conditions document \(`data\.\*`\) carry `source` only, in their own vocabulary/);
+  const vocabulary = [...new Set(schemas.ConditionSource.enum!.map((word) => (word.startsWith("station:") ? "station:<network>" : word)))];
+  assert.ok(SOURCE_KIND_PLACES_TEXT.includes(`(${vocabulary.map((word) => `\`${word}\``).join(", ")})`), `the conditions vocabulary is ${vocabulary.join(", ")}`);
+  assert.match(SOURCE_KIND_PLACES_TEXT, /read `meta\.snowReport\.sourceKind` for the kind of the report behind its snow fields/);
+
+  // All three documents carry the sentence, and none still makes the blanket claim.
+  const documents: Record<string, string> = { "llms-full.txt": buildLlmsFull(), "openapi.json info.description": api.info.description, "gpt-instructions.md": buildGptInstructions() };
+  for (const [name, text] of Object.entries(documents)) {
+    assert.ok(text.includes(SOURCE_KIND_PLACES_TEXT), `${name} says where sourceKind is emitted`);
+    assert.doesNotMatch(text, /`sourceKind`[^.]*(on every object|on all of them|the same word everywhere)/, `${name} still claims sourceKind is on every object`);
+  }
 });
 
 // audit #10: the published wording must describe the status rules as they run. #172 let a stored lift-feed

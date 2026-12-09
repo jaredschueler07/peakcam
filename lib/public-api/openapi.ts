@@ -15,7 +15,7 @@ import {
   PUBLIC_API_LICENSE_URL,
   PUBLIC_API_REVALIDATE_SECONDS,
 } from "./headers";
-import { PUBLIC_API_VERSION, publicApiRegistry } from "./schema";
+import { PUBLIC_API_VERSION, publicApiRegistry, SOURCE_KIND_PLACES_TEXT } from "./schema";
 import { SCHEMAS_PATH } from "./json-schemas";
 import { STATUS_REPORT_MAX_AGE_HOURS, STATUS_CAM_LIVE_MIN_RATIO, STATUS_STILL_MAX_AGE_HOURS } from "./status";
 import { BATCH_MAX_REQUESTS } from "./batch";
@@ -138,7 +138,7 @@ export function buildOpenApiDocument(baseUrl: string = SITE_URL): JsonObject {
         "",
         "Each snow number has two times. `observedAt` is the reading, when PeakCam knows it: for `snotel` the day of the NRCS daily value the report was built from, stamped at the end of that UTC day; null for model estimates. `fetchedAt` is when PeakCam last read the source. `measuredAt` and `snow.reportedAt` are the older names of that same fetch instant, kept for compatibility; neither is a measurement time.",
         "",
-        "`source` names the feed and its words differ by object: a snow report says `open_meteo` where a Snow Score component and a conditions field say `model`. `sourceKind` beside it is the same word everywhere (`station`, `model`, `operator`, `derived`, `profile`); compare on that.",
+        "`source` names the feed and its words differ by object: a snow report says `open_meteo` where a Snow Score component and a conditions field say `model`. Where `sourceKind` is present it is one vocabulary (`station`, `model`, `operator`, `derived`, `profile`); compare on that. " + SOURCE_KIND_PLACES_TEXT,
         "",
         `No authentication. Rate limit: 60 requests per minute per IP on /api/v1, enforced at the edge (a plain-text 403, see each operation). Responses are cacheable for ${PUBLIC_API_REVALIDATE_SECONDS} s. When you quote a value, cite the resort's \`canonicalUrl\` and keep the attribution line.`,
         "",

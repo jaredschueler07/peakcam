@@ -580,6 +580,9 @@ was renamed or removed.
   and `meta.snowReport`. The three `source` vocabularies stay as they are (`open_meteo` on a snow report,
   `model` on a score component and a conditions field); `sourceKindOf()` in `lib/provenance.ts` maps all
   of them, computed on read, so `resort_scores.components` and `SCORE_VERSION` are untouched.
+  The conditions fields (`data.*`) carry no `sourceKind`: their `source` is already the conditions
+  vocabulary, and `meta.snowReport.sourceKind` gives the report's kind. The agent documents share one
+  sentence that names every carrier (`SOURCE_KIND_PLACES_TEXT` in `lib/public-api/schema.ts`).
 - The same release carries the additive fields from audit issues 6 and 10. `snow.ratingBasis` (schema file
   `rating-basis.json`) and `snow.pctOfNormalStatus` (`pct-of-normal-status.json`) are computed on read in
   `lib/resort-copy.ts` (`reportRatingBasis()`, `pctOfNormalStatus()`): no stored column, no rating change.
