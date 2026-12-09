@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useId } from "react";
 import { 
   CloudSnow, 
   CheckCircle2, 
@@ -93,6 +93,10 @@ export function ConditionVoter({ resortId, resortSlug, liveConditions }: Props) 
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState("");
+  // Each caption names its chip group; aria-pressed carries the selection,
+  // which was colour-only before.
+  const snowLabelId = useId();
+  const comfortLabelId = useId();
 
   useEffect(() => {
     setSessionId(getSessionId());
@@ -193,13 +197,15 @@ export function ConditionVoter({ resortId, resortSlug, liveConditions }: Props) 
         <>
           {/* Snow quality row */}
           <div className="mb-3">
-            <p className="text-bark text-xs font-medium mb-2">Snow Quality</p>
-            <div className="flex flex-wrap gap-1.5">
+            <p id={snowLabelId} className="text-bark text-xs font-medium mb-2">Snow Quality</p>
+            <div role="group" aria-labelledby={snowLabelId} className="flex flex-wrap gap-1.5">
               {snowOptions.map((opt) => {
                 const Icon = opt.icon;
                 return (
                   <button
                     key={opt.value}
+                    type="button"
+                    aria-pressed={snow === opt.value}
                     onClick={() => setSnow(snow === opt.value ? null : opt.value)}
                     className={`
                       inline-flex items-center gap-2 rounded-full px-4 py-2.5 min-h-[44px]
@@ -220,13 +226,15 @@ export function ConditionVoter({ resortId, resortSlug, liveConditions }: Props) 
 
           {/* Comfort row */}
           <div className="mb-4">
-            <p className="text-bark text-xs font-medium mb-2">Comfort</p>
-            <div className="flex flex-wrap gap-1.5">
+            <p id={comfortLabelId} className="text-bark text-xs font-medium mb-2">Comfort</p>
+            <div role="group" aria-labelledby={comfortLabelId} className="flex flex-wrap gap-1.5">
               {comfortOptions.map((opt) => {
                 const Icon = opt.icon;
                 return (
                   <button
                     key={opt.value}
+                    type="button"
+                    aria-pressed={comfort === opt.value}
                     onClick={() => setComfort(comfort === opt.value ? null : opt.value)}
                     className={`
                       inline-flex items-center gap-2 rounded-full px-4 py-2.5 min-h-[44px]

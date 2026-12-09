@@ -227,6 +227,7 @@ export function AlertManagePage({ token, email, preferences, resorts, destinatio
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Filter resorts..."
+          aria-label="Filter resorts"
           className="w-full px-4 py-2.5 bg-cream-50 border-[1.5px] border-ink rounded-full text-ink
                      placeholder:text-bark outline-none focus:border-alpen-dk mb-4 text-[16px] md:text-sm"
         />
@@ -278,6 +279,7 @@ export function AlertManagePage({ token, email, preferences, resorts, destinatio
                           }));
                           setSaved(false);
                         }}
+                        aria-label={`Fresh-snow threshold for ${resort.name}`}
                         className="bg-cream-dk border border-ink/40 rounded px-2 py-1
                                    text-ink text-xs outline-none focus:border-ink"
                       >

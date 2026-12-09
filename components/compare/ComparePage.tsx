@@ -133,6 +133,7 @@ function ResortPicker({
           }}
           onFocus={() => setOpen(true)}
           placeholder="Add a resort…"
+          aria-label="Add a resort to compare"
           className="w-full pl-4 pr-9 py-2.5 bg-snow text-ink placeholder:text-bark
                      border-[1.5px] border-ink rounded-full shadow-stamp-sm
                      focus:shadow-[3px_3px_0_#a93f20] focus:border-alpen-dk
