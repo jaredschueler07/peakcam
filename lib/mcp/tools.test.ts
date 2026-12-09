@@ -681,13 +681,34 @@ test("compare_resorts builds a side-by-side table and refuses unknown slugs", as
   assert.match(md, /\| Resort \| Score \| 24 h \| 48 h \| Base \| SWE % normal \| Conditions rating \| Season \| Source \| Cams live \|/);
   // audit #10: Alta's lift feed shows 7 lifts open, so its season reads open here as it does on the conditions contract (it read "unknown" from the dates alone).
   assert.match(md, /\| \[Alta\]\(https:\/\/www\.peakcam\.io\/resorts\/alta\) \| 82 \(great\) \| 12 in \| 20 in \| 60 in \| 118 % \| great \| open \| SNOTEL 2026-12-20 12:00 UTC \| 15\/15 \|/);
-  assert.match(md, /\| \[Ski Portillo\]\(https:\/\/www\.peakcam\.io\/resorts\/ski-portillo\) \| n\/a \| 3 in \| 4 in \| 20 in \| n\/a \| great \| closed \| model 2026-12-20 12:00 UTC \| 1\/1 \|/);
+  // review r2-5: the percent cell says why it is empty, as get_resort's table does (it was a bare n/a here).
+  assert.match(md, /\| \[Ski Portillo\]\(https:\/\/www\.peakcam\.io\/resorts\/ski-portillo\) \| n\/a \| 3 in \| 4 in \| 20 in \| n\/a \(no station\) \| great \| closed \| model 2026-12-20 12:00 UTC \| 1\/1 \|/);
   assert.match(md, /Score = PeakCam Snow Score 0–100 as of 2026-12-20/);
   // P7: the score rides on every compare entry; a null one says "no current score", not "not served".
   const scored = doc.resorts as Array<{ slug: string; score?: { score: number; rating: string; date: string } | null }>;
   assert.equal(scored[1].score?.score, 82);
   assert.equal(scored[0].score?.rating, "good", "a stored row without a rating gets one from the ladder");
   assert.equal(scored[2].score, null);
+
+  // The footnote lists every reason, with the rule's own numbers; it used to name two of the five.
+  assert.match(md, /SWE % normal is n\/a without a station reading, when the station reports no SWE or has no 1991–2020 median for the date, when SWE is under 2 in, or when the figure is outside 10–300 %; the cell says which\./);
+  assert.doesNotMatch(md, /is null without a station or when SWE is under 2 in\./);
+  // Every withheld or missing state names itself in the cell; a published figure is unchanged.
+  const states: Array<[string, Partial<SnowReport>, string]> = [
+    ["thin", { swe_in: 1.5, pct_of_normal: 60 }, "n/a (under 2 in. of SWE)"],
+    ["wild", { swe_in: 6, pct_of_normal: 450 }, "n/a (outside 10–300%)"],
+    ["young", { swe_in: 6, pct_of_normal: null }, "n/a (no normal for this date)"],
+    ["dry", { swe_in: null, pct_of_normal: null }, "n/a (no SWE reading)"],
+    ["plain", { swe_in: 6, pct_of_normal: 88 }, "88 %"],
+  ];
+  const extra = states.map(([slug, over]) => resort({ slug, name: slug, snow_report: report(over) }));
+  const withStates = await callWith(fixtureData({ catalog: async () => ({ ...catalog(), resorts: extra }) }), "compare_resorts", { slugs: states.map(([slug]) => slug) });
+  assert.notEqual(withStates.isError, true);
+  for (const [slug, , cell] of states) {
+    const line = text(withStates).split("\n").find((l) => l.startsWith(`| [${slug}]`));
+    assert.ok(line, `row for ${slug}`);
+    assert.equal(line.split(" | ")[5], cell, `${slug}: ${line}`);
+  }
 
   const bad = await call("compare_resorts", { slugs: ["alta", "vial"] });
   assert.equal(bad.isError, true);

@@ -24,6 +24,7 @@ import { resortTabUrl } from "@/lib/resort-pages";
 import { resortLocalDay } from "@/lib/resort-timezone";
 import { baseDepthLabel, type FieldSource } from "@/lib/conditions-contract";
 import { PCT_OF_NORMAL_RULE, buildPctOfNormalPage } from "@/lib/percent-of-normal";
+import { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN, pctOfNormalNullText } from "@/lib/resort-copy";
 import { answerQuestion } from "@/lib/ask/answer";
 import { MAX_QUESTION_LENGTH } from "@/lib/ask/router";
 import { CONDITIONS_RATING_LABEL } from "@/lib/rating-labels";
@@ -426,7 +427,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
       const rows = entries.map((e) => {
         const s = e.snow;
         const score = e.score ? `${e.score.score} (${e.score.rating})` : "n/a";
-        return `| [${e.name}](${e.canonicalUrl}) | ${score} | ${formatMeasurement(s?.newSnow24h)} | ${formatMeasurement(s?.newSnow48h)} | ${formatMeasurement(s?.baseDepth)} | ${formatMeasurement(s?.pctOfNormal)} | ${s?.rating ?? "n/a"} | ${e.season.status} | ${s ? `${sourceLabel(s.source, true)} ${formatInstant(s.reportedAt)}` : "none"} | ${e.liveCamCount}/${e.camCount} |`;
+        return `| [${e.name}](${e.canonicalUrl}) | ${score} | ${formatMeasurement(s?.newSnow24h)} | ${formatMeasurement(s?.newSnow48h)} | ${formatMeasurement(s?.baseDepth)} | ${s && s.pctOfNormal.value == null ? pctOfNormalNullText(s.pctOfNormalStatus, "n/a") : formatMeasurement(s?.pctOfNormal)} | ${s?.rating ?? "n/a"} | ${e.season.status} | ${s ? `${sourceLabel(s.source, true)} ${formatInstant(s.reportedAt)}` : "none"} | ${e.liveCamCount}/${e.camCount} |`;
       });
       const scoredDay = entries.map((e) => e.score?.date ?? "").filter(Boolean).sort().reverse()[0];
       const lines = [
@@ -436,7 +437,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ...rows,
         "",
-        `SNOTEL = station-measured; model = Open-Meteo estimate. SWE % normal is null without a station or when SWE is under 2 in. Score = PeakCam Snow Score 0–100${scoredDay ? ` as of ${scoredDay}` : ""} (get_score lists the components).`,
+        `SNOTEL = station-measured; model = Open-Meteo estimate. SWE % normal is n/a without a station reading, when the station reports no SWE or has no 1991–2020 median for the date, when SWE is under ${PCT_OF_NORMAL_MIN_SWE_IN} in, or when the figure is outside ${PCT_OF_NORMAL_MIN}–${PCT_OF_NORMAL_MAX} %; the cell says which. Score = PeakCam Snow Score 0–100${scoredDay ? ` as of ${scoredDay}` : ""} (get_score lists the components).`,
       ];
       return ok(lines.join("\n"), { count: entries.length, resorts: entries, generatedAt: catalog.now.toISOString() });
     },
