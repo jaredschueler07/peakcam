@@ -160,6 +160,17 @@ test("poster links and filter chips grow to 44px on a coarse pointer only", asyn
   for (const className of chips) assert.match(className, / min-h-\[40px\] pointer-coarse:min-h-11 /);
 });
 
+// The md+ sort row is four plain buttons, not FilterChips. The phone sheet's
+// sort chips say which one is chosen (aria-pressed); these said nothing, and
+// had no type.
+test("the desktop sort buttons report which sort is chosen", async (t) => {
+  const browse = await browseHtml(t);
+  const sorts = [...browse.matchAll(/<button ([^>]*)>(Popular|Best|Snow|Name)<\/button>/g)].map((match) => ({ attributes: match[1], label: match[2] }));
+  assert.deepEqual(sorts.map((sort) => sort.label), ["Popular", "Best", "Snow", "Name"]);
+  for (const { attributes, label } of sorts) assert.match(attributes, /^type="button" aria-pressed="(?:true|false)" class="/, label);
+  assert.deepEqual(sorts.filter((sort) => sort.attributes.includes('aria-pressed="true"')).map((sort) => sort.label), ["Popular"], "the default sort");
+});
+
 test("the Best right now strip and the ticker print inches with the double prime", async (t) => {
   const browse = await browseHtml(t);
   const strip = browse.match(/<a class="group relative flex-shrink-0 w-72[^"]*" href="\/resorts\/alpha">([\s\S]*?)<\/a>/)?.[1];

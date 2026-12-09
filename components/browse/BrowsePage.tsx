@@ -792,6 +792,8 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
               {(["popular", "best", "snow", "name"] as SortOption[]).map((opt) => (
                 <button
                   key={opt}
+                  type="button"
+                  aria-pressed={sort === opt}
                   onClick={() => setSort(opt)}
                   className={`text-[12px] font-semibold px-3 py-1 pointer-coarse:min-h-11 pointer-coarse:px-4 rounded-full border-[1.5px] transition-colors duration-150 ${
                     sort === opt
