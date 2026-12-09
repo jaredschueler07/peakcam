@@ -3,7 +3,7 @@ import Link from "next/link";
 import { getAllResorts } from "@/lib/supabase";
 import { Header } from "@/components/layout/Header";
 import { PeakFooter } from "@/components/home/PeakFooter";
-import { AlertsIntro, AlertsPageContent } from "@/components/alerts/AlertsPageContent";
+import { AlertsFallback, AlertsPageContent } from "@/components/alerts/AlertsPageContent";
 import type { AlertResort } from "@/components/alerts/PowderAlertForm";
 import { isOffSeason } from "@/lib/map-utils";
 import { SITE_URL } from "@/lib/site";
@@ -60,15 +60,9 @@ export default async function AlertsPage() {
       <main id="main-content" className="mx-auto max-w-2xl px-5 py-12">
         {/* useSearchParams inside AlertsPageContent client-renders this boundary
             on a static route; the fallback is what crawlers and the first paint
-            see, so it carries the real h1 and a box the form will fill. */}
-        <Suspense
-          fallback={
-            <>
-              <AlertsIntro offSeason={initialOffSeason} />
-              <div aria-hidden className="min-h-[28rem] rounded-[18px] border-[1.5px] border-ink/15 bg-cream-50" />
-            </>
-          }
-        >
+            see, so it carries the real h1 and the real picker, disabled until
+            the live form replaces it. */}
+        <Suspense fallback={<AlertsFallback resorts={alertResorts} offSeason={initialOffSeason} />}>
           <AlertsPageContent resorts={alertResorts} initialOffSeason={initialOffSeason} />
         </Suspense>
 

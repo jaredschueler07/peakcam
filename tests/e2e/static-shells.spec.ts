@@ -1,0 +1,81 @@
+import { test, expect } from "@playwright/test";
+
+/**
+ * What the built pages serve before any script runs (audit #19).
+ *
+ * /alerts and /auth read the query string with useSearchParams. On a static
+ * route Next client-renders that subtree, so the prerendered HTML holds the
+ * Suspense fallback: it must be the real form inside a disabled fieldset, and
+ * the live form must replace it.
+ *
+ * None of this exists under `next dev`, which renders every request: run it
+ * against a production build (`npm run build`), with the default config:
+ *
+ *   npx playwright test static-shells --project=chromium
+ *
+ * The component-level half is tests/static-shells.test.ts.
+ */
+
+// Same-origin GETs only: no analytics beacon, ad tag or auth call leaves the machine.
+test.beforeEach(async ({ context, baseURL }) => {
+  const origin = new URL(baseURL!).origin;
+  await context.route("**/*", (route) => {
+    const request = route.request();
+    if (new URL(request.url()).origin === origin && ["GET", "HEAD"].includes(request.method())) return route.continue();
+    return route.abort();
+  });
+});
+
+/** The disabled fieldset in the raw HTML: its opening tag and everything inside it. */
+function disabledFieldset(html: string): string {
+  const start = html.indexOf('<fieldset disabled=""');
+  expect(start, "a disabled fieldset in the static HTML").toBeGreaterThan(-1);
+  const end = html.indexOf("</fieldset>", start);
+  expect(end).toBeGreaterThan(start);
+  return html.slice(start, end);
+}
+
+test("/alerts: the picker is in the static HTML, disabled, and the live form replaces it", async ({ page, request }) => {
+  const response = await request.get("/alerts");
+  expect(response.status()).toBe(200);
+  const html = await response.text();
+  expect(html).toMatch(/<h1[^>]*>(Never miss a storm day\.|First snow is coming\. Hear about it first\.)<\/h1>/);
+  const shell = disabledFieldset(html);
+  expect(shell).toContain('aria-label="Powder alert signup (loading)"');
+  expect(shell).toContain('aria-label="Search resorts"');
+  expect(shell).toContain("Continue →");
+  // One toggle per resort plus the popular chips.
+  expect((shell.match(/aria-pressed="false"/g) ?? []).length).toBeGreaterThan(100);
+
+  await page.goto("/alerts");
+  await expect(page.locator("fieldset[disabled]")).toHaveCount(0);
+  const search = page.getByRole("textbox", { name: "Search resorts" });
+  await expect(search).toBeEnabled();
+  await search.fill("zzzz no such resort");
+  await expect(page.getByText("No resorts found.")).toBeVisible();
+
+  // A deep link still skips the picker once the query string is read.
+  await page.goto("/alerts?resort=breckenridge");
+  await expect(page.getByText("Alerts for 1 mountain")).toBeVisible();
+  await expect(page.locator("fieldset[disabled]")).toHaveCount(0);
+});
+
+test("/auth: the sign-in form is in the static HTML, disabled, under its own title", async ({ page, request }) => {
+  const response = await request.get("/auth");
+  expect(response.status()).toBe(200);
+  const html = await response.text();
+  expect(html).toContain("<title>Sign in or create an account | PeakCam</title>");
+  expect(html).not.toContain("Loading sign in");
+  const shell = disabledFieldset(html);
+  expect(shell).toContain('aria-label="Sign in (loading)"');
+  expect(shell).toContain("Continue with Google");
+  expect(shell).toContain("Email address");
+  expect(shell).toContain('type="email"');
+  expect(shell).toContain('type="password"');
+
+  await page.goto("/auth?mode=signup");
+  await expect(page).toHaveTitle("Sign in or create an account | PeakCam");
+  await expect(page.locator("fieldset[disabled]")).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Email address" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Sign up", exact: true })).toHaveAttribute("aria-pressed", "true");
+});

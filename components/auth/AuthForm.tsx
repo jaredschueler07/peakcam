@@ -176,3 +176,15 @@ export function AuthForm({
     </div>
   </>;
 }
+
+/**
+ * The Suspense fallback of /auth: the form in its default state inside a
+ * disabled fieldset. The page reads the query string with useSearchParams,
+ * which Next client-renders on a static route, so the prerendered HTML holds
+ * this fallback; until 2026-12-09 it was the words "Loading sign in…" and no
+ * field. React replaces this markup with the live form rather than hydrating
+ * it, so the controls are shown but cannot be typed into before the swap.
+ */
+export function AuthFormFallback() {
+  return <fieldset disabled aria-label="Sign in (loading)" className="min-w-0"><AuthForm /></fieldset>;
+}
