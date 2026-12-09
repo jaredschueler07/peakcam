@@ -258,3 +258,17 @@ test("the dashboard widget and the resort JSON-LD carry the model mark", () => {
     assert.ok(page.includes(`name: \`${name}\${est}\``), `${name} takes the estimate suffix`);
   }
 });
+
+test("the resort share card names the snow source and never says live or real-time about snow", () => {
+  const card = code("app/resorts/[slug]/opengraph-image.tsx");
+  assert.doesNotMatch(card, /real-time/i);
+  // No standalone LIVE text node (the old status light beside BASE and NEW 24H).
+  assert.doesNotMatch(card, /^\s*LIVE\s*$/m);
+  // The only "live" left is the cams badge of the no-resort fallback card.
+  assert.deepEqual(card.match(/\blive\b[^"`<]*/gi), ["LIVE CAMS"]);
+  assert.match(card, /webcam\$\{resort\.cams\.length !== 1 \? "s" : ""\}\$\{snowSource\}/);
+  for (const text of ["SNOTEL station snow report", "Weather-model snow estimate", " · as of ${reportedAt}", "`BASE${est}`", "`NEW 24H${est}`"]) {
+    assert.ok(card.includes(text), `share card is missing ${text}`);
+  }
+  assert.match(card, /isModelEstimate\(snow\?\.source\) \? " · EST\." : ""/);
+});
