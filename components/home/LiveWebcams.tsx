@@ -4,7 +4,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { Camera, Play } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Cam } from "@/lib/types";
-import { camDisplayName } from "@/lib/cam-name";
+import { camDisplayName, camElevationFt } from "@/lib/cam-name";
 import { camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
 import { cameraPreview } from "@/lib/cam-preview";
 import { openedCamBadge } from "@/lib/cam-health";
@@ -88,6 +88,8 @@ function WebcamTile({
   isHero?: boolean;
 }) {
   const name = camDisplayName(cam);
+  // The column is free text ("11068"): one shared parser, or no pill at all.
+  const elevation = camElevationFt(cam.elevation);
   const [posterFailed, setPosterFailed] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
   // Motion drives the hover lift only. The entrance is a CSS keyframe that
@@ -201,10 +203,10 @@ function WebcamTile({
             <h3 className={`font-display font-black text-2xl leading-tight ${showPoster ? "text-cream-50 drop-shadow-sm" : "text-ink"}`}>
               {name}
             </h3>
-            {cam.elevation && (
+            {elevation && (
               <span className="mt-2 inline-block font-mono font-bold text-[10.5px] px-2.5 py-0.5
                                rounded-full bg-ink text-cream-50 uppercase tracking-[0.14em]">
-                {cam.elevation}
+                {elevation}
               </span>
             )}
           </div>

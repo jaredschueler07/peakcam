@@ -9,8 +9,10 @@ import {
   reconcileEditExitLayout,
   widgetLayoutsEqual,
 } from "./dashboard-layout";
-import { selectDashboardCams } from "../components/dashboard/DashboardWidget";
-import type { Cam, UserFavorite, WidgetConfig } from "./types";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { DashboardWidget, selectDashboardCams } from "../components/dashboard/DashboardWidget";
+import type { Cam, Resort, UserFavorite, WidgetConfig } from "./types";
 
 function makeCam(overrides: Partial<Cam> = {}): Cam {
   return {
@@ -238,4 +240,26 @@ test("dashboard-layout breakpoint helpers preserve wider desktop widths across s
   ]);
   assert.equal(widgetLayoutsEqual(desktopWidgets, [{ id: "alta", type: "resort", x: 2, y: 0, w: 8, h: 4 }]), true);
   assert.equal(widgetLayoutsEqual(desktopWidgets, explicitShrink), false);
+});
+
+// Audit #15: `cams.elevation` is free text. The widget appended " ft" to
+// whatever was there ("11068 ft", "summit ft"); it now shares the parser the
+// resort pages and the homepage tiles use.
+test("a dashboard cam label prints the elevation through the shared formatter, or not at all", () => {
+  const resort = { id: "res-1", slug: "alta", name: "Alta", state: "UT", region: "Wasatch", lat: 40.59, lng: -111.64, cond_rating: "good", is_active: true } as unknown as Resort;
+  const label = (elevation: string | null): string | null => {
+    const html = renderToStaticMarkup(
+      createElement(DashboardWidget, {
+        widget: { id: "res-1", type: "resort", x: 0, y: 0, w: 4, h: 4 },
+        resolved: { kind: "resort", resort, snow: null, cams: [makeCam({ elevation })] },
+      }),
+    );
+    assert.match(html, />Summit Cam</);
+    return html.match(/<div class="font-mono text-\[9\.5px\][^"]*">([^<]*)<\/div>/)?.[1] ?? null;
+  };
+  assert.equal(label("11068"), "11,068′");
+  assert.equal(label("10,000 ft"), "10,000′");
+  assert.equal(label("summit"), null);
+  assert.equal(label("   "), null);
+  assert.equal(label(null), null);
 });

@@ -28,7 +28,7 @@ import { loadResortForecast } from "@/lib/public-api/data";
 import { blendForPoint, serializeBlendDays, serializeSummary } from "@/lib/public-api/forecast";
 import type { ForecastStripData } from "@/components/resort/ForecastStrip";
 import { ResortDetailPage } from "@/components/resort/ResortDetailPage";
-import { camDisplayName } from "@/lib/cam-name";
+import { camDisplayName, camElevationText } from "@/lib/cam-name";
 import { cameraPreview } from "@/lib/cam-preview";
 import { camLive } from "@/lib/cam-health";
 import { structuredDataStill } from "@/lib/cam-preview";
@@ -335,11 +335,13 @@ export default async function ResortPage({
           ? { thumbnailUrl: structuredDataStill(cam) ?? ogImage, embedUrl: cam.embed_url }
           : null;
     if (!source) return [];
+    // "11,068 ft" from the free-text column, or no parenthesis at all.
+    const elevation = camElevationText(cam.elevation);
     return [
       {
         "@type": "VideoObject",
         name: `${resort.name} — ${camDisplayName(cam)} Live Webcam`,
-        description: `Live webcam at ${resort.name}${cam.elevation ? ` (${cam.elevation})` : ""}.`,
+        description: `Live webcam at ${resort.name}${elevation ? ` (${elevation})` : ""}.`,
         ...source,
         ...(cam.created_at && broadcastEndDate
           ? {

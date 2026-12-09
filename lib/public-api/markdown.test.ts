@@ -170,6 +170,14 @@ test("snowSection and camLine carry provenance", () => {
   assert.equal(camLine(resort.cams[1]), "- **Base** (11,000 ft) · down as of 2026-12-20 11:00 UTC · youtube");
 });
 
+test("camLine reads the raw elevation column as feet and drops what is not a number (audit #15)", () => {
+  // Production holds bare digit strings; the line used to print "(11068)".
+  assert.ok(camLine({ ...cam, elevation: "11068" }).startsWith("- **Summit** (11,068 ft) · live"));
+  for (const elevation of [null, "", "summit"]) {
+    assert.ok(camLine({ ...cam, elevation }).startsWith("- **Summit** · live"), JSON.stringify(elevation));
+  }
+});
+
 test("snowSection says why a percent of normal is missing (audit #6b)", () => {
   const without = (status: NonNullable<ResortPublic["snow"]>["pctOfNormalStatus"]) =>
     snowSection({ ...resort.snow!, pctOfNormal: m(null, "percent"), pctOfNormalStatus: status });

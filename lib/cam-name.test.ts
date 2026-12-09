@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert";
-import { camDisplayName, camElevationFt, withResolvedCamNames } from "./cam-name";
+import { camDisplayName, camElevationFt, camElevationText, withResolvedCamNames } from "./cam-name";
 
 /** Only the fields the naming logic reads; the real rows carry ~20 more. */
 function cam(over: Partial<{ name: string; embed_url: string | null; youtube_id: string | null }>) {
@@ -64,4 +64,22 @@ test("camElevationFt formats a numeric elevation with its unit and drops everyth
   assert.strictEqual(camElevationFt("summit"), null, "junk is dropped, not printed as NaN′ or verbatim");
   assert.strictEqual(camElevationFt("0"), null);
   assert.strictEqual(camElevationFt("-40"), null);
+  // Audit #15: every production value is a bare digit string like this one,
+  // which the homepage tile printed as "11068" with no separator and no unit.
+  assert.strictEqual(camElevationFt("11068"), "11,068′");
+});
+
+test("camElevationText is the same reading spelled with ft, for JSON-LD and markdown", () => {
+  assert.strictEqual(camElevationText("11068"), "11,068 ft");
+  assert.strictEqual(camElevationText("11,000 ft"), "11,000 ft", "an already-formatted label is unchanged");
+  assert.strictEqual(camElevationText("6225ft"), "6,225 ft");
+  assert.strictEqual(camElevationText("8,500′"), "8,500 ft");
+  assert.strictEqual(camElevationText("850.4"), "850 ft");
+  for (const none of ["", "   ", null, "summit", "0", "-40"]) {
+    assert.strictEqual(camElevationText(none), null, `${JSON.stringify(none)} is not an elevation`);
+  }
+  // One parser: the two formats never disagree about whether a cell is usable.
+  for (const cell of ["9000", " 11450 ", "6,225 ft", "", "summit", "0", null]) {
+    assert.strictEqual(camElevationText(cell) === null, camElevationFt(cell) === null);
+  }
 });

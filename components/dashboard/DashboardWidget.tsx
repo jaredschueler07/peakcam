@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Camera, ChevronLeft, ChevronRight, Mountain } from "lucide-react";
 import { availableCameras, cameraPreview, cameraPreviews } from "@/lib/cam-preview";
-import { camDisplayName } from "@/lib/cam-name";
+import { camDisplayName, camElevationFt } from "@/lib/cam-name";
 import { isOffSeason } from "@/lib/map-utils";
 import { CONDITIONS_LABEL, conditionsText } from "@/lib/rating-labels";
 import { isModelEstimate } from "@/lib/snow-source";
@@ -118,6 +118,7 @@ function AutoCamFeed({
   const imgFailed = failedCamId === cam.id;
   const iframeLoaded = loadedIframeCamId === cam.id;
   const camName = camDisplayName(cam);
+  const elevation = camElevationFt(cam.elevation);
 
   // Auto-refresh live image & snapshot-backed (Brownrice, IPCamLive, Ozolio, TSV) feeds in-viewport
   const isLiveSnapshot =
@@ -223,9 +224,9 @@ function AutoCamFeed({
           >
             {camName}
           </div>
-          {cam.elevation && !compact && (
+          {elevation && !compact && (
             <div className="font-mono text-[9.5px] font-bold uppercase tracking-[0.12em] text-cream-50/75 truncate">
-              {cam.elevation.includes("ft") ? cam.elevation : `${cam.elevation} ft`}
+              {elevation}
             </div>
           )}
         </div>

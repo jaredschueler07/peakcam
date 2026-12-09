@@ -20,6 +20,7 @@ import type {
   Station,
 } from "./schema";
 import { CONDITIONS_RATING_LABEL } from "@/lib/rating-labels";
+import { camElevationText } from "@/lib/cam-name";
 import { pctOfNormalNullText } from "@/lib/resort-copy";
 
 // ── Source labels ────────────────────────────────────────────
@@ -156,8 +157,10 @@ export function camHealthLabel(cam: Pick<CamPublic, "live">): "live" | "down" | 
 }
 
 export function camLine(cam: CamPublic): string {
+  // The API field stays the operator's raw label ("11068"); text reads it as feet.
+  const elevation = camElevationText(cam.elevation);
   const bits: string[] = [
-    `**${cam.name}**${cam.elevation ? ` (${cam.elevation})` : ""}`,
+    `**${cam.name}**${elevation ? ` (${elevation})` : ""}`,
     `${camHealthLabel(cam)}${cam.lastCheckedAt ? ` as of ${formatInstant(cam.lastCheckedAt)}` : ""}`,
     cam.embedType,
   ];

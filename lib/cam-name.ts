@@ -67,16 +67,34 @@ export function withResolvedCamNames<T extends NameableCam>(cams: T[]): T[] {
  * so a naive `Number.isFinite` check printed "0′" for a blank cell, a plain
  * truthiness check printed "NaN′ elevation" for junk, and a surface that read
  * the column raw printed a unit-less "9000". One parser for every surface —
- * the resort page's captions and players and the hubs' featured-cam posters.
+ * the resort page's captions and players, the hubs' featured-cam posters, the
+ * homepage live-feed tiles and the dashboard cam widget.
  * The locale is pinned because these render inside `"use client"` components:
  * the server HTML and the browser's hydration pass must agree on the separator.
  */
 export function camElevationFt(elevation: Cam["elevation"]): string | null {
+  const feet = camElevationFeet(elevation);
+  return feet == null ? null : `${feet.toLocaleString("en-US")}′`;
+}
+
+/**
+ * The same reading for text surfaces (JSON-LD descriptions, the markdown
+ * alternates), where a prime mark reads as a stray quote: "11,068 ft".
+ * Blank and junk cells are null there too, so the caller drops the
+ * parenthesis instead of printing "(11068)" or "(summit)".
+ */
+export function camElevationText(elevation: Cam["elevation"]): string | null {
+  const feet = camElevationFeet(elevation);
+  return feet == null ? null : `${feet.toLocaleString("en-US")} ft`;
+}
+
+/** Whole feet from the free-text column; null for a blank, junk or non-positive cell. */
+function camElevationFeet(elevation: Cam["elevation"]): number | null {
   const raw = elevation?.trim();
   if (!raw) return null;
   const cleaned = raw.replace(/,/g, "").replace(/\s*(?:ft|′|')$/i, "").trim();
   if (!cleaned) return null;
   const feet = Number(cleaned);
   if (!Number.isFinite(feet) || feet <= 0) return null;
-  return `${Math.round(feet).toLocaleString("en-US")}′`;
+  return Math.round(feet);
 }

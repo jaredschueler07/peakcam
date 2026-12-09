@@ -68,6 +68,19 @@ test("live-feed tiles are visible in the server HTML", () => {
   assert.match(html, />Collins<\/h3>/);
 });
 
+// Audit #15: `cams.elevation` is free text; production holds bare digit
+// strings, which the tile printed raw ("11068", no separator, no unit).
+test("a live-feed tile prints the cam elevation through the shared formatter, or not at all", () => {
+  const tile = (elevation: string | null) => renderToStaticMarkup(createElement(LiveWebcams, { cams: [cam({ elevation })] }));
+  const pill = /<span class="mt-2 inline-block font-mono[^"]*">([^<]*)<\/span>/;
+  assert.equal(tile("11068").match(pill)?.[1], "11,068′");
+  assert.doesNotMatch(tile("11068"), />11068</);
+  assert.equal(tile("12,840").match(pill)?.[1], "12,840′");
+  for (const none of [null, "", "   ", "summit", "0"]) {
+    assert.doesNotMatch(tile(none), pill, `${JSON.stringify(none)} gets no pill`);
+  }
+});
+
 // Audit #12: BrowsePage renders the showcase slot twice (one copy per
 // breakpoint), so the section itself may carry nothing that has to be unique.
 // The two wrappers in BrowsePage hold the test ids.
