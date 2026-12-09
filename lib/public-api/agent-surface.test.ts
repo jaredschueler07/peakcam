@@ -13,6 +13,8 @@ import { ASK_SUGGESTIONS } from "@/lib/ask/answer";
 import { ASK_INTENTS } from "@/lib/ask/intents";
 import { RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
 import { buildOpenApiDocument, deprecationPolicyText } from "./openapi";
+import { computeConditions } from "@/lib/conditions-engine";
+import { serializeSnow } from "./serialize";
 
 // P9 block 1: the pure builders behind /api/v1/status, /api/v1/resorts/
 // search-index, /api/v1/batch, /.well-known/schemas, /llms-full.txt and
@@ -265,6 +267,33 @@ test("snow.rating is published with the rule it follows and the model-rounding c
   // Open-Meteo rows are rated on 0.1 in values and published as whole inches (scripts/model-sync.ts).
   assert.match(published, /`open_meteo` reports are rated on the model's 0\.1 in values, then published rounded to whole inches/);
   assert.ok(JSON.stringify(buildOpenApiDocument()).includes(RATING_RULE_SUMMARY), "the OpenAPI document lost the rule");
+});
+
+test("snow.rating says the percent-of-normal check still applies where snow.pctOfNormal is withheld", () => {
+  // A station with a 24 in base, no new snow and 1.5 in of SWE against a 3.0 in
+  // median: the engine rates on the raw 50 % (Poor), and the API withholds the
+  // percentage because SWE is under 2 in. A client applying "no percentage to
+  // check: depth alone" to the published fields would predict Fair.
+  const rated = computeConditions({
+    current: { snowDepthIn: 24, sweIn: 1.5, newSnow24h: 0, newSnow48h: 0 },
+    normals: { medianSweIn: 3.0, pctile10SweIn: null, pctile90SweIn: null },
+    history7d: { sweValues: [] },
+    forecast: { snowInchesNext48h: 0, maxHighTemp48h: 30 },
+  });
+  assert.equal(rated.pctOfNormal, 50);
+  assert.equal(rated.condRating, "poor");
+  const served = serializeSnow(
+    resort("thin-pack", "Thin Pack", { cond_rating: rated.condRating, snow_report: report({ base_depth: 24, new_snow_24h: 0, new_snow_48h: 0, swe_in: 1.5, pct_of_normal: rated.pctOfNormal, auto_cond_rating: rated.condRating }) }),
+  );
+  assert.equal(served?.pctOfNormal.value, null);
+  assert.equal(served?.rating, "poor");
+
+  const snow = buildJsonSchemas().snow as { properties: { rating: { description?: string } } };
+  const published = snow.properties.rating.description ?? "";
+  assert.ok(
+    published.includes(`${RATING_RULE_SUMMARY}. A station's rating still applies that percent-of-normal check whenever a raw percentage exists, even where \`snow.pctOfNormal\` is published as null (withheld as unreliable). `),
+    `snow.rating does not say the check outlives a withheld percentage: ${published}`,
+  );
 });
 
 test("recommendableToday says which rating gates the verdict, as its reason string does", () => {

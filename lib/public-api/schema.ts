@@ -80,7 +80,7 @@ export const SnowSchema = z
     trend7d: TrendMeasurementSchema,
     outlook: SnowOutlookSchema.nullable().describe("Derived short-term outlook from the conditions engine."),
     rating: ConditionRatingSchema.nullable().describe(
-      `PeakCam's conditions rating from the conditions engine, ${RATING_RULE_SUMMARY}. Two or more on-mountain reports in 24 h can move it one tier. \`open_meteo\` reports are rated on the model's 0.1 in values, then published rounded to whole inches. A different system from the Snow Score's \`score.rating\`: same four words, and the two may disagree on a given day. In prose: \`/methodology#conditions\`.`,
+      `PeakCam's conditions rating from the conditions engine, ${RATING_RULE_SUMMARY}. A station's rating still applies that percent-of-normal check whenever a raw percentage exists, even where \`snow.pctOfNormal\` is published as null (withheld as unreliable). Two or more on-mountain reports in 24 h can move it one tier. \`open_meteo\` reports are rated on the model's 0.1 in values, then published rounded to whole inches. A different system from the Snow Score's \`score.rating\`: same four words, and the two may disagree on a given day. In prose: \`/methodology#conditions\`.`,
     ),
     tags: z.array(z.string()).describe("Condition tags from the conditions engine, e.g. `powder`."),
     narrative: z.string().nullable().describe("One-paragraph plain-language conditions summary, when the report carries one."),
