@@ -212,6 +212,17 @@ test("summarizeNearby: missing report, non-finite numbers and unknown ratings be
   assert.equal(summarizeNearby([]).length, 0);
 });
 
+test("summarizeNearby: flags a weather-model row and adds nothing to a station row", () => {
+  const [model, station, unknown] = summarizeNearby([
+    { resort: full("model", { snow_report: { base_depth: 42, new_snow_24h: 6, source: "open_meteo" } }), miles: 1 },
+    { resort: full("station", { snow_report: { base_depth: 42, new_snow_24h: 6, source: "snotel" } }), miles: 2 },
+    { resort: full("unknown"), miles: 3 },
+  ]);
+  assert.equal(model.modelEstimate, true);
+  assert.equal("modelEstimate" in station, false);
+  assert.equal("modelEstimate" in unknown, false);
+});
+
 // ── Against the real catalogue ───────────────────────────────────────────────
 
 interface CsvResort extends NearbyResortLike {

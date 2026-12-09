@@ -17,6 +17,7 @@ import { SnowCams } from "@/components/home/SnowCams";
 import { PeakFooter } from "@/components/home/PeakFooter";
 import { FeatureShowcase } from "@/components/home/FeatureShowcase";
 import { pickShowcaseResort } from "@/lib/home-showcase";
+import { powderTickerRows } from "@/lib/powder-ticker";
 import type { ResortWithData } from "@/lib/types";
 
 export const revalidate = 3600;
@@ -102,12 +103,10 @@ export default async function Home() {
   // ahead, and ISR re-renders hourly so it tracks the calendar within a day.
   const freshness = homeSentence(resorts, openings, new Date());
 
-  // Build powder alerts for ticker — resorts with 8"+ fresh snow
-  const powderAlerts = resorts
-    .filter((r) => (r.snow_report?.new_snow_24h ?? 0) >= 8)
-    .sort((a, b) => (b.snow_report?.new_snow_24h ?? 0) - (a.snow_report?.new_snow_24h ?? 0))
-    .slice(0, 8)
-    .map((r) => ({ name: r.name.toUpperCase(), snow24h: r.snow_report!.new_snow_24h! }));
+  // One list for the ticker and the "Pow Day" banner: 8″ or more in the latest
+  // report, model rows flagged, resorts whose dates say they are not operating
+  // left out (lib/powder-ticker.ts).
+  const powderRows = powderTickerRows(resorts, openings, new Date());
 
   // Collect featured cams for the webcams section (first 4 embeddable healthy cams)
   const featuredCams = resorts
@@ -153,9 +152,10 @@ export default async function Home() {
           dangerouslySetInnerHTML={{ __html: JSON.stringify(resortListJsonLd) }}
         />
         <PeakHero resortCount={resorts.length} freshness={{ segments: freshness.segments }} />
-        <PowderTicker alerts={powderAlerts} />
+        <PowderTicker rows={powderRows} />
         <BrowsePage
           resorts={resorts}
+          powderRows={powderRows}
           radarFrames={radarFrames}
           featured={featured}
           afterFeatured={<FeatureShowcase resort={pickShowcaseResort(resorts, scoreIndex, new Date())} />}

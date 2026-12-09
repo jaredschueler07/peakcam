@@ -5,8 +5,11 @@ import Link from "next/link";
 import { Header } from "@/components/layout/Header";
 import { ConditionBadge } from "@/components/ui/Badge";
 import { isOffSeason, OFF_SEASON_COLOR } from "@/lib/map-utils";
+import { CONDITIONS_LABEL } from "@/lib/rating-labels";
 import { matchesResortSearch } from "@/lib/resort-search";
 import { recordBugAction } from "@/lib/bug-reports/client";
+import { isModelEstimate } from "@/lib/snow-source";
+import { ModelBadge } from "@/components/ui/ModelBadge";
 import type { ResortWithData } from "@/lib/types";
 
 type SortKey = "name" | "base" | "24h" | "48h" | "trails" | "lifts" | "conditions" | "pctNormal" | "trend";
@@ -176,6 +179,7 @@ export function SnowReportPage({ resorts }: { resorts: ResortWithData[] }) {
                   <ConditionBadge
                     rating={resort.cond_rating}
                     label={resort.cond_rating.charAt(0).toUpperCase() + resort.cond_rating.slice(1)}
+                    bare
                   />
                 );
                 return (
@@ -191,15 +195,13 @@ export function SnowReportPage({ resorts }: { resorts: ResortWithData[] }) {
                       >
                         {resort.name}
                       </Link>
-                      {snow.source === "open_meteo" && (
-                        <span
-                          className="ml-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-bark"
-                          title="Weather-model estimate (no nearby station)"
-                        >
-                          Model
-                        </span>
-                      )}
-                      <div className="mt-1 md:hidden">{ratingChip}</div>
+                      {isModelEstimate(snow.source) && <ModelBadge className="ml-1.5" />}
+                      {/* The Conditions column is hidden below md, so the phone row
+                          carries the name beside the chip; it wraps above it at 320px. */}
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 md:hidden">
+                        {!offSeason && <span className="pc-eyebrow" style={{ fontSize: 9.5 }}>{CONDITIONS_LABEL}</span>}
+                        {ratingChip}
+                      </div>
                     </td>
                     <td className="px-3 py-3 text-bark hidden sm:table-cell">{resort.state}</td>
                     <td className="px-3 py-3 text-right">

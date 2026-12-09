@@ -32,7 +32,7 @@ interface RestDoc {
 function restDocs(baseUrl: string): RestDoc[] {
   const api = `${baseUrl}/api/v1`;
   return [
-    { method: "GET", path: "/api/v1/resorts", summary: "Every active resort as a light row: headline snow numbers, source, rating, season status, cam counts.", example: `curl -s ${api}/resorts | jq '.resorts[:3]'`, schema: "resort-list" },
+    { method: "GET", path: "/api/v1/resorts", summary: "Every active resort as a light row: headline snow numbers, source, conditions rating, season status, cam counts.", example: `curl -s ${api}/resorts | jq '.resorts[:3]'`, schema: "resort-list" },
     { method: "GET", path: "/api/v1/resorts/search-index", summary: "Slug, name, aliases, state, country, lat/lon and page URL per resort, for client-side name matching. Cached a day.", example: `curl -s ${api}/resorts/search-index | jq '.resorts[] | select(.aliases | length > 0) | {slug, aliases}' | head -40`, schema: "search-index" },
     { method: "GET", path: "/api/v1/resorts/{slug}", summary: "One resort: location, latest snow report with per-field source and time, season, cams.", example: `curl -s ${api}/resorts/alta | jq '{name, snow: .snow.newSnow24h, season: .season.status}'`, schema: "resort" },
     { method: "GET", path: "/api/v1/resorts/{slug}/cams", summary: "The resort's cams with health, still URLs and their rendered timelapse clips (`timelapses`, when the clip table is served). Links only.", example: `curl -s ${api}/resorts/breckenridge/cams | jq '.cams[] | {name, live, stillUrl}'`, schema: "cams" },
@@ -60,7 +60,7 @@ export function buildLlmsFull(baseUrl: string = SITE_URL): string {
   const lines: string[] = [
     "# PeakCam — full guide for agents",
     "",
-    `> Live ski-resort snow reports, SNOTEL measurements, webcams, forecasts, season dates and powder rankings for about 300 resorts in the US, Canada, Chile and Argentina, as a REST API, an answer endpoint and markdown pages. Everything here is read-only, anonymous and free. Short form: ${baseUrl}/llms.txt.`,
+    `> Ski-resort snow reports, SNOTEL measurements, webcams, forecasts, season dates and powder rankings for about 300 resorts in the US, Canada, Chile and Argentina, as a REST API, an answer endpoint and markdown pages. Everything here is read-only, anonymous and free. Short form: ${baseUrl}/llms.txt.`,
     "",
     "## What the data is",
     "",
@@ -70,7 +70,7 @@ export function buildLlmsFull(baseUrl: string = SITE_URL): string {
     "- Season status comes from `resort_openings`: `open` once a resort-confirmed date has passed, `closed` before it, `unknown` when PeakCam has only a projection or no date. Never report a resort as open without a confirmed source.",
     "- The conditions contract (`/api/v1/resorts/{slug}/conditions`) wraps every field as `{value, source, observedAt, confidence, freshness: {tier, ageHours}}`. Sources: `snotel`, `station:<network>`, `operator` (the resort's own lift feed or confirmed date), `model`, `profile` (static catalogue fact), `derived`, `none`. Tiers: `live` (≤ 3 h, hourly source), `recent` (≤ 30 h), `estimated` (model), `stale` (> 30 h), `unknown`. `data.status` is OPEN only on a fresh operator feed or a confirmed opening date; otherwise CLOSED_TODAY, PRE_SEASON, OFF_SEASON or UNKNOWN, with `reasons`. When `depthDisagreement` is set, quote the measured base and name the operator's figure as theirs.",
     "- Percent of normal is SWE against the station's 1991–2020 median for the day of the water year, published only inside 10–300 % and above 2 in of SWE.",
-    "- The Snow Score (`score` on every resort row, `/api/v1/resorts/{slug}/score-components`) is a 0–100 number scored once a day from five weighted components: depth vs the station's normal (30), new snow over 7 days (25), the blended 7-day forecast (20), snow quality from freshness, temperature and the surface tags (15), and the operating status (10). Every component carries its points, maximum, a one-line basis and its source; the four-tier `rating` (great ≥ 75, good ≥ 55, fair ≥ 35, else poor) uses the same words as the conditions rating. `scoredBy` is always `algorithmic`: no editorial input. Quote the `tagline` with its date; rank with `/api/v1/snow-report?sort=score`.",
+    "- The Snow Score (`score` on every resort row, `/api/v1/resorts/{slug}/score-components`) is a 0–100 number scored once a day from five weighted components: depth vs the station's normal (30), new snow over 7 days (25), the blended 7-day forecast (20), snow quality from freshness, temperature and the surface tags (15), and the operating status (10). Every component carries its points, maximum, a one-line basis and its source; the four-tier `rating` (great ≥ 75, good ≥ 55, fair ≥ 35, else poor) uses the same words as the conditions rating. The two are separate systems and can disagree on the same day; when quoting, name the one you mean (\"conditions rating: fair\", \"Snow Score 78 of 100 (great)\"). `scoredBy` is always `algorithmic`: no editorial input. Quote the `tagline` with its date; rank with `/api/v1/snow-report?sort=score`.",
     `- Methodology: ${baseUrl}/methodology. Freshness guarantees: ${baseUrl}/methodology#freshness.`,
     "",
     "## Attribution and terms",

@@ -163,7 +163,7 @@ export default async function ResortHistoryPage({ params }: { params: Promise<{ 
             </p>
           </div>
           <div className="mt-3">
-            <SeasonCurveChart season={history.season} points={history.curve.points} band={history.curve.band} lastSeason={lastSeason} normalYears={history.curve.normalYears} recentYears={history.curve.recentYears} />
+            <SeasonCurveChart season={history.season} points={history.curve.points} band={history.curve.band} lastSeason={lastSeason} normalYears={history.curve.normalYears} recentYears={history.curve.recentYears} source={history.source} />
           </div>
         </section>
 
@@ -172,11 +172,11 @@ export default async function ResortHistoryPage({ params }: { params: Promise<{ 
             <h2 id="past-seasons-heading" className="font-display text-2xl font-black tracking-[-0.01em] text-ink">
               {history.pastSeasons.length ? `The last ${history.pastSeasons.length} seasons` : "Past seasons"}
             </h2>
-            <p className="text-sm text-bark">Measured snowfall, newest first. Powder day = {POWDER_DAY_IN} in. or more in a day.</p>
+            <p className="text-sm text-bark">{history.source === "snotel" ? "Measured snowfall" : history.source === "open_meteo" ? "Model-estimated snowfall" : "Snowfall"}, newest first. Powder day = {POWDER_DAY_IN} in. or more in a day.</p>
           </div>
           <div className="mt-3">
             {history.pastSeasons.length ? (
-              <PastSeasonsTable seasons={history.pastSeasons} threshold={POWDER_DAY_IN} showEnso={hemisphere === "north"} />
+              <PastSeasonsTable seasons={history.pastSeasons} threshold={POWDER_DAY_IN} showEnso={hemisphere === "north"} modelEstimated={history.source === "open_meteo"} />
             ) : (
               <div className="rounded-[18px] border-[1.5px] border-dashed border-ink/40 bg-cream-50 px-5 py-8 text-center text-[15.5px] text-ink">
                 No past seasons on file yet for {resort.name}; the daily archive fills in as the backfill runs.

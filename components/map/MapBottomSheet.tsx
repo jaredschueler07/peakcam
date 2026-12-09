@@ -7,6 +7,8 @@ import { useForecastTime } from "@/lib/use-forecast-time";
 import { hasFreshSnowForecast } from "@/lib/snow-forecast";
 import type { ResortWithData, ConditionRating } from "@/lib/types";
 import { isOffSeason, timeAgo, OFF_SEASON_COLOR } from "@/lib/map-utils";
+import { CONDITIONS_LABEL, conditionsTitle } from "@/lib/rating-labels";
+import { isModelEstimate } from "@/lib/snow-source";
 import { isDropInEnabled, isDropInResort } from "@/lib/drop-in-flag";
 const DropInLink = dynamic(() => import("@/components/drop-in/DropInLink"));
 import MapCamPreview from "./MapCamPreview";
@@ -79,6 +81,8 @@ export default function MapBottomSheet({
     resort.cond_rating.charAt(0).toUpperCase() + resort.cond_rating.slice(1);
   const offSeason = isOffSeason(resort.lat, new Date());
   const updated = timeAgo(snow?.updated_at);
+  // Spelled out, not the "Model" mark: a phone has no hover for its tooltip.
+  const sourceNote = isModelEstimate(snow?.source) ? "Model estimate" : null;
 
   const stats: { label: string; value: string; accent?: boolean }[] = [
     { label: "Base", value: snow?.base_depth != null ? `${snow.base_depth}"` : "—" },
@@ -142,11 +146,16 @@ export default function MapBottomSheet({
                   Off-season
                 </span>
               ) : (
-                <span
-                  className={`rounded-full border-[1.5px] px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.08em] leading-tight ${chipCls}`}
-                >
-                  {ratingLabel}
-                </span>
+                <>
+                  {/* Caption: the word below is the conditions rating, not the Snow Score. */}
+                  <span className="pc-eyebrow whitespace-nowrap" style={{ fontSize: 9.5 }}>{CONDITIONS_LABEL}</span>
+                  <span
+                    title={conditionsTitle(resort.cond_rating)}
+                    className={`rounded-full border-[1.5px] px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.08em] leading-tight ${chipCls}`}
+                  >
+                    {ratingLabel}
+                  </span>
+                </>
               )}
               {!offSeason && hasFreshSnowForecast(snow, forecastTime ?? NaN) && (
                 <span className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-ink bg-sky px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] leading-tight text-ink">
@@ -207,9 +216,9 @@ export default function MapBottomSheet({
             </button>
           </div>
 
-          {updated && (
+          {(updated || sourceNote) && (
             <p className="mt-3 text-center font-mono text-bark text-[10.5px] uppercase tracking-[0.1em]">
-              Updated {updated}
+              {[updated ? `Updated ${updated}` : null, sourceNote].filter(Boolean).join(" · ")}
             </p>
           )}
         </div>

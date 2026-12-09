@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getAllResorts } from "@/lib/supabase";
 import { getRadarFrames } from "@/lib/weather-radar";
 import { isOffSeason } from "@/lib/map-utils";
+import { isModelEstimate } from "@/lib/snow-source";
 import { FullPageMap } from "./FullPageMap";
 
 import { SITE_URL } from "@/lib/site";
@@ -45,7 +46,7 @@ export default async function MapPage() {
     <main id="main-content">
       {/* The map canvas carries no heading of its own; this is the page's one
           h1 for assistive tech and crawlers (the sr-only nav below is an h2). */}
-      <h1 className="sr-only">Ski Resort Map — Live Snow Conditions &amp; Webcams</h1>
+      <h1 className="sr-only">Ski Resort Map — Snow Conditions &amp; Webcams</h1>
       {/* Screen-reader equivalent for the map (WCAG 1.1.1). The MapLibre canvas
           (and the whole client-only FullPageMap subtree) exposes no accessible
           representation of its markers, so this server component renders the
@@ -64,7 +65,7 @@ export default async function MapPage() {
                   {r.name} — {r.region}, {r.state}.{" "}
                   {off
                     ? "Off-season."
-                    : `${r.cond_rating} conditions${base != null ? `, ${base} inch base` : ""}.`}
+                    : `${r.cond_rating} conditions${base != null ? `, ${base} inch base${isModelEstimate(r.snow_report?.source) ? " (model estimate)" : ""}` : ""}.`}
                 </a>
               </li>
             );

@@ -10,6 +10,8 @@ import { HubAlertCta } from "@/components/hubs/HubAlertCta";
 import { HubResortTable } from "@/components/hubs/HubResortTable";
 import { HubFeaturedCams } from "@/components/hubs/HubFeaturedCams";
 import { HubLineup, type LineupOption } from "@/components/hubs/HubLineup";
+import { ModelBadge } from "@/components/ui/ModelBadge";
+import { isModelEstimate } from "@/lib/snow-source";
 import { HubFaq } from "@/components/hubs/HubFaq";
 import { HubLinks } from "@/components/hubs/HubLinks";
 import {
@@ -148,6 +150,7 @@ export default async function HubPage({ params }: { params: Params }) {
     region: resort.region || null,
     baseIn: resort.snow_report?.base_depth ?? null,
     newSnow24hIn: resort.snow_report?.new_snow_24h ?? null,
+    modelEstimate: isModelEstimate(resort.snow_report?.source),
     camCount: resort.cams.filter((cam) => cam.is_active).length,
   }));
   const paragraphs = buildHubParagraphs(hub, resorts, now);
@@ -272,6 +275,7 @@ export default async function HubPage({ params }: { params: Params }) {
                 <span className="font-mono font-bold tabular-nums">
                   +{r.snow_report!.new_snow_24h}&quot;
                 </span>
+                {isModelEstimate(r.snow_report!.source) && <>{" "}<ModelBadge short tone="cream" /></>}
               </Link>
             ))}
           </div>

@@ -1,6 +1,7 @@
 import { getAllResorts } from "@/lib/supabase";
 import { SITE_URL } from "@/lib/site";
 import { HUB_BASE_PATH, hubPath, listHubs } from "@/lib/hubs";
+import { llmsResortLine } from "@/lib/llms-txt";
 
 // llms.txt (https://llmstxt.org): a markdown map of the site written for LLM
 // crawlers and answer engines. Regenerated with the rest of the static site
@@ -25,17 +26,7 @@ export async function GET(): Promise<Response> {
       const lines = byState
         .get(state)!
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map((r) => {
-          const snow = r.snow_report;
-          const facts: string[] = [];
-          if (snow?.base_depth != null) facts.push(`${snow.base_depth}" base`);
-          if (snow?.new_snow_24h != null && snow.new_snow_24h > 0)
-            facts.push(`${snow.new_snow_24h}" new in 24h`);
-          const camCount = r.cams.filter((c) => c.is_active).length;
-          if (camCount > 0) facts.push(`${camCount} live webcam${camCount === 1 ? "" : "s"}`);
-          const detail = facts.length ? `: ${facts.join(", ")}` : "";
-          return `- [${r.name}](${SITE_URL}/resorts/${r.slug})${detail}`;
-        })
+        .map((r) => llmsResortLine(r, SITE_URL))
         .join("\n");
       return `### ${state}\n\n${lines}`;
     })
@@ -74,7 +65,7 @@ often quote their upper mountain). Full details: ${SITE_URL}/methodology
 - OpenAPI 3.1: ${SITE_URL}/api/v1/openapi.json — JSON Schemas per shape: ${SITE_URL}/.well-known/schemas
 - API catalog (RFC 9727): ${SITE_URL}/.well-known/api-catalog
 - Markdown alternates: ${SITE_URL}/index.md and ${SITE_URL}/resorts/{slug}/index.md (also rel="alternate" in each HTML page's Link header)
-- Per-resort subpages: ${SITE_URL}/resorts/{slug}/snow-report (measured numbers, 7-day history, forecast) and ${SITE_URL}/resorts/{slug}/webcams (every cam with health and archived frames), each with its own /index.md
+- Per-resort subpages: ${SITE_URL}/resorts/{slug}/snow-report (today's numbers with their source, 7-day history, forecast) and ${SITE_URL}/resorts/{slug}/webcams (every cam with health and archived frames), each with its own /index.md
 - Powder feed per resort (Atom): ${SITE_URL}/resorts/{slug}/powder.xml
 - Custom GPT instructions (Actions from the OpenAPI document): ${SITE_URL}/gpt-instructions.md
 - Rate limit: 60 requests per minute per IP on /api/v1; the edge answers a plain-text 403 past it. Cache-Control is honest: poll no faster than every 15 minutes.
@@ -84,15 +75,15 @@ often quote their upper mountain). Full details: ${SITE_URL}/methodology
 
 - [Snow Report](${SITE_URL}/snow-report): every resort's base depth, fresh snow, and conditions in one sortable table — the fastest answer to "where is the snow right now"
 - [Snowpack percent of normal](${SITE_URL}/snow-report/percent-of-normal): SNOTEL-fed resorts ranked by snow water equivalent against the station's 1991–2020 median, dated to the reading; listed only above 2 in. of SWE and inside the 10–300% band
-- [Resort Map](${SITE_URL}/map): interactive map of all resorts with live snow data and weather radar
+- [Resort Map](${SITE_URL}/map): interactive map of all resorts with current snow data and weather radar
 - [Compare](${SITE_URL}/compare): side-by-side conditions for any set of resorts
 - [About](${SITE_URL}/about): what PeakCam is and where the data comes from
 - [Methodology](${SITE_URL}/methodology): how the numbers are measured — SNOTEL telemetry, quality control, 30-year normals, and the user-report blend
 
 ## Webcams by state and region
 
-Hub pages for every state, province, country and mountain region PeakCam covers: a live
-summary (resorts tracked, deepest base, most new snow in 24h, best rating, last data sync),
+Hub pages for every state, province, country and mountain region PeakCam covers: a current
+summary (resorts tracked, deepest base, most new snow in 24h, best conditions rating, last data sync),
 every resort ranked by base depth with its cam count, featured live cams, a data-derived
 overview and an FAQ. Index: ${SITE_URL}${HUB_BASE_PATH}
 

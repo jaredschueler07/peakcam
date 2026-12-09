@@ -53,7 +53,7 @@ function toNlweb(answer: AskAnswerPublic, queryId: string) {
         name: `${r.name} — PeakCam`,
         site: SITE,
         score: 90,
-        description: `${r.name} on PeakCam: latest measured snow, season status and webcams.`,
+        description: `${r.name} on PeakCam: latest snow report, season status and webcams.`,
         schema_object: { "@context": "https://schema.org", "@type": "SkiResort", name: r.name, url: r.canonicalUrl },
       });
     }

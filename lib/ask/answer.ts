@@ -239,7 +239,7 @@ function timelineSentence(doc: { name: string; hours: number; frameCount: number
 }
 
 const ALERTS_SENTENCE =
-  `PeakCam powder alerts are free: register an e-mail, a webhook (Standard Webhooks, signed) or subscribe to the Atom and iCal feeds on ${SITE_URL}/alerts/manage; the threshold is 8 in. in 24 h, measured or forecast, checked daily at 13:00 UTC.`;
+  `PeakCam powder alerts are free: register an e-mail, a webhook (Standard Webhooks, signed) or subscribe to the Atom and iCal feeds on ${SITE_URL}/alerts/manage; the threshold is 8 in. in 24 h, in the latest snow report or the forecast, checked daily at 13:00 UTC.`;
 
 // ── Citations ────────────────────────────────────────────────
 

@@ -130,7 +130,7 @@ export function buildOpenApiDocument(baseUrl: string = SITE_URL): JsonObject {
     info: {
       title: "PeakCam Public API",
       version: PUBLIC_API_VERSION,
-      summary: "Live ski-resort snow conditions and webcams with per-field provenance.",
+      summary: "Ski-resort snow conditions and webcams with per-field provenance.",
       description: [
         "Read-only JSON for the resorts PeakCam tracks across North and South America: latest snow report (base depth, 24/48 h new snow, SWE, percent of the 30-year normal, 7-day trend), season status, and webcams with a still image where one exists.",
         "",
@@ -174,7 +174,7 @@ export function buildOpenApiDocument(baseUrl: string = SITE_URL): JsonObject {
           operationId: "listResorts",
           tags: ["resorts"],
           summary: "List every active resort with headline snow numbers",
-          description: "Alphabetical by default; `sort=score` puts the highest Snow Score first. One row per resort with base depth and new snow, the report source, rating, today's Snow Score (`score`, P7), season status and cam counts. Fetch `/resorts/{slug}` for provenance per field, the season detail and the cam list.",
+          description: "Alphabetical by default; `sort=score` puts the highest Snow Score first. One row per resort with base depth and new snow, the report source, conditions rating, today's Snow Score (`score`, P7), season status and cam counts. Fetch `/resorts/{slug}` for provenance per field, the season detail and the cam list.",
           parameters: [{ name: "sort", in: "query", description: "`name` (default) or `score` (today's Snow Score, unscored resorts last).", schema: { type: "string", enum: ["name", "score"], default: "name" } }],
           responses: { "200": jsonResponse("The resort list.", "ResortList"), "400": ERROR_400, "403": ERROR_403 },
         },

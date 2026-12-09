@@ -1,6 +1,8 @@
 import { ImageResponse } from "next/og";
 import { getResortBySlug, getLatestArchivedStill } from "@/lib/supabase";
 import { isOffSeason, OFF_SEASON_COLOR, parseConditionsString } from "@/lib/map-utils";
+import { CONDITIONS_LABEL } from "@/lib/rating-labels";
+import { formatMountainTime, isModelEstimate } from "@/lib/quotable";
 import type { CamTimelineFrame } from "@/lib/cam-timeline";
 
 export const runtime = "nodejs";
@@ -43,6 +45,14 @@ export default async function OgImage({
       : (COND_COLOR[resort.cond_rating] ?? "#60C8FF")
     : "#60C8FF";
   const snow = resort?.snow_report;
+  // The card is cached by social platforms for days, so it never says "live"
+  // or "real-time" about snow: the subtitle names the source of the numbers
+  // and dates the report, and a weather-model estimate is marked on each one.
+  const est = isModelEstimate(snow?.source) ? " · EST." : "";
+  const reportedAt = snow ? formatMountainTime(snow.updated_at) : "";
+  const snowSource = !snow
+    ? ""
+    : ` · ${snow.source === "snotel" ? "SNOTEL station snow report" : isModelEstimate(snow.source) ? "Weather-model snow estimate" : "Snow report"}${reportedAt ? ` · as of ${reportedAt}` : ""}`;
 
   const { tags, narrative } = parseConditionsString(snow?.conditions);
   const conditionsNarrative = narrative || (tags.length > 0 ? tags.join(" · ") : null);
@@ -219,7 +229,7 @@ export default async function OgImage({
                   display: "flex",
                 }}
               >
-                {resort.cams.length} live cam{resort.cams.length !== 1 ? "s" : ""} · Real-time snow data
+                {`${resort.cams.length} webcam${resort.cams.length !== 1 ? "s" : ""}${snowSource}`}
               </div>
             </div>
           ) : (
@@ -247,7 +257,18 @@ export default async function OgImage({
             borderTop: "1px solid #1A2840",
           }}
         >
-          {/* Condition badge */}
+          {/* Condition badge, captioned like the stats beside it: the Snow
+              Score uses the same four words (lib/rating-labels.ts). A caption
+              adds no width; "CONDITIONS: FAIR" inline adds 126px to a row
+              that is already full for a median-length narrative. */}
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", flexShrink: 0 }}>
+            {resort && !offSeason && (
+              <div
+                style={{ fontSize: 11, color: "#4A6480", letterSpacing: "0.12em", marginBottom: 5, display: "flex" }}
+              >
+                {CONDITIONS_LABEL.toUpperCase()}
+              </div>
+            )}
           <div
             style={{
               display: "flex",
@@ -262,6 +283,7 @@ export default async function OgImage({
             }}
           >
             {resort ? (offSeason ? "OFF-SEASON" : resort.cond_rating.toUpperCase()) : "LIVE CAMS"}
+          </div>
           </div>
 
           {/* Base depth */}
@@ -278,7 +300,7 @@ export default async function OgImage({
               <div
                 style={{ fontSize: 11, color: "#4A6480", letterSpacing: "0.12em", display: "flex" }}
               >
-                BASE
+                {`BASE${est}`}
               </div>
               <div
                 style={{ fontSize: 26, fontWeight: 800, color: "#E8F0F8", lineHeight: 1.1, display: "flex" }}
@@ -302,7 +324,7 @@ export default async function OgImage({
               <div
                 style={{ fontSize: 11, color: "#4A6480", letterSpacing: "0.12em", display: "flex" }}
               >
-                NEW 24H
+                {`NEW 24H${est}`}
               </div>
               <div
                 style={{ fontSize: 26, fontWeight: 800, color: "#60C8FF", lineHeight: 1.1, display: "flex" }}
@@ -359,29 +381,6 @@ export default async function OgImage({
               </div>
             </div>
           )}
-
-          {/* Spacer + live indicator */}
-          <div
-            style={{
-              marginLeft: "auto",
-              display: "flex",
-              alignItems: "center",
-              gap: 8,
-            }}
-          >
-            <div
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: "50%",
-                background: "#2ECC8F",
-                display: "flex",
-              }}
-            />
-            <div style={{ fontSize: 13, color: "#2ECC8F", letterSpacing: "0.1em", display: "flex" }}>
-              LIVE
-            </div>
-          </div>
         </div>
       </div>
     ),

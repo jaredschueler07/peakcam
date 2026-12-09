@@ -301,3 +301,102 @@ test("schema description uses the narrative half of conditions with one period",
     "Live webcams and snow conditions at Testline Peak, Colorado.",
   );
 });
+
+test("schema description labels a weather-model base depth and leaves a station one alone", () => {
+  const model = makeResort({
+    snotel_station_id: null,
+    snow_report: makeSnow({ source: "open_meteo", conditions: "powder,fresh" }),
+  });
+  assert.equal(buildResortSchemaDescription(model), "Testline Peak — 62″ base depth (model estimate). 2 live webcams available.");
+  assert.doesNotMatch(buildResortSchemaDescription(makeResort()), /model estimate/);
+});
+
+test("a model row is never called measured, sensor history or snow that fell", () => {
+  const model = makeResort({
+    snotel_station_id: null,
+    state: "BC",
+    country: "CA",
+    region: "Coast Mountains",
+    snow_report: makeSnow({ source: "open_meteo", base_depth: 68, new_snow_24h: 10, trend_7d: "rising", pct_of_normal: null, swe_in: null, trails_open: null, trails_total: null }),
+  });
+  const [p1, p2] = buildAboutParagraphs(model, WINTER);
+  assert.match(p1, /Snow figures on this page are weather-model estimates, not ground-sensor readings\.$/);
+  assert.equal(
+    p2,
+    "The weather model puts the base depth at 68 inches. It estimates 10 inches of new snow in the last 24 hours. Model estimates show the snowpack has been building over the past week.",
+  );
+  assert.doesNotMatch(p2, /measured|sensor|fell/i);
+
+  // No base depth: the new-snow sentence names its subject itself.
+  const noBase = makeResort({ ...model, snow_report: makeSnow({ ...model.snow_report!, base_depth: null }) });
+  assert.match(buildAboutParagraphs(noBase, WINTER)[1], /^The weather model estimates 10 inches of new snow in the last 24 hours\./);
+
+  const now = buildResortFaq(model, WINTER).find((f) => /have right now\?$/.test(f.question))!;
+  assert.equal(
+    now.answer,
+    "A weather model puts Testline Peak's base depth at 68 inches. It estimates 10 inches of new snow in the last 24 hours. The figures are weather-model estimates, updated every six hours.",
+  );
+  assert.doesNotMatch(now.answer, /measured|sensor|fell/i);
+
+  // Off-season, a late base from the model is an estimate, not a reading.
+  const late = buildResortFaq(model, SUMMER).find((f) => /have right now\?$/.test(f.question))!;
+  assert.match(late.answer, /The latest model estimate still shows a 68 inches base/);
+});
+
+test("a station row keeps the measured wording, and a row from neither source claims neither", () => {
+  const [, station] = buildAboutParagraphs(makeResort({ snow_report: makeSnow({ trails_open: null, trails_total: null, pct_of_normal: null }) }), WINTER);
+  assert.equal(
+    station,
+    "The measured base depth is 62 inches. 7 inches of new snow fell in the last 24 hours. Sensor history shows the snowpack has been building over the past week.",
+  );
+  const stationNow = buildResortFaq(makeResort(), WINTER).find((f) => /have right now\?$/.test(f.question))!;
+  assert.match(stationNow.answer, /^Testline Peak has a measured base depth of 62 inches\. 7 inches fell in the last 24 hours\./);
+
+  const manual = makeResort({ snotel_station_id: null, snow_report: makeSnow({ source: "manual", trails_open: null, trails_total: null, pct_of_normal: null }) });
+  const [, other] = buildAboutParagraphs(manual, WINTER);
+  assert.equal(
+    other,
+    "The reported base depth is 62 inches. 7 inches of new snow is reported in the last 24 hours. Recent reports show the snowpack has been building over the past week.",
+  );
+  assert.doesNotMatch(other, /measured|sensor|fell|model/i);
+  const manualNow = buildResortFaq(manual, WINTER).find((f) => /have right now\?$/.test(f.question))!;
+  assert.match(manualNow.answer, /^Testline Peak has a reported base depth of 62 inches\. 7 inches of new snow is reported in the last 24 hours\./);
+});
+
+// ── FAQ "right now": the provenance sentence follows the report, not the resort ──
+
+test("the right-now answer ends on the provenance of the report it quotes", () => {
+  const rightNow = (r: ResortWithData) => buildResortFaq(r, WINTER).find((f) => /have right now\?$/.test(f.question))!.answer;
+  const bare = { trails_open: null, trails_total: null, pct_of_normal: null, swe_in: null };
+
+  // Station resort, station report: the wording that shipped before the audit, byte for byte.
+  assert.equal(
+    rightNow(makeResort({ snow_report: makeSnow(bare) })),
+    "Testline Peak has a measured base depth of 62 inches. 7 inches fell in the last 24 hours. The reading comes from the assigned NRCS station and updates every six hours.",
+  );
+  assert.equal(
+    rightNow(makeResort()),
+    "Testline Peak has a measured base depth of 62 inches. 7 inches fell in the last 24 hours. Snow water equivalent is 112% of this station's 1991–2020 median for today's date. The reading comes from the assigned NRCS station and updates every six hours.",
+  );
+
+  // A hand-entered, resort-published or pipeline row is neither a model estimate nor a station reading.
+  for (const source of ["manual", "resort", "pipeline"] as const) {
+    const answer = rightNow(makeResort({ snotel_station_id: null, snow_report: makeSnow({ ...bare, source }) }));
+    assert.equal(
+      answer,
+      "Testline Peak has a reported base depth of 62 inches. 7 inches of new snow is reported in the last 24 hours. Reports update every six hours.",
+      source,
+    );
+    assert.doesNotMatch(answer, /model|sensor|measured|station|fell/i, source);
+    // The same row at a resort that has a station assigned still did not come from it.
+    assert.equal(rightNow(makeResort({ snow_report: makeSnow({ ...bare, source }) })), answer, `${source} at a station resort`);
+  }
+
+  // A station resort whose latest report fell back to the weather model: every sentence says model.
+  const fallback = rightNow(makeResort({ snow_report: makeSnow({ ...bare, source: "open_meteo" }) }));
+  assert.equal(
+    fallback,
+    "A weather model puts Testline Peak's base depth at 62 inches. It estimates 7 inches of new snow in the last 24 hours. The figures are weather-model estimates, updated every six hours.",
+  );
+  assert.doesNotMatch(fallback, /NRCS|station|reading|measured|sensor|fell/i);
+});

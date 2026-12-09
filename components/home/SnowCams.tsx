@@ -12,6 +12,8 @@ import { camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
 import { cameraPreview } from "@/lib/cam-preview";
 import { entranceMotionProps } from "@/lib/motion-entrance";
 import { trackCamPlayed } from "@/lib/posthog";
+import { isModelEstimate } from "@/lib/snow-source";
+import { ModelBadge } from "@/components/ui/ModelBadge";
 
 interface SnowCam {
   cam: Cam;
@@ -255,6 +257,9 @@ function SnowCamCard({
               <div className="font-mono text-bark text-[10.5px] tabular-nums mt-0.5">
                 {snow.base_depth}″ base
               </div>
+            )}
+            {isModelEstimate(snow?.source) && (snow?.base_depth != null || (snow?.new_snow_24h ?? 0) > 0) && (
+              <ModelBadge className="block mt-0.5" />
             )}
           </div>
         </div>

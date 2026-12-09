@@ -29,6 +29,7 @@ import {
   resortBounds,
   seasonalDefaultViewState,
   OFF_SEASON_COLOR,
+  MODEL_MARKER_PREFIX,
 } from "@/lib/map-utils";
 import { PC_BARK, PC_BARK_DK } from "@/lib/theme-tokens";
 import MapPopupCard from "./MapPopupCard";
@@ -284,6 +285,8 @@ export default function MapView({
 
   // ── Metric-dependent text field expression ──────────────────────
 
+  // A weather-model number is prefixed "~" (MODEL_MARKER_PREFIX; the legend
+  // explains it) so it does not read as a station value until the pin is tapped.
   const textFieldExpr = useMemo(() => {
     const forMetric = (() => {
       switch (metric) {
@@ -291,14 +294,14 @@ export default function MapView({
           return [
             "case",
             ["!=", ["get", "baseDepth"], null],
-            ["concat", ["to-string", ["get", "baseDepth"]], '"'],
+            ["concat", ["case", ["get", "modelEstimate"], MODEL_MARKER_PREFIX, ""], ["to-string", ["get", "baseDepth"]], '"'],
             "—",
           ];
         case "snow24h":
           return [
             "case",
             ["!=", ["get", "snow24h"], null],
-            ["concat", ["to-string", ["get", "snow24h"]], '"'],
+            ["concat", ["case", ["get", "modelEstimate"], MODEL_MARKER_PREFIX, ""], ["to-string", ["get", "snow24h"]], '"'],
             "—",
           ];
         case "conditions":

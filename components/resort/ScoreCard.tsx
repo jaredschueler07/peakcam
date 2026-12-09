@@ -12,6 +12,7 @@ import Link from "next/link";
 import type { ConditionRating } from "@/lib/types";
 import type { ResortScoreHistoryPublic } from "@/lib/public-api/schema";
 import { SCORE_COMPONENT_IDS, SCORE_COMPONENT_LABELS } from "@/lib/score";
+import { SNOW_SCORE_LABEL, scoreVsConditionsNote, snowScoreTitle } from "@/lib/rating-labels";
 
 const RING_STROKE: Record<ConditionRating, string> = {
   great: "text-great",
@@ -132,10 +133,16 @@ export interface ScoreCardProps {
   doc: ResortScoreHistoryPublic;
   /** The resort name, for the unavailable copy. */
   resortName: string;
+  /**
+   * The resort's conditions rating (the hero chip), when it is showing. The
+   * score's word comes from a different system, so when the two words differ
+   * the card says so; null or absent (off-season, no rating) prints no note.
+   */
+  conditionsRating?: ConditionRating | null;
 }
 
 /** The full card: ring, rating, tagline, components and sparkline. Renders a short note when there is no score yet. */
-export function ScoreCard({ doc, resortName }: ScoreCardProps) {
+export function ScoreCard({ doc, resortName, conditionsRating = null }: ScoreCardProps) {
   const today = doc.today;
   if (!today) {
     if (!doc.available) return null;
@@ -152,9 +159,9 @@ export function ScoreCard({ doc, resortName }: ScoreCardProps) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="pc-eyebrow" style={{ color: "var(--pc-bark)" }}>
-              PeakCam Snow Score
+              {`PeakCam ${SNOW_SCORE_LABEL}`}
             </span>
-            <span className={`inline-flex items-center rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-[0.08em] ${CHIP[today.rating]}`} data-testid="score-rating">
+            <span className={`inline-flex items-center rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-[0.08em] ${CHIP[today.rating]}`} data-testid="score-rating" title={snowScoreTitle(today.score, today.rating, today.date)}>
               {today.rating}
             </span>
             <span className="font-mono text-[11px] text-bark">{today.date}</span>
@@ -162,6 +169,15 @@ export function ScoreCard({ doc, resortName }: ScoreCardProps) {
           <p className="mt-2 text-[15px] leading-snug text-ink" data-testid="score-tagline">
             {today.tagline}
           </p>
+          {conditionsRating && conditionsRating !== today.rating && (
+            <p className="mt-2 text-[12px] leading-snug text-bark-dk" data-testid="score-vs-conditions">
+              {scoreVsConditionsNote(conditionsRating)}{" "}
+              <Link href="/methodology#score" className="underline underline-offset-2 hover:text-ink">
+                How the two differ
+              </Link>
+              .
+            </p>
+          )}
           <details className="mt-3 group">
             <summary className="cursor-pointer select-none font-mono text-[12px] font-bold uppercase tracking-[0.1em] text-ink underline decoration-alpen/60 decoration-2 underline-offset-[3px] hover:decoration-alpen">
               Why {today.score}? The five components

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { getAllResorts } from "@/lib/supabase";
 import { SEASON_PASSES } from "@/lib/resort-profile";
 import { PASS_BASE_PATH, PASS_INFO, buildPassPage, passPath } from "@/lib/passes";
-import { inches } from "@/lib/quotable";
+import { inches, isModelEstimate } from "@/lib/quotable";
 import { SITE_URL } from "@/lib/site";
 import { Header } from "@/components/layout/Header";
 import { PeakFooter } from "@/components/home/PeakFooter";
@@ -51,10 +51,10 @@ export default async function PassesIndexPage() {
       <Header showSearch={false} />
       <main id="main-content" className="mx-auto max-w-4xl px-4 py-10 sm:px-5 md:py-12">
         <HubBreadcrumb items={[{ label: "Home", href: "/" }, { label: "Season passes" }]} />
-        <p className="pc-eyebrow mb-3 mt-6">Five passes · measured snow</p>
+        <p className="pc-eyebrow mb-3 mt-6">Five passes · today&rsquo;s snow</p>
         <h1 className="font-display text-4xl font-black leading-[0.95] tracking-[-0.02em] text-ink md:text-5xl">Snow report by season pass</h1>
         <p className="mt-5 max-w-2xl text-lg text-bark">
-          Every resort PeakCam tracks, grouped by the pass that covers it, ranked by what the station measures today. Membership comes from each operator&rsquo;s published resort list; PeakCam sells nothing.
+          Every resort PeakCam tracks, grouped by the pass that covers it, ranked by today&rsquo;s base depth, station-measured or model-estimated as labeled. Membership comes from each operator&rsquo;s published resort list; PeakCam sells nothing.
         </p>
         <ol className="mt-10 space-y-4" aria-label="Season passes">
           {pages.map((p) => {
@@ -69,7 +69,7 @@ export default async function PassesIndexPage() {
                 </h2>
                 <p className="mt-1 text-[15px] leading-relaxed text-ink/85">{PASS_INFO[p.info.pass].blurb}</p>
                 <p className="mt-2 text-sm text-bark">
-                  {lead ? `Deepest base: ${lead.name}, ${inches(lead.baseIn!)}.` : p.count ? "No resort on this pass has a report yet." : "No resort on PeakCam names this pass yet."}
+                  {lead ? `Deepest base: ${lead.name}, ${inches(lead.baseIn!)}${isModelEstimate(lead.source) ? " (model estimate)" : ""}.` : p.count ? "No resort on this pass has a report yet." : "No resort on PeakCam names this pass yet."}
                 </p>
               </li>
             );

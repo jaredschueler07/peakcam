@@ -18,6 +18,7 @@
 
 import { z } from "zod";
 import { ASK_INTENTS } from "@/lib/ask/intents";
+import { RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
 import { CONDITIONS_SCHEMA_VERSION, CONDITION_FIELD_NAMES, FIELD_SOURCES, FRESHNESS_TIERS, RESORT_STATUSES } from "@/lib/conditions-contract";
 
 export const PUBLIC_API_VERSION = "1.1.0";
@@ -78,7 +79,9 @@ export const SnowSchema = z
     ),
     trend7d: TrendMeasurementSchema,
     outlook: SnowOutlookSchema.nullable().describe("Derived short-term outlook from the conditions engine."),
-    rating: ConditionRatingSchema.nullable().describe("PeakCam's overall conditions rating."),
+    rating: ConditionRatingSchema.nullable().describe(
+      `PeakCam's conditions rating from the conditions engine, ${RATING_RULE_SUMMARY}. A station's rating still applies that percent-of-normal check whenever a raw percentage exists, even where \`snow.pctOfNormal\` is published as null (withheld as unreliable). Two or more on-mountain reports in 24 h can move it one tier. \`open_meteo\` reports are rated on the model's 0.1 in values, then published rounded to whole inches. A different system from the Snow Score's \`score.rating\`: same four words, and the two may disagree on a given day. In prose: \`/methodology#conditions\`.`,
+    ),
     tags: z.array(z.string()).describe("Condition tags from the conditions engine, e.g. `powder`."),
     narrative: z.string().nullable().describe("One-paragraph plain-language conditions summary, when the report carries one."),
     reportedAt: z.string().nullable().describe("ISO-8601 instant of the latest report."),
@@ -391,7 +394,7 @@ export const ResortScoreSchema = z
   .object({
     date: z.string().describe("YYYY-MM-DD the score is for (Mountain-time day of the scoring run)."),
     score: z.number().int().min(0).max(100),
-    rating: ConditionRatingSchema.describe("The score's four-tier label: great ≥ 75, good ≥ 55, fair ≥ 35, else poor."),
+    rating: ConditionRatingSchema.describe("The score's four-tier label: great ≥ 75, good ≥ 55, fair ≥ 35, else poor. A different system from the conditions `rating`; the two may disagree."),
     tagline: z.string().describe("Dated sentence to quote: the score, its rating and the components strongest first."),
     components: ScoreComponentsSchema,
     scoredBy: z.literal("algorithmic").describe("Always `algorithmic`: a fixed function of measured and modelled inputs, never an editorial call."),
@@ -403,7 +406,7 @@ export const ScoreLightSchema = z
   .object({
     date: z.string().describe("YYYY-MM-DD."),
     score: z.number().int().min(0).max(100),
-    rating: ConditionRatingSchema,
+    rating: ConditionRatingSchema.describe("The score's four-tier label (great ≥ 75, good ≥ 55, fair ≥ 35, else poor); not the conditions rating."),
   })
   .register(publicApiRegistry, { id: "ScoreLight", description: "A score without its components: list rows and the 30-day history." });
 
@@ -515,7 +518,7 @@ export const ResortLightSchema = z
         measuredAt: z.string().nullable(),
       })
       .nullable(),
-    rating: ConditionRatingSchema.nullable(),
+    rating: ConditionRatingSchema.nullable().describe("The conditions rating (the same value as `snow.rating` on the resort document). A different system from the Snow Score's `score.rating`; the two may disagree."),
     score: ScoreLightSchema.nullable().optional().describe("Today's Snow Score (P7); null before the first scoring run, absent when the table is not served. Components at `/resorts/{slug}/score-components`."),
     seasonStatus: SeasonStatusSchema,
     camCount: z.number().int(),
@@ -1141,7 +1144,7 @@ export const DepthDisagreementSchema = z
 export const ConditionsContractSchema = z
   .object({
     status: ConditionStatusFieldSchema,
-    recommendableToday: z.boolean().describe("True only when the status is OPEN on a usable source, a current base depth is on file and the rating is not poor."),
+    recommendableToday: z.boolean().describe("True only when the status is OPEN on a usable source, a current base depth is on file and the conditions rating is not poor."),
     reasons: z.array(z.string()).describe("Why the status and the verdict came out as they did, in order; quote them."),
     liftDay: z
       .object({

@@ -386,6 +386,12 @@ export interface SnowReportMarkdownExtras extends MarkdownPageOptions {
   forecast: readonly WeatherPeriod[] | null;
   /** Unflagged on-mountain user reports in the last 48 hours. */
   userReportCount48h: number;
+  /**
+   * False for a resort with no assigned station, whose numbers are
+   * weather-model estimates: the H1 then says "model-estimated conditions",
+   * like the HTML page's title. Omitted → read from the report's own source.
+   */
+  measured?: boolean;
 }
 
 function degrees(value: number | null | undefined): string {
@@ -430,8 +436,9 @@ export function snowReportMarkdown(resort: ResortPublic, extras: SnowReportMarkd
   const base = extras.baseUrl ?? SITE_URL;
   const canonical = `${base}${resortTabPath(resort.slug, "snow-report")}`;
   const snow = resort.snow;
+  const measured = extras.measured ?? snow?.source !== "open_meteo";
   const lines: string[] = [
-    `# ${resort.name} snow report: measured conditions`,
+    `# ${resort.name} snow report: ${measured ? "measured" : "model-estimated"} conditions`,
     "",
     resortSummarySentence(resort, extras),
     "",
@@ -639,6 +646,9 @@ export function historyMarkdown(history: ResortHistoryPublic, stats: SeasonStats
       : history.source === "open_meteo"
         ? "Source: Open-Meteo weather-model daily estimates (no SNOTEL station near this resort); no station normal band."
         : "No daily record yet.";
+  // "Measured" is said of station days only; an Open-Meteo curve is a model estimate; with no daily record (source null) neither is said.
+  const [daysWord, curveHeader] =
+    history.source === "snotel" ? ["measured", "Measured so far"] : history.source === "open_meteo" ? ["of model data", "Model estimate so far"] : ["on file", "Snowfall so far"];
   const bandAt = (day: number) => history.curve.band.find((b) => b.dayOfSeason === day);
   const monthEnds = history.curve.points.filter((pt, i, arr) => i === arr.length - 1 || pt.date.slice(8) === "01");
   const lines: string[] = [
@@ -652,7 +662,7 @@ export function historyMarkdown(history: ResortHistoryPublic, stats: SeasonStats
     "",
     "## This season to date",
     "",
-    `- Snow since ${history.season.startDate}: ${inchesMd(stats.seasonToDateIn)} (${stats.daysMeasured} days measured, ${stats.snowDays} snow days, ${stats.powderDays} powder days at ≥ ${stats.powderDayThresholdIn} in)`,
+    `- Snow since ${history.season.startDate}: ${inchesMd(stats.seasonToDateIn)} (${stats.daysMeasured} days ${daysWord}, ${stats.snowDays} snow days, ${stats.powderDays} powder days at ≥ ${stats.powderDayThresholdIn} in)`,
     `- Base now: ${inchesMd(stats.currentBaseIn)}${stats.deepestBase ? `; deepest ${inchesMd(stats.deepestBase.depthIn)} on ${stats.deepestBase.date}` : ""}`,
     p.thirtyYear != null
       ? `- Percent of normal to date: ${p.thirtyYear}% of the ${p.normalYears ?? 30}-winter mean (${inchesMd(p.normalToDateIn)})${p.recentDecade != null ? `; ${p.recentDecade}% of the last ${p.recentYears ?? 10} winters (${inchesMd(p.recentNormalToDateIn)})` : ""}`
@@ -667,7 +677,7 @@ export function historyMarkdown(history: ResortHistoryPublic, stats: SeasonStats
     "",
   ];
   if (monthEnds.length) {
-    lines.push("| Date | Day | Measured so far | 30-winter mean | p25–p75 | Last 10 winters |", "| --- | --- | --- | --- | --- | --- |");
+    lines.push(`| Date | Day | ${curveHeader} | 30-winter mean | p25–p75 | Last 10 winters |`, "| --- | --- | --- | --- | --- | --- |");
     for (const pt of monthEnds) {
       const b = bandAt(pt.dayOfSeason);
       lines.push(`| ${pt.date} | ${pt.dayOfSeason} | ${inchesMd(pt.cumulativeIn)} | ${b ? inchesMd(b.meanIn) : "–"} | ${b ? `${inchesMd(b.p25In)} – ${inchesMd(b.p75In)}` : "–"} | ${b?.recentMeanIn != null ? inchesMd(b.recentMeanIn) : "–"} |`);

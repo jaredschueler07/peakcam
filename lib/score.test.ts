@@ -96,7 +96,7 @@ test("interpolate is piecewise linear and clamped", () => {
   assert.equal(interpolate(NaN, a), 0);
 });
 
-test("depth: the engine's fair / good percent-of-normal lines are half and 80 % of the points, 125 % is full", () => {
+test("depth: 70 % (the rating's fair line) is half, 100 % (the median) is 80 % of the points, 125 % is full", () => {
   assert.equal(depthComponent({ baseDepthIn: 40, pctOfNormal: RATING_THRESHOLDS.fair.pctOfNormal, source: "snotel" }).points, 15);
   assert.equal(depthComponent({ baseDepthIn: 40, pctOfNormal: RATING_THRESHOLDS.good.pctOfNormal, source: "snotel" }).points, 24);
   assert.equal(depthComponent({ baseDepthIn: 40, pctOfNormal: 125, source: "snotel" }).points, 30);

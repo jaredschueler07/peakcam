@@ -74,7 +74,7 @@ export default async function LeaderboardsPage() {
       <Header showSearch={false} />
       <main id="main-content" className="mx-auto max-w-4xl px-4 py-10 sm:px-5 md:py-12">
         <HubBreadcrumb items={[{ label: "Home", href: "/" }, { label: "Snow report", href: "/snow-report" }, { label: "Leaderboards" }]} />
-        <p className="pc-eyebrow mb-3 mt-6">Five boards · measured station data</p>
+        <p className="pc-eyebrow mb-3 mt-6">Five boards · stations and labeled models</p>
         <h1 className="font-display text-4xl font-black leading-[0.95] tracking-[-0.02em] text-ink md:text-5xl">Snow leaderboards</h1>
         <p className="mt-5 max-w-2xl text-lg text-bark">
           Which resort has the most snow, right now and this season, ranked from NRCS SNOTEL station readings and weather-model estimates that say which they are. Every board is dated to its data, not to the page load.

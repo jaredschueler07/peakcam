@@ -18,6 +18,7 @@ import {
 } from "@/lib/lineup";
 import { EVENTS, track } from "@/lib/analytics-events";
 import { useAuthUser } from "@/lib/use-auth-user";
+import { ModelBadge } from "@/components/ui/ModelBadge";
 
 /** The slice of a hub resort the chooser renders — real readings only, never placeholder numbers. */
 export interface LineupOption {
@@ -27,6 +28,8 @@ export interface LineupOption {
   region: string | null;
   baseIn: number | null;
   newSnow24hIn: number | null;
+  /** True when the two numbers are weather-model estimates (snow_reports.source = 'open_meteo'). */
+  modelEstimate?: boolean;
   camCount: number;
 }
 
@@ -284,6 +287,12 @@ export function HubLineup({ hubLabel, options }: Props) {
                         <span>{fresh}</span>
                         <span aria-hidden>·</span>
                         <span>{cams}</span>
+                        {option.modelEstimate && (
+                          <>
+                            <span aria-hidden>·</span>
+                            <ModelBadge />
+                          </>
+                        )}
                       </span>
                     </label>
                   </li>

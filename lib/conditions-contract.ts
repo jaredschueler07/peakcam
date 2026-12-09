@@ -611,7 +611,8 @@ export function recommendToday(input: RecommendInput): { value: boolean; reasons
   reasons.push(`base ${base.value} in (${base.source}, ${base.freshness.tier}${base.freshness.ageHours != null ? `, ${base.freshness.ageHours} h old` : ""})`);
   if (isCurrent(input.newSnow24hIn)) reasons.push(`${input.newSnow24hIn.value} in of new snow in 24 h (${input.newSnow24hIn.source})`);
   if (input.rating === "poor") {
-    reasons.push("PeakCam rating is poor");
+    // Names the system: the conditions rating, not the Snow Score's rating, which can read good on the same day.
+    reasons.push("PeakCam conditions rating is poor");
     return { value: false, reasons };
   }
   return { value: true, reasons };

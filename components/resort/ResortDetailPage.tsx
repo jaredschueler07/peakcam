@@ -32,6 +32,7 @@ import { ResortAlertCapture } from "@/components/alerts/ResortAlertCapture";
 import { NearbyResorts, type NearbyResortsData } from "@/components/resort/NearbyResorts";
 import { HubBreadcrumb, type BreadcrumbItem } from "@/components/hubs/HubBreadcrumb";
 import type { Quotable } from "@/lib/quotable";
+import { isModelEstimate } from "@/lib/snow-source";
 import { CamTimelineStrip } from "@/components/resort/CamTimelineStrip";
 import { TimelapseTile } from "@/components/resort/TimelapseClips";
 import type { CamTimelapseClip } from "@/lib/cam-timelapse";
@@ -463,6 +464,7 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
               currentTemp={weather[0].high ?? weather[0].low}
               feelsLike={weather[0].feelsLike}
               newSnow24h={snow?.new_snow_24h}
+              newSnowEstimated={isModelEstimate(snow?.source)}
               windSpeed={weather[0].windSpeed}
               windDirection={weather[0].windDirection}
               windGust={weather[0].windGust}
@@ -483,7 +485,7 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
         {/* P7: the Snow Score card, when the scorer has a row for this resort. */}
         {score && score.available && (
           <section id="snow-score" className="scroll-mt-20" aria-label="Snow Score">
-            <ScoreCard doc={score} resortName={resort.name} />
+            <ScoreCard doc={score} resortName={resort.name} conditionsRating={offSeason ? null : resort.cond_rating} />
           </section>
         )}
         {/* Snow conditions strip */}
@@ -519,7 +521,7 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
           <section id="conditions-report" className="scroll-mt-20">
             <h2 className="font-heading text-xl font-semibold uppercase tracking-wider text-ink mb-3">Snow Report</h2>
             <div className="bg-cream-50 border border-ink/20 rounded-xl p-6 text-center text-bark text-sm">
-              No snow data available yet. Check back after the first SNOTEL sync.
+              No snow data available yet. Check back after the next data sync.
             </div>
           </section>
         )}

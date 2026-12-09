@@ -3,6 +3,9 @@ import type { ResortWithData } from "@/lib/types";
 import { isOffSeason } from "@/lib/map-utils";
 import { regionHubPath, slugifyHub, stateHubPath, stateLabel } from "@/lib/hubs";
 import { hasOpenLifts, hubDisplayRating, liftsCellLabel, liftsCellText, liftsFootnote, liftsMobileText, opensToday, type HubLiftsIndex } from "@/lib/hub-lifts";
+import { CONDITIONS_LABEL } from "@/lib/rating-labels";
+import { isModelEstimate } from "@/lib/snow-source";
+import { ModelBadge } from "@/components/ui/ModelBadge";
 import { HubRatingPill } from "./HubRatingPill";
 import { OpenPerFeedChip } from "./OpenPerFeedChip";
 
@@ -83,7 +86,7 @@ export function HubResortTable({ resorts, placeColumn, linkedRegionSlugs, now, l
               Cams
             </th>
             <th scope="col" className="pc-eyebrow px-4 py-3 text-right">
-              Rating
+              {CONDITIONS_LABEL}
             </th>
           </tr>
         </thead>
@@ -98,6 +101,8 @@ export function HubResortTable({ resorts, placeColumn, linkedRegionSlugs, now, l
                   <Link href={`/resorts/${resort.slug}`} className="font-bold text-ink underline-offset-2 hover:underline">
                     {resort.name}
                   </Link>
+                  {/* Base and 24h in this row are weather-model estimates: said beside the name at every width. */}
+                  {isModelEstimate(snow?.source) && <>{" "}<ModelBadge /></>}
                   {resortLifts && (hasOpenLifts(resortLifts) || opensToday(resortLifts)) && (
                     <>
                       {" "}

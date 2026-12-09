@@ -89,6 +89,42 @@ test("buildAtomFeed: well-formed Atom with self/alternate links, data-derived up
   }
 });
 
+test("a weather-model report is labelled in the entry and the Atom categories; a station report is unchanged", () => {
+  const SHAMES = { slug: "shames-mountain", name: "Shames Mountain" };
+  const [model] = powderEntries(SHAMES, [{ new_snow_24h: 10, updated_at: "2026-12-09T00:45:00.000Z", source: "open_meteo" }]);
+  assert.equal(model.kind, "measured", "the entry kind keeps its documented value");
+  assert.equal(model.source, "open_meteo");
+  assert.equal(model.title, '10" of new snow at Shames Mountain (model estimate)');
+  assert.equal(
+    model.summary,
+    'A weather model estimated 10" of new snow at Shames Mountain in the 24 hours to 2026-12-09T00:45:00.000Z; there is no snow sensor near this resort. Live cams and the full snow report: https://www.peakcam.io/resorts/shames-mountain',
+  );
+  const feed = (entries: ReturnType<typeof powderEntries>) =>
+    buildAtomFeed({ id: "tag:peakcam.io,2026:powder:x", title: "Powder", selfUrl: "https://www.peakcam.io/x.xml", alternateUrl: "https://www.peakcam.io/x", updated: entries[0].updated, entries });
+  const modelXml = feed([model]);
+  assert.match(modelXml, /<category term="measured"\/>\n    <category term="model-estimate"\/>\n    <category term="shames-mountain"/);
+
+  // A station row, and a row with no source at all, read as they always have.
+  const [station] = powderEntries(ALTA, [{ new_snow_24h: 9, updated_at: "2026-12-02T12:00:00.000Z", source: "snotel" }]);
+  const [legacy] = powderEntries(ALTA, [{ new_snow_24h: 9, updated_at: "2026-12-02T12:00:00.000Z" }]);
+  assert.equal(station.source, "snotel");
+  assert.equal("source" in legacy, false);
+  for (const entry of [station, legacy]) {
+    assert.equal(entry.title, '9" of new snow at Alta Ski Area');
+    assert.equal(entry.summary, 'Alta Ski Area reported 9" of new snow in the 24 hours to 2026-12-02T12:00:00.000Z. Live cams and the full snow report: https://www.peakcam.io/resorts/alta');
+    assert.doesNotMatch(feed([entry]), /model-estimate/);
+  }
+  assert.equal(feed([station]), feed([legacy]), "the Atom document does not change for a station row");
+
+  // The day's peak decides the label: a larger model number that day wins, with its source.
+  const [peak] = powderEntries(SHAMES, [
+    { new_snow_24h: 7, updated_at: "2026-12-09T06:00:00.000Z", source: "snotel" },
+    { new_snow_24h: 10, updated_at: "2026-12-09T12:00:00.000Z", source: "open_meteo" },
+  ]);
+  assert.equal(peak.inches, 10);
+  assert.equal(peak.source, "open_meteo");
+});
+
 test("xmlEscape / icsEscape / foldIcsLine", () => {
   assert.equal(xmlEscape(`a&b<c>"d"'e'`), "a&amp;b&lt;c&gt;&quot;d&quot;&apos;e&apos;");
   assert.equal(icsEscape("a;b,c\\d\ne"), "a\\;b\\,c\\\\d\\ne");

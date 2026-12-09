@@ -37,10 +37,10 @@ export function HubRatingPill({
   }
   if (!isRating(rating)) {
     return (
-      <span aria-label="No rating yet" className="font-mono text-[13px] text-bark">
+      <span aria-label="No conditions rating yet" className="font-mono text-[13px] text-bark">
         —
       </span>
     );
   }
-  return <ConditionBadge rating={rating} label={LABELS[rating]} size={size} />;
+  return <ConditionBadge rating={rating} label={LABELS[rating]} size={size} bare />;
 }

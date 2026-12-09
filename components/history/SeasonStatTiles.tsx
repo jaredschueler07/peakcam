@@ -17,7 +17,7 @@ export function SeasonStatTiles({ stats }: { stats: SeasonStatsPublic }) {
     {
       label: `Snow since ${formatDayLabel(stats.season.startDate)}`,
       value: inchesLabel(stats.seasonToDateIn),
-      note: `${stats.daysMeasured} days measured · ${stats.snowDays} snow days`,
+      note: `${stats.daysMeasured} days ${stats.source === "snotel" ? "measured" : stats.source === "open_meteo" ? "of model data" : "on file"} · ${stats.snowDays} snow days`,
     },
     {
       label: "Percent of normal to date",

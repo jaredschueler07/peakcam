@@ -323,6 +323,12 @@ test("snowReportMarkdown: today's table, dated history, forecast with its caveat
   assert.match(md, /keyword estimates from the forecast text/);
   assert.match(md, /^2 user-submitted conditions reports in the last 48 hours/m);
   assert.match(md, /methodology#snotel \(station 531:CO:SNTL, Hoosier Pass\)/);
+  // A model-only resort is not headed "measured": by the caller's flag, or by the report's own source.
+  const quiet = { now: new Date(AT), history: [], forecast: null, userReportCount48h: 0 };
+  const modelSnow = { ...resort().snow!, source: "open_meteo" as const, baseDepth: m(42, "in", "open_meteo"), newSnow24h: m(6, "in", "open_meteo") };
+  assert.match(snowReportMarkdown(resort({ snow: modelSnow }), quiet), /^# Breckenridge snow report: model-estimated conditions$/m);
+  assert.match(snowReportMarkdown(resort({ snow: null }), { ...quiet, measured: false }), /^# Breckenridge snow report: model-estimated conditions$/m);
+  assert.match(snowReportMarkdown(resort(), { ...quiet, measured: true }), /^# Breckenridge snow report: measured conditions$/m);
   // No history, no forecast, no report: honest lines, no table.
   const empty = snowReportMarkdown(resort({ snow: null }), { now: new Date(AT), history: [], forecast: null, userReportCount48h: 0 });
   assert.match(empty, /No snow report yet this season\./);

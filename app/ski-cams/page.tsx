@@ -102,7 +102,7 @@ export default async function SkiCamsIndexPage() {
         </h1>
         <p className="mt-5 max-w-2xl text-lg text-bark">
           {resorts.length} ski resorts and {totalCams} live webcams across {states.length} states, provinces and countries and{" "}
-          {regions.length} mountain regions. Pick a place for its live summary, every resort ranked by base depth, featured
+          {regions.length} mountain regions. Pick a place for its current summary, every resort ranked by base depth, featured
           cams and free powder alerts for the whole area.
         </p>
 
@@ -119,7 +119,7 @@ export default async function SkiCamsIndexPage() {
         <p className="mt-12 text-sm text-bark">
           Looking for one table of everything? The{" "}
           <Link href="/snow-report" className="font-bold text-ink underline underline-offset-2">
-            live snow report
+            snow report
           </Link>{" "}
           ranks every resort at once, and the{" "}
           <Link href="/map" className="font-bold text-ink underline underline-offset-2">

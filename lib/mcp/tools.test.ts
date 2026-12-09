@@ -677,7 +677,7 @@ test("compare_resorts builds a side-by-side table and refuses unknown slugs", as
   assert.equal(doc.resorts[1].camCount, MAX_CAMS + 3);
   assert.equal(doc.resorts[1].cams, undefined, "compare entries carry counts, not cam lists");
   const md = text(res);
-  assert.match(md, /\| Resort \| Score \| 24 h \| 48 h \| Base \| SWE % normal \| Rating \| Season \| Source \| Cams live \|/);
+  assert.match(md, /\| Resort \| Score \| 24 h \| 48 h \| Base \| SWE % normal \| Conditions rating \| Season \| Source \| Cams live \|/);
   assert.match(md, /\| \[Alta\]\(https:\/\/www\.peakcam\.io\/resorts\/alta\) \| 82 \(great\) \| 12 in \| 20 in \| 60 in \| 118 % \| great \| unknown \| SNOTEL 2026-12-20 12:00 UTC \| 15\/15 \|/);
   assert.match(md, /\| \[Ski Portillo\]\(https:\/\/www\.peakcam\.io\/resorts\/ski-portillo\) \| n\/a \| 3 in \| 4 in \| 20 in \| n\/a \| great \| closed \| model 2026-12-20 12:00 UTC \| 1\/1 \|/);
   assert.match(md, /Score = PeakCam Snow Score 0–100 as of 2026-12-20/);
@@ -942,6 +942,24 @@ test("get_alert_options explains every channel, fills the resort feed, and write
   assert.equal(bad.isError, true);
 });
 
+test("the alert threshold is described against the latest snow report, not as measured", async () => {
+  // Alerts fire on the latest report, which is a weather-model estimate where
+  // there is no station (the schedule line says so); "measured" is a station word.
+  const res = await call("get_alert_options", {});
+  assert.match(text(res), /^Threshold 8 in in 24 h \(latest snow report\) or as a storm total \(forecast\); Checked once a day at 13:00 UTC/m);
+  assert.doesNotMatch(text(res), /\(measured\)/);
+  const tool = buildTools(DATA).find((t) => t.name === "get_alert_options")!;
+  const shape = tool.outputSchema.shape as unknown as { thresholdInches: { description?: string } };
+  assert.equal(shape.thresholdInches.description, "New snow in 24 h (latest snow report) or storm total (forecast) that fires an alert.");
+  // The webhook payload's `kind: "measured"` is a contract value and stays.
+  assert.match(text(res), /"kind":"measured","source":"snotel"/);
+
+  const answer = AskAnswerSchema.parse((await call("ask", { question: "How do I get an alert when it dumps at Alta?" })).structuredContent);
+  assert.equal(answer.intent, "alerts");
+  assert.match(answer.sentence, /; the threshold is 8 in\. in 24 h, in the latest snow report or the forecast, checked daily at 13:00 UTC\.$/);
+  assert.doesNotMatch(answer.sentence, /measured/);
+});
+
 test("get_timelapses returns the 24 h clip and storm reels as links, empty for a resort without clips, unavailable without a reader", async () => {
   const res = await call("get_timelapses", { slug: "breckenridge" });
   assert.notEqual(res.isError, true);
@@ -1088,6 +1106,38 @@ test("get_season_stats for a resort with no rows answers zeros, not an error; a 
   assert.equal((legacy.structuredContent as Record<string, unknown>).available, false);
   const board = await callWith(old, "get_leaderboard", { kind: "season-snowfall" });
   assert.equal((board.structuredContent as Record<string, unknown>).unavailable, true);
+});
+
+test("get_season_stats says model data and model day for a weather-model resort, measured and station day for a station", async () => {
+  // Portillo has no station: its daily rows are Open-Meteo estimates (the Andes season starts Apr 1).
+  const modelRows = deriveNewSnow(
+    Array.from({ length: 120 }, (_, i): DailyRow => ({ date: addDays("2026-04-01", i), snowDepthIn: Math.floor((i + 1) / 3) * 2, sweIn: null, newSnowIn: null, qcFlag: "valid" })),
+  );
+  const data = fixtureData({
+    async resortHistory(resort) {
+      return resort.id === "id-ski-portillo" ? { rows: modelRows, normals: [], monthly: [] } : HISTORY_DATA;
+    },
+  });
+  const model = await callWith(data, "get_season_stats", { slug: "ski-portillo" });
+  assert.notEqual(model.isError, true);
+  assert.equal((model.structuredContent as { source: string }).source, "open_meteo");
+  assert.match(text(model), /^- Snowfall since 2026-04-01: \d+ in \(120 days of model data, \d+ snow days, /m);
+  assert.match(text(model), /\. Dated 2026-07-29 \(model day\)\. JSON: /);
+  assert.doesNotMatch(text(model), /measured|station day/i);
+
+  const station = await callWith(data, "get_season_stats", { slug: "breckenridge" });
+  assert.match(text(station), /^- Snowfall since 2026-10-01: \d+ in \(80 days measured, \d+ snow days, /m);
+  assert.match(text(station), /\. Dated 2026-12-19 \(station day\)\. JSON: /);
+});
+
+test("get_season_stats for a resort with no station and no daily rows yet says neither measured nor station day", async () => {
+  // Portillo has no station and the default fixture has no daily rows for it: the document's source is null.
+  const res = await call("get_season_stats", { slug: "ski-portillo" });
+  assert.notEqual(res.isError, true);
+  assert.equal((res.structuredContent as { source: string | null }).source, null);
+  assert.match(text(res), /^- Snowfall since 2026-04-01: 0 in \(0 days on file, 0 snow days, /m);
+  assert.match(text(res), /^Source: no daily record\. Dated n\/a\. JSON: /m);
+  assert.doesNotMatch(text(res), /measured|station day|model/i);
 });
 
 test("get_monthly_climatology: months in season order, both baselines, the January note", async () => {

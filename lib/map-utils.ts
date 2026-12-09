@@ -5,6 +5,8 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { ResortWithData, ConditionRating } from "@/lib/types";
+import { CONDITIONS_LABEL } from "@/lib/rating-labels";
+import { isModelEstimate } from "@/lib/snow-source";
 
 // ── Types ────────────────────────────────────────────────────
 
@@ -24,7 +26,12 @@ export interface ResortFeatureProperties {
   liftsTotal: number | null;
   camCount: number;
   conditions: string | null;
+  /** The snow numbers are an Open-Meteo weather-model estimate, not a station reading (lib/snow-source.ts). */
+  modelEstimate: boolean;
 }
+
+/** Printed before a model-estimated number on a map marker ("~68") and explained in the map legend. */
+export const MODEL_MARKER_PREFIX = "~";
 
 // ── Off-season heuristic ─────────────────────────────────────
 //
@@ -96,6 +103,7 @@ export function resortsToGeoJSON(
           conditions: snow?.conditions 
             ? (snow.conditions.includes("||") ? snow.conditions.split("||")[1] : snow.conditions)
             : null,
+          modelEstimate: isModelEstimate(snow?.source),
         },
       };
     }),
@@ -159,7 +167,7 @@ export function metricLabel(metric: MapMetric): string {
     case "snow24h":
       return "24h Snow";
     case "conditions":
-      return "Condition";
+      return CONDITIONS_LABEL;
   }
 }
 

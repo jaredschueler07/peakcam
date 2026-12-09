@@ -263,7 +263,7 @@ export function leaderboardSentence(
     return href ? { asOf, text, href, segments } : { asOf, text, segments };
   };
   if (unavailable) {
-    return finish([{ text: "Season totals are not available right now; the live snow report still has today's numbers." }]);
+    return finish([{ text: "Season totals are not available right now; the snow report still has today's numbers." }]);
   }
   const lead = entries.filter((e) => e.value > 0);
   const start = season.startDate.slice(5) === "10-01" ? "Oct 1" : season.startDate;

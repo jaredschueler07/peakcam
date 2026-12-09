@@ -69,7 +69,7 @@ deny-all RLS, nothing existing altered).
 | --- | --- | --- |
 | Run log | `powder_alert_runs` + `lib/alerts/run-log.ts` | One row per `/api/alerts/trigger` call, opened before the queries, closed on every exit. `finished_at IS NULL` = the run crashed. The response now carries `run: {id, logged, startedAt, finishedAt}`. |
 | PostHog event | `powder_alert_run` | Server-side capture by plain `fetch` to `NEXT_PUBLIC_POSTHOG_HOST/capture/`, counts only. Skipped when `NEXT_PUBLIC_POSTHOG_KEY` is unset. |
-| Public resort feed | `GET /resorts/<slug>/powder.xml` | Atom. One entry per UTC day with ≥ 6″ new snow in 24 h (the **feed** threshold, not the 8″ alert default), plus one per logged forecast storm. `revalidate = 900`, `Access-Control-Allow-Origin: *`, `X-Attribution`. Entry ids `tag:peakcam.io,2026:powder:<slug>:<date>` and `…:<slug>:forecast:<stormStart>`. |
+| Public resort feed | `GET /resorts/<slug>/powder.xml` | Atom. One entry per UTC day with ≥ 6″ new snow in 24 h (the **feed** threshold, not the 8″ alert default), plus one per logged forecast storm. `revalidate = 900`, `Access-Control-Allow-Origin: *`, `X-Attribution`. Entry ids `tag:peakcam.io,2026:powder:<slug>:<date>` and `…:<slug>:forecast:<stormStart>`. A report entry whose number is a weather-model estimate (a resort with no station, `snow_reports.source = 'open_meteo'`) ends its title with "(model estimate)", says so in the summary and carries `<category term="model-estimate"/>` beside `<category term="measured"/>`. |
 | Subscriber feed | `GET /alerts/feed/<manage_token>` | Atom at the subscriber's own thresholds; `?format=ics` is a calendar of forecast storm windows (all-day events, UID `powder-<slug>-<start>@peakcam.io`). `Cache-Control: private, no-store`, `X-Robots-Tag: noindex`. The token is the manage capability — treat the URL like the manage link. |
 | Webhooks | `alert_destinations` + `lib/alerts/webhooks.ts`, `fanout.ts`, `destinations.ts` | Standard Webhooks signing; see contract below. Registered from `/alerts/manage` ("Add webhook URL"), secret shown once. |
 | Manage API | `POST /api/alerts/manage` `{token, action:"add_webhook", url}` → 201 `{destination, secret}`; `{token, action:"test_webhook", destination_id}` → one signed `powder.test`; `DELETE /api/alerts/manage?token=&destination=<id>`. `GET` now includes `destinations` (no secrets) and `feeds`. | Loopback `http://` targets are rejected unless the server runs with `ALERT_WEBHOOK_ALLOW_LOOPBACK=1` (local e2e only). At most 5 webhooks per subscriber. |
@@ -97,6 +97,7 @@ Body, `powder.alert`:
   "resort": { "slug": "alta", "name": "Alta Ski Area", "url": "https://www.peakcam.io/resorts/alta" },
   "inches": 11,
   "kind": "measured",
+  "source": "snotel",
   "measuredAt": "2026-12-01T12:30:00.000Z",
   "url": "https://www.peakcam.io/resorts/alta",
   "threshold": 8,
@@ -106,7 +107,13 @@ Body, `powder.alert`:
 
 `kind` is `measured` (a snow report crossed the threshold; `measuredAt` is the
 report time) or `forecast` (`inches` is the storm total; the last three fields are
-present only then). The test button sends `{"type":"powder.test", …}`.
+present only then). `source` is present on report alerts (added 2026-12, additive):
+`snotel` is a station reading, `open_meteo` a weather-model estimate for a resort
+with no station. `kind: measured` means the alert came from the latest snow
+report, not necessarily a sensor; branch on `source` to tell them apart. A
+forecast alert carries no `source`. The alert e-mail for an `open_meteo` report
+reads "About N″ of new snow at X (model estimate)" and labels the row.
+The test button sends `{"type":"powder.test", …}`.
 
 Delivery: three attempts per event (waits of 1 s then 5 s, 5 s timeout each,
 within a 45 s budget inside the function's 60 s `maxDuration`), 2xx = delivered,

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import type { MapMetric } from "@/lib/map-utils";
+import { MODEL_MARKER_PREFIX, type MapMetric } from "@/lib/map-utils";
+import { CONDITIONS_RATING_LABEL } from "@/lib/rating-labels";
 
 // Categorical rating swatches — matches MapView marker colors.
 const RATING_ITEMS = [
@@ -79,10 +80,17 @@ export default function MapLegend({ metric }: MapLegendProps) {
                   {OFF_SEASON.label}
                 </span>
               </div>
+              {/* Markers print this before a weather-model number (MapView textFieldExpr). */}
+              <div className="font-mono font-bold text-[11px] text-ink uppercase tracking-[0.1em]">
+                {MODEL_MARKER_PREFIX} model estimate
+              </div>
             </div>
           ) : (
-            // Categorical rating swatches.
+            // Categorical rating swatches, headed by the system they belong to.
             <div className="flex flex-col gap-1.5">
+              <div className="font-mono font-bold text-[11px] text-ink uppercase tracking-[0.1em]">
+                {CONDITIONS_RATING_LABEL}
+              </div>
               {[...RATING_ITEMS, OFF_SEASON].map(({ color, label }) => (
                 <div key={label} className="flex items-center gap-2">
                   <span

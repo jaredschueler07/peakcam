@@ -1,17 +1,18 @@
 "use client";
 
-interface PowderAlert {
-  name: string;
-  snow24h: number;
-}
+import { ModelBadge } from "@/components/ui/ModelBadge";
+import type { PowderTickerRow } from "@/lib/powder-ticker";
 
 interface PowderTickerProps {
-  alerts: PowderAlert[];
+  /** lib/powder-ticker.ts powderTickerRows: the same list the "Pow Day" banner shows. */
+  rows: PowderTickerRow[];
 }
 
-// Poster ticker: ink bar, alpen eyebrow, mono data
-export function PowderTicker({ alerts }: PowderTickerProps) {
-  if (alerts.length === 0) return null;
+// Poster ticker: ink bar, alpen eyebrow, mono data. The label says what the
+// number is (new snow in the report's last 24 h), never "live": a snow report
+// is hours old, and a weather-model row carries "est." after its number.
+export function PowderTicker({ rows }: PowderTickerProps) {
+  if (rows.length === 0) return null;
 
   return (
     <div className="relative bg-ink text-cream-50 border-y-[1.5px] border-ink py-3 overflow-hidden">
@@ -27,7 +28,7 @@ export function PowderTicker({ alerts }: PowderTickerProps) {
               Pow day
             </span>
             <span className="font-mono font-bold text-[10px] uppercase tracking-[0.18em] text-cream-50/70">
-              · live
+              · last 24 h
             </span>
           </div>
         </div>
@@ -35,13 +36,15 @@ export function PowderTicker({ alerts }: PowderTickerProps) {
         {/* Scrolling ticker — duplicated for seamless loop */}
         <div className="flex-1 overflow-hidden">
           <div className="flex gap-6 whitespace-nowrap motion-safe:animate-ticker motion-reduce:flex-wrap motion-reduce:whitespace-normal">
-            {[...alerts, ...alerts].map((alert, index) => (
-              <div key={index} className="flex items-center gap-2 shrink-0">
+            {[...rows, ...rows].map((row, index) => (
+              /* The second copy only closes the marquee loop: hidden from screen readers. */
+              <div key={index} aria-hidden={index >= rows.length ? true : undefined} className="flex items-center gap-2 shrink-0">
                 <span className="text-alpen text-lg leading-none">&#10052;</span>
-                <span className="font-semibold text-cream-50 text-[14px]">{alert.name}</span>
+                <span className="font-semibold text-cream-50 text-[14px] uppercase">{row.name}</span>
                 <span className="font-mono font-bold text-alpen text-[13px] tabular-nums">
-                  +{alert.snow24h}&quot;
+                  +{row.snow24h}″
                 </span>
+                {row.modelEstimate && <ModelBadge short tone="cream" />}
                 <span className="font-mono text-cream-50/40 text-[11px]">·</span>
               </div>
             ))}

@@ -151,7 +151,7 @@ export default async function OgImage({ params }: { params: Promise<{ hub: strin
         {/* Stamp row */}
         <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
           {deepest ? (
-            <div style={stamp(FOREST, CREAM_50)}>{`DEEPEST BASE ${deepest.value}″ · ${deepest.name.toUpperCase()}`}</div>
+            <div style={stamp(FOREST, CREAM_50)}>{`DEEPEST BASE ${deepest.value}″${deepest.source === "open_meteo" ? " EST." : ""} · ${deepest.name.toUpperCase()}`}</div>
           ) : (
             <div style={stamp(FOREST, CREAM_50)}>{resolved ? "SENSOR & MODEL SNOW DATA" : "300+ RESORTS"}</div>
           )}

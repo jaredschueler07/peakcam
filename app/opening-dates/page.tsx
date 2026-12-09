@@ -235,7 +235,7 @@ export default async function OpeningDatesPage() {
           <p className="mt-4 text-sm text-bark">
             Looking for today&apos;s conditions instead? The{" "}
             <Link href="/snow-report" className="font-bold text-ink underline">
-              live snow report
+              snow report
             </Link>{" "}
             covers every resort, and{" "}
             <Link href="/alerts" className="font-bold text-ink underline">

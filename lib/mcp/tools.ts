@@ -26,6 +26,7 @@ import { baseDepthLabel, type FieldSource } from "@/lib/conditions-contract";
 import { PCT_OF_NORMAL_RULE, buildPctOfNormalPage } from "@/lib/percent-of-normal";
 import { answerQuestion } from "@/lib/ask/answer";
 import { MAX_QUESTION_LENGTH } from "@/lib/ask/router";
+import { CONDITIONS_RATING_LABEL } from "@/lib/rating-labels";
 
 import {
   AskAnswerSchema,
@@ -416,7 +417,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
         const { cams, ...rest } = doc;
         return { ...rest, camCount: cams.length, liveCamCount: cams.filter((c) => c.live === true).length };
       });
-      const header = "| Resort | Score | 24 h | 48 h | Base | SWE % normal | Rating | Season | Source | Cams live |";
+      const header = `| Resort | Score | 24 h | 48 h | Base | SWE % normal | ${CONDITIONS_RATING_LABEL} | Season | Source | Cams live |`;
       const rows = entries.map((e) => {
         const s = e.snow;
         const score = e.score ? `${e.score.score} (${e.score.rating})` : "n/a";
@@ -1146,7 +1147,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
       slug: SlugInput.optional().describe("Optional: a resort slug, to fill in its public Atom feed URL."),
     }),
     outputSchema: z.object({
-      thresholdInches: z.number().describe("New snow in 24 h (measured) or storm total (forecast) that fires an alert."),
+      thresholdInches: z.number().describe("New snow in 24 h (latest snow report) or storm total (forecast) that fires an alert."),
       schedule: z.string(),
       manageUrl: z.string().describe("Where a person subscribes and registers webhooks; e-mail verified, no password."),
       channels: z.array(AlertChannelSchema),
@@ -1182,13 +1183,14 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
         resort: { slug: "alta", name: "Alta Ski Area", url: `${SITE_URL}/resorts/alta` },
         inches: 11,
         kind: "measured",
+        source: "snotel",
         measuredAt: "2026-12-01T12:30:00.000Z",
         url: `${SITE_URL}/resorts/alta`,
         threshold: 8,
       };
       const doc = {
         thresholdInches: 8,
-        schedule: "Checked once a day at 13:00 UTC (06:00 Mountain) against the latest measured report and the Open-Meteo forecast.",
+        schedule: "Checked once a day at 13:00 UTC (06:00 Mountain) against the latest snow report (a station reading, or a weather-model estimate where there is no station) and the Open-Meteo forecast.",
         manageUrl,
         channels,
         resortFeed,
@@ -1205,7 +1207,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
       const lines = [
         "# Getting told when it snows (PeakCam powder alerts)",
         "",
-        `Threshold ${doc.thresholdInches} in in 24 h (measured) or as a storm total (forecast); ${doc.schedule}`,
+        `Threshold ${doc.thresholdInches} in in 24 h (latest snow report) or as a storm total (forecast); ${doc.schedule}`,
         `Manage page (subscribe, add webhooks, copy feeds): ${manageUrl}`,
         "",
         ...channels.map((c) => `- **${c.title}** (${c.kind}) — ${c.how} URL: ${c.url} · auth: ${c.authentication}`),

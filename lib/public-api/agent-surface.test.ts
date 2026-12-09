@@ -11,7 +11,10 @@ import { buildGptInstructions } from "./gpt-instructions";
 import { SearchIndexSchema, StatusSchema } from "./schema";
 import { ASK_SUGGESTIONS } from "@/lib/ask/answer";
 import { ASK_INTENTS } from "@/lib/ask/intents";
+import { RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
 import { buildOpenApiDocument, deprecationPolicyText } from "./openapi";
+import { computeConditions } from "@/lib/conditions-engine";
+import { serializeSnow } from "./serialize";
 
 // P9 block 1: the pure builders behind /api/v1/status, /api/v1/resorts/
 // search-index, /api/v1/batch, /.well-known/schemas, /llms-full.txt and
@@ -226,6 +229,82 @@ test("well-known schemas: every $ref points at a file the directory serves, with
       assert.ok(urls.has(target), `${stem}.json has a dangling $ref ${target}`);
     }
   }
+});
+
+// `rating` is the conditions rating and `score.rating` is the Snow Score's
+// word: two systems, the same four values, and they disagree on purpose
+// (87 of 318 resorts on 2026-12-09). Each description has to name the other
+// so a client cannot read them as one field.
+test("the conditions rating and the Snow Score's rating each say they are not the other", () => {
+  const files = buildJsonSchemas();
+  const ratingDescription = (stem: string): string => {
+    const properties = files[stem].properties as Record<string, { description?: string }>;
+    return properties.rating.description ?? "";
+  };
+  for (const stem of ["snow", "resort-light"]) {
+    assert.match(ratingDescription(stem), /conditions rating/, `${stem}.json names its own system`);
+    assert.match(ratingDescription(stem), /Snow Score's `score\.rating`/, `${stem}.json points at the score's rating`);
+    assert.match(ratingDescription(stem), /may disagree/, `${stem}.json says the two can differ`);
+  }
+  for (const stem of ["resort-score", "score-light"]) {
+    assert.match(ratingDescription(stem), /^The score's four-tier label/, `${stem}.json names its own system`);
+    assert.match(ratingDescription(stem), /conditions (`rating`|rating)/, `${stem}.json points at the conditions rating`);
+  }
+  const llms = buildLlmsFull();
+  assert.ok(llms.includes("The two are separate systems and can disagree on the same day; when quoting, name the one you mean"));
+  assert.ok(llms.includes("headline snow numbers, source, conditions rating, season status, cam counts"));
+});
+
+test("snow.rating is published with the rule it follows and the model-rounding caveat (audit #2)", () => {
+  // The description is built from RATING_THRESHOLDS (RATING_RULE_SUMMARY), so
+  // the schema, the OpenAPI document and /methodology state one rule.
+  const snow = buildJsonSchemas().snow as { properties: { rating: { description?: string } } };
+  const published = snow.properties.rating.description ?? "";
+  assert.ok(published.includes(RATING_RULE_SUMMARY), "the schema description does not carry the engine's rule");
+  assert.match(published, /great = new snow ≥ 6 in in 24 h or ≥ 12 in in 48 h/);
+  assert.match(published, /good = ≥ 2 in in 24 h on a base ≥ 24 in;/);
+  assert.match(published, /a base ≥ 20 in unless the station is below 70 % of normal \(no percentage to check: depth alone\)/);
+  // Open-Meteo rows are rated on 0.1 in values and published as whole inches (scripts/model-sync.ts).
+  assert.match(published, /`open_meteo` reports are rated on the model's 0\.1 in values, then published rounded to whole inches/);
+  assert.ok(JSON.stringify(buildOpenApiDocument()).includes(RATING_RULE_SUMMARY), "the OpenAPI document lost the rule");
+});
+
+test("snow.rating says the percent-of-normal check still applies where snow.pctOfNormal is withheld", () => {
+  // A station with a 24 in base, no new snow and 1.5 in of SWE against a 3.0 in
+  // median: the engine rates on the raw 50 % (Poor), and the API withholds the
+  // percentage because SWE is under 2 in. A client applying "no percentage to
+  // check: depth alone" to the published fields would predict Fair.
+  const rated = computeConditions({
+    current: { snowDepthIn: 24, sweIn: 1.5, newSnow24h: 0, newSnow48h: 0 },
+    normals: { medianSweIn: 3.0, pctile10SweIn: null, pctile90SweIn: null },
+    history7d: { sweValues: [] },
+    forecast: { snowInchesNext48h: 0, maxHighTemp48h: 30 },
+  });
+  assert.equal(rated.pctOfNormal, 50);
+  assert.equal(rated.condRating, "poor");
+  const served = serializeSnow(
+    resort("thin-pack", "Thin Pack", { cond_rating: rated.condRating, snow_report: report({ base_depth: 24, new_snow_24h: 0, new_snow_48h: 0, swe_in: 1.5, pct_of_normal: rated.pctOfNormal, auto_cond_rating: rated.condRating }) }),
+  );
+  assert.equal(served?.pctOfNormal.value, null);
+  assert.equal(served?.rating, "poor");
+
+  const snow = buildJsonSchemas().snow as { properties: { rating: { description?: string } } };
+  const published = snow.properties.rating.description ?? "";
+  assert.ok(
+    published.includes(`${RATING_RULE_SUMMARY}. A station's rating still applies that percent-of-normal check whenever a raw percentage exists, even where \`snow.pctOfNormal\` is published as null (withheld as unreliable). `),
+    `snow.rating does not say the check outlives a withheld percentage: ${published}`,
+  );
+});
+
+test("recommendableToday says which rating gates the verdict, as its reason string does", () => {
+  // lib/conditions-contract.ts recommendToday pushes "PeakCam conditions rating
+  // is poor"; the field's description has to name the same system, because the
+  // Snow Score's `score.rating` can be poor on a day the conditions rating is not.
+  const contract = buildJsonSchemas()["conditions-contract"] as { properties: { recommendableToday: { description?: string } } };
+  const published = contract.properties.recommendableToday.description ?? "";
+  assert.match(published, / and the conditions rating is not poor\.$/);
+  assert.doesNotMatch(published, /\bthe rating\b/);
+  assert.ok(JSON.stringify(buildOpenApiDocument()).includes(published), "the OpenAPI document carries the same description");
 });
 
 // ── llms-full.txt and gpt-instructions.md ────────────────────

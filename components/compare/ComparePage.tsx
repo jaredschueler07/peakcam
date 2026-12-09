@@ -7,6 +7,9 @@ import { X, Plus, Share2, Camera, ArrowLeft, AlertTriangle } from "lucide-react"
 import { Header } from "@/components/layout/Header";
 import { MAX_COMPARE_RESORTS, buildCompareHref } from "@/lib/compare-params";
 import { isOffSeason, OFF_SEASON_COLOR, parseConditionsString } from "@/lib/map-utils";
+import { conditionsText, conditionsTitle } from "@/lib/rating-labels";
+import { isModelEstimate, sourceLabel } from "@/lib/snow-source";
+import { ModelBadge } from "@/components/ui/ModelBadge";
 import type { ResortWithData, ConditionRating } from "@/lib/types";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -160,6 +163,7 @@ function ResortPicker({
               {resort.snow_report?.base_depth != null && (
                 <span className="font-mono font-bold text-alpen-dk text-[12px] shrink-0 tabular-nums">
                   {resort.snow_report.base_depth}&quot;
+                  {isModelEstimate(resort.snow_report.source) && <>{" "}<ModelBadge short /></>}
                 </span>
               )}
             </button>
@@ -253,9 +257,10 @@ function ResortColumnHeader({
           </span>
         ) : chipCls && (
           <span
-            className={`inline-flex mt-2 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold uppercase tracking-[0.08em] border-[1.5px] ${chipCls}`}
+            title={conditionsTitle(resort.cond_rating)}
+            className={`inline-flex mt-2 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold uppercase tracking-[0.08em] whitespace-nowrap border-[1.5px] ${chipCls}`}
           >
-            {resort.cond_rating.toUpperCase()}
+            {conditionsText(resort.cond_rating)}
           </span>
         )}
       </div>
@@ -392,6 +397,15 @@ export function ComparePage({
       values: resorts.map((r, i) => ({
         display: r.snow_report?.new_snow_48h != null ? `${r.snow_report.new_snow_48h}"` : "—",
         isBest: isBestHigh(snow48hVals[i], snow48hVals),
+      })),
+    },
+    {
+      // Where the three numbers above come from: a station reading and a
+      // weather-model estimate are compared side by side, so each says which.
+      label: "SNOW SOURCE",
+      values: resorts.map((r) => ({
+        display: r.snow_report ? sourceLabel(r.snow_report.source) : "—",
+        isBest: false,
       })),
     },
     {

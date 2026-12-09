@@ -33,6 +33,8 @@ export interface FeedResort {
 export interface FeedReport {
   new_snow_24h: number | null;
   updated_at: string;
+  /** snow_reports.source: "snotel" is a station reading, "open_meteo" a weather-model estimate. */
+  source?: string | null;
 }
 
 /** A powder_alert_log row with kind = 'forecast'. */
@@ -45,7 +47,10 @@ export interface FeedForecastLog {
 
 export interface PowderFeedEntry {
   id: string;
+  /** `measured`: a day's snow report crossed the threshold (see `source`: not necessarily a sensor). */
   kind: "measured" | "forecast";
+  /** Report entries only: the winning report's snow_reports.source, when the row carries one. */
+  source?: string;
   resort: FeedResort;
   inches: number;
   /** YYYY-MM-DD the entry is about (report day, or storm start). */
@@ -82,7 +87,7 @@ export function powderEntries(
   thresholdInches: number = FEED_POWDER_INCHES,
 ): PowderFeedEntry[] {
   const link = resortUrl(resort.slug);
-  const byDay = new Map<string, { inches: number; updated: string }>();
+  const byDay = new Map<string, { inches: number; updated: string; source: string | null }>();
   for (const report of reports) {
     const inches = report.new_snow_24h;
     if (inches == null || !Number.isFinite(inches) || inches < thresholdInches) continue;
@@ -90,21 +95,27 @@ export function powderEntries(
     const day = isoDay(report.updated_at);
     const current = byDay.get(day);
     if (!current || inches > current.inches || (inches === current.inches && report.updated_at > current.updated)) {
-      byDay.set(day, { inches, updated: report.updated_at });
+      byDay.set(day, { inches, updated: report.updated_at, source: report.source ?? null });
     }
   }
 
   const entries: PowderFeedEntry[] = [];
-  for (const [day, { inches, updated }] of byDay) {
+  for (const [day, { inches, updated, source }] of byDay) {
+    // A weather-model estimate (a resort with no station) says so in the
+    // title and the summary; every other entry reads as it always has.
+    const model = source === "open_meteo";
     entries.push({
       id: `${TAG_PREFIX}:${resort.slug}:${day}`,
       kind: "measured",
+      ...(source ? { source } : {}),
       resort,
       inches,
       date: day,
       updated,
-      title: `${formatInches(inches)}" of new snow at ${resort.name}`,
-      summary: `${resort.name} reported ${formatInches(inches)}" of new snow in the 24 hours to ${updated}. Live cams and the full snow report: ${link}`,
+      title: `${formatInches(inches)}" of new snow at ${resort.name}${model ? " (model estimate)" : ""}`,
+      summary: model
+        ? `A weather model estimated ${formatInches(inches)}" of new snow at ${resort.name} in the 24 hours to ${updated}; there is no snow sensor near this resort. Live cams and the full snow report: ${link}`
+        : `${resort.name} reported ${formatInches(inches)}" of new snow in the 24 hours to ${updated}. Live cams and the full snow report: ${link}`,
       link,
     });
   }
@@ -128,7 +139,7 @@ export function powderEntries(
       date: start,
       updated,
       title: `${formatInches(log.new_snow_inches)}" forecast at ${resort.name} from ${start}`,
-      summary: `The forecast read on ${log.alert_date} had ${formatInches(log.new_snow_inches)}" of snow at ${resort.name} over up to three days starting ${start}. Forecasts change; check the live report: ${link}`,
+      summary: `The forecast read on ${log.alert_date} had ${formatInches(log.new_snow_inches)}" of snow at ${resort.name} over up to three days starting ${start}. Forecasts change; check the latest snow report: ${link}`,
       link,
     });
   }
@@ -167,7 +178,8 @@ export function buildAtomFeed(input: AtomFeedInput): string {
     <updated>${xmlEscape(entry.updated)}</updated>
     <published>${xmlEscape(entry.updated)}</published>
     <link rel="alternate" type="text/html" href="${xmlEscape(entry.link)}"/>
-    <category term="${entry.kind}"/>
+    <category term="${entry.kind}"/>${entry.source === "open_meteo" ? `
+    <category term="model-estimate"/>` : ""}
     <category term="${xmlEscape(entry.resort.slug)}" label="${xmlEscape(entry.resort.name)}"/>
     <summary type="text">${xmlEscape(entry.summary)}</summary>
   </entry>`,
@@ -290,7 +302,7 @@ export function buildIcsCalendar(input: IcsCalendarInput): string {
       `DTEND;VALUE=DATE:${icsDate(addDays(event.start, event.days))}`,
       `SUMMARY:${icsEscape(`${formatInches(event.inches)}" forecast: ${event.resort.name}`)}`,
       `DESCRIPTION:${icsEscape(
-        `PeakCam forecast read ${event.stamp.slice(0, 10)}: about ${formatInches(event.inches)}" of snow at ${event.resort.name} over ${event.days} day${event.days === 1 ? "" : "s"} from ${event.start}. Forecasts change; check the live report and cams: ${link}`,
+        `PeakCam forecast read ${event.stamp.slice(0, 10)}: about ${formatInches(event.inches)}" of snow at ${event.resort.name} over ${event.days} day${event.days === 1 ? "" : "s"} from ${event.start}. Forecasts change; check the latest snow report and live cams: ${link}`,
       )}`,
       `URL:${icsEscape(link)}`,
       "CATEGORIES:POWDER",

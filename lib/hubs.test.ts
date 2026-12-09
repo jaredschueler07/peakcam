@@ -398,10 +398,23 @@ test("hubSummary picks the maxima, ignores zero and null, ranks ratings, keeps t
     s("loveland", "Loveland", null, null, null, null),
   ]);
   assert.equal(summary.count, 5);
-  assert.deepEqual(summary.deepestBase, { slug: "breckenridge", name: "Breckenridge", value: 70 });
-  assert.deepEqual(summary.mostNewSnow24h, { slug: "keystone", name: "Keystone Resort", value: 12 });
+  // `source` is the winning row's snow_reports.source; these rows carry none.
+  assert.deepEqual(summary.deepestBase, { slug: "breckenridge", name: "Breckenridge", value: 70, source: null });
+  assert.deepEqual(summary.mostNewSnow24h, { slug: "keystone", name: "Keystone Resort", value: 12, source: null });
   assert.equal(summary.bestRating, "great");
   assert.equal(summary.newestReportAt, "2026-01-15T12:00:00Z");
+});
+
+test("hubSummary carries each winning row's source, so a model number can be labelled", () => {
+  const row = (slug: string, base: number, new24: number, source: "snotel" | "open_meteo"): HubSummaryResortLike => ({
+    slug,
+    name: slug,
+    cond_rating: "good",
+    snow_report: { base_depth: base, new_snow_24h: new24, updated_at: "2026-12-09T12:00:00Z", source },
+  });
+  const summary = hubSummary([row("station", 80, 2, "snotel"), row("model", 40, 10, "open_meteo")]);
+  assert.deepEqual(summary.deepestBase, { slug: "station", name: "station", value: 80, source: "snotel" });
+  assert.deepEqual(summary.mostNewSnow24h, { slug: "model", name: "model", value: 10, source: "open_meteo" });
 });
 
 test("hubSummary ties go to the alphabetically-first resort", () => {

@@ -1,5 +1,7 @@
 import Link from "next/link";
-import type { HubSummary } from "@/lib/hubs";
+import type { HubResortStat, HubSummary } from "@/lib/hubs";
+import { isModelEstimate } from "@/lib/snow-source";
+import { ModelBadge } from "@/components/ui/ModelBadge";
 import { formatUtcDate } from "@/lib/format-date";
 import { HubRatingPill } from "./HubRatingPill";
 
@@ -13,11 +15,12 @@ interface Props {
 const stat = "rounded-[18px] border-[1.5px] border-ink bg-cream-50 px-4 py-3 shadow-stamp-sm";
 const big = "font-display text-2xl font-black leading-none text-ink";
 
-function ResortStat({ value, name, slug, empty }: { value: number | null; name?: string; slug?: string; empty: string }) {
+function ResortStat({ value, name, slug, source, empty }: { value: number | null; name?: string; slug?: string; source?: HubResortStat["source"]; empty: string }) {
   if (value == null || !slug) return <span className="text-sm text-bark">{empty}</span>;
   return (
     <>
       <span className={big}>{value}″</span>
+      {isModelEstimate(source) && <>{" "}<ModelBadge /></>}
       <Link href={`/resorts/${slug}`} className="mt-1 block truncate text-sm font-bold text-forest underline-offset-2 hover:underline">
         {name}
       </Link>
@@ -26,7 +29,7 @@ function ResortStat({ value, name, slug, empty }: { value: number | null; name?:
 }
 
 /**
- * The live numbers above the table, server-rendered from the same rows the
+ * The current numbers above the table, server-rendered from the same rows the
  * table uses so the two can never disagree. The timestamp is a `<time>` with
  * the ISO in `dateTime` and a deterministic UTC date as its text — this page
  * has no client render to upgrade it in, and a locale string here would differ
@@ -34,7 +37,7 @@ function ResortStat({ value, name, slug, empty }: { value: number | null; name?:
  */
 export function HubSummaryStrip({ summary, syncLabel, offSeason }: Props) {
   return (
-    <dl className="grid grid-cols-2 gap-3 md:grid-cols-5" aria-label="Live summary">
+    <dl className="grid grid-cols-2 gap-3 md:grid-cols-5" aria-label="Summary">
       <div className={stat}>
         <dt className="pc-eyebrow">Resorts tracked</dt>
         <dd className={`mt-1.5 ${big}`}>{summary.count}</dd>
@@ -46,6 +49,7 @@ export function HubSummaryStrip({ summary, syncLabel, offSeason }: Props) {
             value={summary.deepestBase?.value ?? null}
             name={summary.deepestBase?.name}
             slug={summary.deepestBase?.slug}
+            source={summary.deepestBase?.source}
             empty={offSeason ? "Off-season · no base" : "No base reported"}
           />
         </dd>
@@ -57,12 +61,13 @@ export function HubSummaryStrip({ summary, syncLabel, offSeason }: Props) {
             value={summary.mostNewSnow24h?.value ?? null}
             name={summary.mostNewSnow24h?.name}
             slug={summary.mostNewSnow24h?.slug}
+            source={summary.mostNewSnow24h?.source}
             empty="Nothing in the last 24h"
           />
         </dd>
       </div>
       <div className={stat}>
-        <dt className="pc-eyebrow">Best rating</dt>
+        <dt className="pc-eyebrow">Best conditions</dt>
         <dd className="mt-2">
           <HubRatingPill rating={summary.bestRating} offSeason={offSeason} size="md" />
         </dd>

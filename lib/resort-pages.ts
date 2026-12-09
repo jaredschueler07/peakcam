@@ -56,9 +56,13 @@ export function resortTabMarkdownPath(slug: string, key: ResortTabKey): string {
   return `${resortTabPath(slug, key)}/index.md`;
 }
 
-/** "{Resort} Snow Report — Measured Conditions | PeakCam" */
-export function snowReportTitle(resortName: string): string {
-  return `${resortName} Snow Report — Measured Conditions | PeakCam`;
+/**
+ * "{Resort} Snow Report — Measured Conditions | PeakCam" for a resort with an
+ * assigned station; "— Model-Estimated Conditions" when `measured` is false:
+ * a resort with no station, whose numbers are weather-model estimates.
+ */
+export function snowReportTitle(resortName: string, measured: boolean = true): string {
+  return `${resortName} Snow Report — ${measured ? "Measured" : "Model-Estimated"} Conditions | PeakCam`;
 }
 
 /** "{Resort} Snow Forecast — 14-Day Multi-Model Blend | PeakCam" */
