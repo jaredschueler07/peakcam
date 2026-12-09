@@ -15,7 +15,7 @@ import { scoreSentence } from "@/lib/quotable";
 import { cameraPreview } from "@/lib/cam-preview";
 import { camLive } from "@/lib/cam-health";
 import { camDisplayName } from "@/lib/cam-name";
-import { conditionsNarrative, pctOfNormalStatus, publishablePctOfNormal, reportRatingBasis } from "@/lib/resort-copy";
+import { conditionsNarrative, publishablePctOfNormal, reportPctOfNormalStatus, reportRatingBasis } from "@/lib/resort-copy";
 import type { ResortOpening } from "@/lib/openings";
 import { deriveSeasonState, operatorReportFromRow } from "@/lib/conditions-contract";
 import { resortLocalDay, resortTimeZone } from "@/lib/resort-timezone";
@@ -219,7 +219,7 @@ export function serializeSnow(resort: ResortWithData, options: SerializeOptions 
   };
   if (station && source === "snotel") trend.station = station;
   // One rule for the value and the reason it is missing (lib/resort-copy.ts).
-  const pct = pctOfNormalStatus(report, Boolean(resort.snotel_station_id));
+  const pct = reportPctOfNormalStatus(report, Boolean(resort.snotel_station_id));
 
   return {
     baseDepth: measurement(report.base_depth, "in", report, station),
@@ -238,7 +238,7 @@ export function serializeSnow(resort: ResortWithData, options: SerializeOptions 
     sourceKind: sourceKindOf(source, Boolean(station)),
     // Audit #6: which rule clause the `rating` above rests on, from the stored (unclamped) numbers.
     ratingBasis: reportRatingBasis(report, report.auto_cond_rating ?? resort.cond_rating ?? null),
-    // Audit #6b: why `pctOfNormal.value` is or is not there.
+    // Audit #6b: why `pctOfNormal.value` is or is not there. Never `no_report`: there is a report here.
     pctOfNormalStatus: pct.status,
   };
 }

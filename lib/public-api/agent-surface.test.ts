@@ -12,7 +12,7 @@ import { MeasurementSourceSchema, PctOfNormalStatusSchema, RatingBasisSchema, Re
 import { ASK_SUGGESTIONS } from "@/lib/ask/answer";
 import { ASK_INTENTS } from "@/lib/ask/intents";
 import { RATING_BASES, RATING_BASIS_COPY, RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
-import { PCT_OF_NORMAL_STATUSES } from "@/lib/resort-copy";
+import { SNOW_PCT_OF_NORMAL_STATUSES } from "@/lib/resort-copy";
 import { buildOpenApiDocument, deprecationPolicyText } from "./openapi";
 import { computeConditions } from "@/lib/conditions-engine";
 import { serializeSnow } from "./serialize";
@@ -324,11 +324,12 @@ test("snow.ratingBasis is in the well-known schemas and the long guide (audit #6
 
 test("snow.pctOfNormalStatus is in the well-known schemas and the long guide (audit #6b)", () => {
   const files = buildJsonSchemas() as Record<string, { enum?: string[]; properties?: Record<string, { description?: string; $ref?: string }>; required?: string[] }>;
-  assert.deepEqual(files["pct-of-normal-status"].enum, [...PCT_OF_NORMAL_STATUSES]);
+  assert.deepEqual(files["pct-of-normal-status"].enum, [...SNOW_PCT_OF_NORMAL_STATUSES]);
+  assert.ok(!(files["pct-of-normal-status"].enum as string[]).includes("no_report"), "no_report is never served: `snow` is null then");
   const field = files.snow.properties!.pctOfNormalStatus;
   assert.equal(field.$ref, schemaUrl("PctOfNormalStatus"));
   assert.ok(!files.snow.required!.includes("pctOfNormalStatus"), "the field is additive: optional in the published schema");
-  for (const status of PCT_OF_NORMAL_STATUSES) assert.ok(field.description!.includes(`\`${status}\``), `${status} is not explained`);
+  for (const status of SNOW_PCT_OF_NORMAL_STATUSES) assert.ok(field.description!.includes(`\`${status}\``), `${status} is not explained`);
   // The value's description no longer lists only three of the reasons.
   assert.match(files.snow.properties!.pctOfNormal.description!, /the station reports no SWE or has no median for the date/);
   assert.match(files.snow.properties!.pctOfNormal.description!, /`pctOfNormalStatus` says which\.$/);

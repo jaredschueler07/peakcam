@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Cam, OperatorStatusRow, ResortWithData, SnowReport } from "@/lib/types";
 import type { ResortOpening } from "@/lib/openings";
+import { PCT_OF_NORMAL_STATUSES, SNOW_PCT_OF_NORMAL_STATUSES, pctOfNormalStatus } from "@/lib/resort-copy";
 import {
   CamListSchema,
   TimelapseListSchema,
@@ -391,10 +392,39 @@ test("a stray percentage on a report that is not a station reading is not publis
   assert.equal(stray.pctOfNormalStatus, "no_station");
 });
 
+test("every status serializeSnow can return is in the published enum, and a resort with no report has no snow object", () => {
+  const published = new Set<string>(SNOW_PCT_OF_NORMAL_STATUSES);
+  const rows: Array<[Partial<ResortWithData>, string]> = [
+    [{}, "published"],
+    [{ snotel_station_id: null, snow_report: report({ source: "open_meteo", swe_in: null, pct_of_normal: null }) }, "no_station"],
+    [{ snow_report: report({ swe_in: null, pct_of_normal: null }) }, "no_swe"],
+    [{ snow_report: report({ swe_in: 6.5, pct_of_normal: null }) }, "no_normal"],
+    [{ snow_report: report({ swe_in: 1.5, pct_of_normal: 60 }) }, "withheld_low_swe"],
+    [{ snow_report: report({ swe_in: 6, pct_of_normal: 450 }) }, "withheld_out_of_band"],
+  ];
+  for (const [over, status] of rows) {
+    const doc = serializeResort(resort(over), { now: NOW });
+    assert.equal(doc.snow!.pctOfNormalStatus, status);
+    assert.ok(published.has(doc.snow!.pctOfNormalStatus!), `${status} is a published value`);
+    ResortSchema.parse(doc);
+  }
+  assert.deepEqual(rows.map(([, status]) => status), [...SNOW_PCT_OF_NORMAL_STATUSES], "one fixture per published value");
+  // The seventh internal state: the API has no object to put it on.
+  const bare = serializeResort(resort({ snow_report: null }), { now: NOW });
+  assert.equal(bare.snow, null);
+  ResortSchema.parse(bare);
+  assert.equal(pctOfNormalStatus(null, true).status, "no_report");
+  assert.deepEqual(PCT_OF_NORMAL_STATUSES.filter((status) => status !== "no_report"), [...SNOW_PCT_OF_NORMAL_STATUSES]);
+});
+
 test("the Snow schema publishes pctOfNormalStatus as an optional field and lists every null reason", () => {
   const doc = buildOpenApiDocument() as { components: { schemas: Record<string, { properties?: Record<string, { description?: string }>; required?: string[]; enum?: string[] }> } };
   const { Snow, PctOfNormalStatus } = doc.components.schemas;
-  assert.deepEqual(PctOfNormalStatus.enum, ["published", "no_report", "no_station", "no_swe", "no_normal", "withheld_low_swe", "withheld_out_of_band"]);
+  // review r2-2: six values, not seven. `no_report` belongs to the page helper; with no report the API serves
+  // `snow: null`, so that value could never appear in a response and would have sat in an additive-only enum for good.
+  assert.deepEqual(PctOfNormalStatus.enum, ["published", "no_station", "no_swe", "no_normal", "withheld_low_swe", "withheld_out_of_band"]);
+  assert.doesNotMatch(JSON.stringify(doc), /no_report/, "the published document does not mention a status it cannot serve");
+  assert.match(Snow.properties!.pctOfNormalStatus.description!, /With no snow report on file `snow` itself is null/);
   assert.ok(Snow.properties!.pctOfNormalStatus, "Snow.pctOfNormalStatus");
   assert.ok(!Snow.required!.includes("pctOfNormalStatus"), "additive: older documents without the field still validate");
   for (const value of PctOfNormalStatus.enum!) assert.ok(Snow.properties!.pctOfNormalStatus.description!.includes(`\`${value}\``), `${value} is not described`);

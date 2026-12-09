@@ -216,8 +216,9 @@ export const PCT_OF_NORMAL_MAX = 300;
 export const PCT_OF_NORMAL_MIN_SWE_IN = 2;
 
 /**
- * Why a report does or does not carry a publishable percent of normal. The
- * names are a public API enum (`snow.pctOfNormalStatus`): additive only.
+ * Why a report does or does not carry a publishable percent of normal. Every
+ * name but `no_report` is a public API enum value (`snow.pctOfNormalStatus`,
+ * SNOW_PCT_OF_NORMAL_STATUSES below): additive only.
  */
 export const PCT_OF_NORMAL_STATUSES = [
   "published",            // a station reading inside the band, on enough SWE
@@ -230,6 +231,23 @@ export const PCT_OF_NORMAL_STATUSES = [
 ] as const;
 
 export type PctOfNormalStatus = (typeof PCT_OF_NORMAL_STATUSES)[number];
+
+/**
+ * The statuses a report can have: every one but `no_report`. This is the
+ * enum the public API publishes. With no report on file the API serves
+ * `snow: null`, so `no_report` could never appear in a response; it stays
+ * in the union above for the page helpers, which are handed `null`.
+ */
+export const SNOW_PCT_OF_NORMAL_STATUSES = [
+  "published",
+  "no_station",
+  "no_swe",
+  "no_normal",
+  "withheld_low_swe",
+  "withheld_out_of_band",
+] as const satisfies readonly PctOfNormalStatus[];
+
+export type SnowPctOfNormalStatus = (typeof SNOW_PCT_OF_NORMAL_STATUSES)[number];
 
 /**
  * Percent-of-normal compares SWE against the station's 1991–2020 median for
@@ -252,8 +270,19 @@ export function pctOfNormalStatus(
   snow: Pick<SnowReport, "pct_of_normal" | "swe_in" | "source"> | null | undefined,
   hasStation: boolean,
 ): { status: PctOfNormalStatus; pct: number | null } {
-  const none = (status: PctOfNormalStatus) => ({ status, pct: null });
-  if (!snow) return none("no_report");
+  return snow ? reportPctOfNormalStatus(snow, hasStation) : { status: "no_report", pct: null };
+}
+
+/**
+ * pctOfNormalStatus for a report that exists: the same rule, typed to the
+ * six statuses a report can have (the published enum). The API serializer
+ * calls this one, so it cannot emit `no_report`.
+ */
+export function reportPctOfNormalStatus(
+  snow: Pick<SnowReport, "pct_of_normal" | "swe_in" | "source">,
+  hasStation: boolean,
+): { status: SnowPctOfNormalStatus; pct: number | null } {
+  const none = (status: SnowPctOfNormalStatus) => ({ status, pct: null });
   if (!hasStation || snow.source !== "snotel") return none("no_station");
   const swe = snow.swe_in == null ? null : Number(snow.swe_in);
   if (swe == null || !Number.isFinite(swe)) return none("no_swe");

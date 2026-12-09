@@ -588,7 +588,9 @@ was renamed or removed.
   sentence that names every carrier (`SOURCE_KIND_PLACES_TEXT` in `lib/public-api/schema.ts`).
 - The same release carries the additive fields from audit issues 6 and 10. `snow.ratingBasis` (schema file
   `rating-basis.json`) and `snow.pctOfNormalStatus` (`pct-of-normal-status.json`) are computed on read in
-  `lib/resort-copy.ts` (`reportRatingBasis()`, `pctOfNormalStatus()`): no stored column, no rating change.
+  `lib/resort-copy.ts` (`reportRatingBasis()`, `reportPctOfNormalStatus()`): no stored column, no rating
+  change. The published status enum has six values (`SNOW_PCT_OF_NORMAL_STATUSES`); the page helper
+  `pctOfNormalStatus()` has a seventh, `no_report`, which the API never serves because `snow` is null then.
   `season.operatingStatus`, `season.statusBasis`, `season.openedOn`, `season.projectionPassed` and
   `operatingStatus` on the list rows come from `deriveSeasonState()`; see "Operator status" below.
 
