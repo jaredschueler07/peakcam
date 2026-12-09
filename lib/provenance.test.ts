@@ -73,10 +73,27 @@ test("model-sync rows in the same table are never a station day", () => {
   assert.equal(reportObservedDate(snotel(LATER_SYNC), STATION, [day("2026-12-08", null, "open-meteo")]), null);
 });
 
-test("without created_at (the column missing) the newest day up to the report's day is used", () => {
+// review r1-4: this test used to pin "the newest day up to the report's day is used". Matched by date alone,
+// a report served from an older cache takes a day a later sync wrote: `created_at` is the only proof a day was
+// on file when the report was written. Without it the answer is "not known".
+test("without created_at (the column missing) no day can be proven, so none is served", () => {
   const bare = DAYS.map((d) => ({ ...d, createdAt: null }));
-  assert.equal(reportObservedDate(snotel(LATER_SYNC), STATION, bare), "2026-12-07");
-  assert.equal(reportObservedDate(snotel("2026-12-06T18:15:00.000Z"), STATION, bare), "2026-12-06");
+  // The reviewer's case: the report's own UTC day is on file, written by a later sync the same day.
+  assert.equal(reportObservedDate(snotel("2026-12-06T18:15:00.000Z"), STATION, bare), null);
+  assert.equal(reportObservedDate(snotel("2026-12-07T06:15:00.000Z"), STATION, [day("2026-12-07", null), ...DAYS.slice(1)], "2026-12-07T11:20:00.000Z"), null);
+  // The production schedule: the 06:15 report on Dec 8 was built from Dec 6, and Dec 7 arrived at 11:15.
+  // Dec 7 is before the report's UTC day and still newer than its reading.
+  assert.equal(reportObservedDate(snotel("2026-12-08T06:15:09.000Z"), STATION, bare, "2026-12-08T11:20:00.000Z"), null);
+  assert.equal(reportObservedDate(snotel(LATER_SYNC), STATION, bare), null);
+  // With the column the same two reports are dated, each from the day that was on file.
+  assert.equal(reportObservedDate(snotel("2026-12-08T06:15:09.000Z"), STATION, DAYS, "2026-12-08T11:20:00.000Z"), "2026-12-06");
+  assert.equal(reportObservedDate(snotel(LATER_SYNC), STATION, DAYS), "2026-12-07");
+  // A newer undated row is never skipped in favour of an older dated one: that would be a day early.
+  assert.equal(reportObservedDate(snotel(LATER_SYNC), STATION, [day("2026-12-07", null), ...DAYS.slice(1)]), null);
+  // An undated row older than a proven day changes nothing.
+  assert.equal(reportObservedDate(snotel(LATER_SYNC), STATION, [...DAYS.slice(0, 2), day("2026-12-05", null)]), "2026-12-07");
+  // A day already on the report needs no proof.
+  assert.equal(reportObservedDate(snotel(LATER_SYNC, "2026-12-07"), STATION, bare), "2026-12-07");
 });
 
 test("a day already on the report wins over the join; a malformed one does not", () => {

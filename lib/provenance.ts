@@ -39,7 +39,7 @@ export interface SnowpackDayRef {
   /** YYYY-MM-DD: the source's own label for the day (the AWDB daily date). */
   date: string;
   stationId: string;
-  /** When the row was first written; null when the column could not be read. */
+  /** When the row was first written; null when the column could not be read, and then the row dates no report. */
   createdAt: string | null;
 }
 
@@ -73,7 +73,8 @@ function isIsoDay(value: unknown): value is string {
  * report served from an hour-old cache never takes a day that arrived
  * after it. When `indexReadAt` is given and the report is newer than that
  * snapshot, the day it was built from may not be in the snapshot yet, and
- * the answer is null rather than the day before.
+ * the answer is null rather than the day before. The newest candidate must
+ * carry `createdAt`; a row without it proves nothing and the answer is null.
  *
  * `station` is the resort's `snotel_station_id`, or a boolean when only the
  * day already on the report is wanted. The join needs the id: `days` holds
@@ -98,15 +99,24 @@ export function reportObservedDate(
   }
   const reportDay = new Date(reportMs).toISOString().slice(0, 10);
   let best: string | null = null;
+  let proven = false;
   for (const day of days) {
     if (day.stationId !== station || day.stationId === MODEL_STATION_ID || !isIsoDay(day.date) || day.date > reportDay) continue;
     if (day.createdAt != null) {
       const createdMs = Date.parse(day.createdAt);
       if (Number.isNaN(createdMs) || createdMs > reportMs + OBSERVED_DAY_CLOCK_SLACK_MS) continue;
     }
-    if (best === null || day.date > best) best = day.date;
+    if (best === null || day.date > best) {
+      best = day.date;
+      proven = day.createdAt != null;
+    }
   }
-  return best;
+  // `created_at` is the only proof the day was on file when the report was
+  // written. A row without it (the column could not be read) may have been
+  // written by a later sync than the one behind a cached report, the day
+  // before the report's UTC day as easily as that day itself, so the newest
+  // candidate has to carry it: otherwise the day is not known.
+  return proven ? best : null;
 }
 
 /**

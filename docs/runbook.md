@@ -563,7 +563,10 @@ was renamed or removed.
   `measuredNow[].observedAt`, and null for `open_meteo` rows. The day is not a column:
   `lib/provenance.ts` derives it on read from `snowpack_daily` (`getLatestSnowpackDays()` in
   `lib/supabase.ts`, one paged read for the catalogue, cached 15 minutes, never part of
-  `getAllResorts()`), taking the newest station day first written no later than the report. A failed
+  `getAllResorts()`), taking the newest day of the resort's current station (`snowpack_daily.station_id`
+  must equal `resorts.snotel_station_id`; after a station change the old station's rows are ignored)
+  first written no later than the report. `snowpack_daily.created_at` is that proof: if the column
+  cannot be read every `observedAt` is null, never a day matched by date alone. A failed
   read leaves every `observedAt` null and breaks nothing. For up to about 15 minutes after a sync the
   cached index can be older than a report; that report's `observedAt` is then null rather than a day
   early. A stored `snow_reports.observed_date` (not migrated yet) would take precedence with no web

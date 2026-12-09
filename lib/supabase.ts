@@ -1349,7 +1349,8 @@ async function fetchLatestSnowpackDays(): Promise<SnowpackDaysIndex> {
     );
   let result = await read("resort_id,date,station_id,created_at");
   // created_at is in the migration 005 file, but migrations are applied by
-  // hand: without the column the day is still served, matched by date alone.
+  // hand: without the column the read still succeeds and is cached, and
+  // lib/provenance.ts serves no reading day (it cannot prove one by date).
   if (result.error?.code && MISSING_COLUMN_CODES.has(result.error.code)) result = await read("resort_id,date,station_id");
   if (result.error) {
     if (result.error.code && MISSING_TABLE_CODES.has(result.error.code)) return { readAt, byResort: {} };
