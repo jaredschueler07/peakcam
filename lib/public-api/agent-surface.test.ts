@@ -484,7 +484,8 @@ test("the enums added or re-described on 2026-12-09 are published with their des
   const openapi = (buildOpenApiDocument() as unknown as { components: { schemas: Record<string, { description?: string; enum?: string[] }> } }).components.schemas;
   const files = buildJsonSchemas() as Record<string, { description?: string }>;
   const index = new Map(buildSchemaIndex().schemas.map((entry) => [entry.id, entry.description]));
-  const enums = { MeasurementSource: MeasurementSourceSchema, SourceKind: SourceKindSchema, ScoreSource: ScoreSourceSchema, RatingBasis: RatingBasisSchema, PctOfNormalStatus: PctOfNormalStatusSchema };
+  // review fix-4: ResortStatus, re-described the same day (r4-3), was still registry-only.
+  const enums = { MeasurementSource: MeasurementSourceSchema, SourceKind: SourceKindSchema, ScoreSource: ScoreSourceSchema, RatingBasis: RatingBasisSchema, PctOfNormalStatus: PctOfNormalStatusSchema, ResortStatus: ResortStatusSchema };
   for (const [id, schema] of Object.entries(enums)) {
     const registered = publicApiRegistry.get(schema)?.description ?? "";
     assert.ok(registered.length > 40, `${id} has a registry description`);
@@ -508,9 +509,9 @@ test("published status wording: a lift-feed opening can start a season, the day 
   assert.match(llms, /`season\.operatingStatus`, `season\.statusBasis`, `season\.openedOn` and `season\.projectionPassed`/);
 
   const api = buildOpenApiDocument() as { components: { schemas: Record<string, { description?: string; properties?: Record<string, { description?: string }> }> }; paths: Record<string, { get: { description?: string } }> };
-  // The registry's own description of ResortStatus is not emitted into the components (zod prints `.describe()` text
-  // only), so the rule is published on the field that carries the enum, and both copies say the same thing.
-  for (const status of [api.components.schemas.Season.properties!.operatingStatus.description ?? "", publicApiRegistry.get(ResortStatusSchema)?.description ?? ""]) {
+  // The rule is published on the field that carries the enum and on the ResortStatus component itself (its
+  // registry description goes through `.describe()` too, review fix-4), and every copy says the same thing.
+  for (const status of [api.components.schemas.Season.properties!.operatingStatus.description ?? "", api.components.schemas.ResortStatus.description ?? "", publicApiRegistry.get(ResortStatusSchema)?.description ?? ""]) {
     assert.match(status, /`OPEN`: a fresh operator feed shows lifts open \(or scheduled, once the season has started\)/);
     assert.match(status, /the lift feed showed a sustained lift day earlier this season/);
     assert.match(status, /`UNKNOWN`: nothing usable on file, including a projected date that has passed without confirmation/);

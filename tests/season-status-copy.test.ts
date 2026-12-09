@@ -14,6 +14,7 @@ import { serializeSeason } from "../lib/public-api/serialize";
 import { buildLlmsFull } from "../lib/public-api/llms-full";
 import { buildGptInstructions } from "../lib/public-api/gpt-instructions";
 import { buildOpenApiDocument } from "../lib/public-api/openapi";
+import { buildJsonSchemas, schemaFileStem } from "../lib/public-api/json-schemas";
 import { ResortStatusSchema, publicApiRegistry } from "../lib/public-api/schema";
 import MethodologyPage from "../app/methodology/page";
 import type { ResortWithData } from "../lib/types";
@@ -143,7 +144,7 @@ test("every legend that says what OPEN rests on names the in-season closing date
   assert.deepEqual([season.status, season.operatingStatus, season.statusBasis, season.openedOn], ["open", "OPEN", "closing_date", null]);
 
   const read = (file: string) => readFileSync(join(__dirname, "..", ...file.split("/")), "utf8");
-  const api = buildOpenApiDocument() as unknown as { components: { schemas: { Season: { properties: Record<string, { description: string }> } } } };
+  const api = buildOpenApiDocument() as unknown as { components: { schemas: { Season: { properties: Record<string, { description: string }> }; ResortStatus: { description?: string } } } };
   const methodology = text(renderToStaticMarkup(createElement(MethodologyPage)).replace(/<script[\s\S]*?<\/script>/g, " "));
   const llms = buildLlmsFull();
   const legends: Record<string, string> = {
@@ -151,6 +152,9 @@ test("every legend that says what OPEN rests on names the in-season closing date
     "get_opening_dates legend (lib/mcp/tools.ts)": read("lib/mcp/tools.ts").match(/`open` without a confirmed date rests on [^;]*;/)?.[0] ?? "",
     "Season.operatingStatus (OpenAPI)": api.components.schemas.Season.properties.operatingStatus.description.match(/`OPEN`:[^.]*\./)?.[0] ?? "",
     "ResortStatus (registry)": (publicApiRegistry.get(ResortStatusSchema)?.description ?? "").match(/`OPEN`:[^.]*\./)?.[0] ?? "",
+    // review fix-4: the registry text is what a client reads only once it is published, so read the published copies.
+    "ResortStatus (OpenAPI components)": (api.components.schemas.ResortStatus.description ?? "").match(/`OPEN`:[^.]*\./)?.[0] ?? "",
+    "ResortStatus (/.well-known/schemas/resort-status.json)": ((buildJsonSchemas() as Record<string, { description?: string }>)[schemaFileStem("ResortStatus")]?.description ?? "").match(/`OPEN`:[^.]*\./)?.[0] ?? "",
     "llms-full.txt season status": llms.match(/`open` once a resort-confirmed date has passed[^;]*;/)?.[0] ?? "",
     "llms-full.txt conditions status": llms.match(/`data\.status` is OPEN only on [^;]*;/)?.[0] ?? "",
     "markdown Status and freshness footer": read("lib/public-api/markdown-page.ts").match(/Status is OPEN only on [^.]*\./)?.[0] ?? "",

@@ -159,11 +159,10 @@ export const SeasonStatusSchema = z.enum(["open", "closed", "unknown"]);
 export const HemisphereSchema = z.enum(["north", "south"]);
 
 // Defined here, above its P6 neighbours further down, because the season object carries it too (audit #10).
-export const ResortStatusSchema = z.enum(RESORT_STATUSES).register(publicApiRegistry, {
-  id: "ResortStatus",
-  description:
-    "Operating status, derived. `OPEN`: a fresh operator feed shows lifts open (or scheduled, once the season has started), or the season has started (a resort-confirmed opening date has passed, or the lift feed showed a sustained lift day earlier this season, or the only date on file is a published closing date still ahead) with no closing date behind it. `CLOSED_TODAY`: inside the season but the operator feed shows every lift closed or on hold. `PRE_SEASON`: a confirmed or projected opening date is still ahead. `OFF_SEASON`: the closing date has passed. `UNKNOWN`: nothing usable on file, including a projected date that has passed without confirmation; the calendar alone never opens a resort.",
-});
+// `.describe()` as well as the registry entry, like the enums above: zod publishes only the `.describe()` text.
+const RESORT_STATUS_DOC =
+  "Operating status, derived. `OPEN`: a fresh operator feed shows lifts open (or scheduled, once the season has started), or the season has started (a resort-confirmed opening date has passed, or the lift feed showed a sustained lift day earlier this season, or the only date on file is a published closing date still ahead) with no closing date behind it. `CLOSED_TODAY`: inside the season but the operator feed shows every lift closed or on hold. `PRE_SEASON`: a confirmed or projected opening date is still ahead. `OFF_SEASON`: the closing date has passed. `UNKNOWN`: nothing usable on file, including a projected date that has passed without confirmation; the calendar alone never opens a resort.";
+export const ResortStatusSchema = z.enum(RESORT_STATUSES).describe(RESORT_STATUS_DOC).register(publicApiRegistry, { id: "ResortStatus", description: RESORT_STATUS_DOC });
 
 export const SeasonBasisSchema = z.enum(SEASON_BASES);
 
