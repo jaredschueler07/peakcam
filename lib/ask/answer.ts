@@ -95,7 +95,9 @@ function placeClause(plan: AskPlan): string {
 
 /** Exported for lib/ask/answer.test.ts; the fallback when a tool result carries no conditions envelope. */
 export function seasonSentence(resort: Pick<ResortWithData, "name">, season: SeasonPublic, now: Date): string {
-  const today = toPacificDay(now);
+  // The day the season object was evaluated on: the resort's own (`season.asOf`), so the stamp and the
+  // comparisons below agree with `status`, `projectionPassed` and the status chip. US Pacific only as a fallback.
+  const today = season.asOf || toPacificDay(now);
   const label = season.seasonLabel ? ` ${season.seasonLabel}` : "";
   const kind = season.openDateKind === "confirmed" ? "confirmed" : "projected";
   if (season.status === "open") {
@@ -109,13 +111,19 @@ export function seasonSentence(resort: Pick<ResortWithData, "name">, season: Sea
             ? ` since its confirmed opening on ${formatOpeningDate(season.openDate)}`
             : "";
     const closing = season.closingDate ? `, closing ${formatOpeningDate(season.closingDate)}` : "";
+    // Inside its season but every lift closed or on hold today: the season has started, the resort is not open.
+    if (season.operatingStatus === "CLOSED_TODAY") {
+      return `As of ${formatOpeningDate(today)}, ${resort.name} is closed today per the operator's lift feed; its${label} season ${since ? `has been under way${since}` : "is under way"}${closing}.`;
+    }
     return `As of ${formatOpeningDate(today)}, ${resort.name} is open for the${label} season${since}${closing}.`;
   }
   if (season.closingDate && season.closingDate < today) {
     return `As of ${formatOpeningDate(today)}, ${resort.name} closed its${label} season on ${formatOpeningDate(season.closingDate)}.`;
   }
   if (season.openDate) {
-    const when = season.openDate >= today ? `${kind} opening ${formatOpeningDate(season.openDate)}` : `${kind} opening date ${formatOpeningDate(season.openDate)} has passed without confirmation`;
+    // `projectionPassed` is the serializer's own verdict; the date comparison covers a document without the field.
+    const passed = season.projectionPassed === true || season.openDate < today;
+    const when = passed ? `${kind} opening date ${formatOpeningDate(season.openDate)} has passed without confirmation` : `${kind} opening ${formatOpeningDate(season.openDate)}`;
     const status = season.status === "closed" ? "has not opened yet" : "has no confirmed status";
     return `As of ${formatOpeningDate(today)}, ${resort.name} ${status} for the${label} season; ${when}${season.openDateKind === "projected" ? " (third-party estimate)" : ""}.`;
   }
