@@ -312,10 +312,22 @@ export function resortSentence(
     return finish(asOf, [{ text: `${stamp}${body} (resort-reported)` }]);
   }
 
-  const body = clauses.length
-    ? `a weather-model estimate for ${resort.name} puts ${clauses.join(", ")}`
-    : `the weather-model estimate for ${resort.name} has no readings in its latest run`;
-  return finish(asOf, [{ text: `${stamp}${body}` }]);
+  if (snow.source === "open_meteo") {
+    const body = clauses.length
+      ? `a weather-model estimate for ${resort.name} puts ${clauses.join(", ")}`
+      : `the weather-model estimate for ${resort.name} has no readings in its latest run`;
+    return finish(asOf, [{ text: `${stamp}${body}` }]);
+  }
+
+  // Neither a station, a resort report nor an Open-Meteo run: named with
+  // sourceLabel()'s words ("PeakCam blend", "source unknown"), never as a model.
+  const label = sourceLabel(snow.source);
+  if (snow.source === "pipeline") {
+    const body = clauses.length ? `the ${label} for ${resort.name} puts ${clauses.join(", ")}` : `the ${label} for ${resort.name} has no readings in its latest run`;
+    return finish(asOf, [{ text: `${stamp}${body}` }]);
+  }
+  const body = clauses.length ? `the latest report for ${resort.name} has ${clauses.join(", ")}` : `the latest report for ${resort.name} has no readings`;
+  return finish(asOf, [{ text: `${stamp}${body} (${label})` }]);
 }
 
 // ── Operating status (P6 conditions contract) ────────────────

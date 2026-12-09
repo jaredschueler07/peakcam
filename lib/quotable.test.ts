@@ -319,6 +319,25 @@ test("resort sentence for a model resort says so and never claims a station", ()
   assert.doesNotMatch(q.text, /SNOTEL/);
 });
 
+// review r1-7: the last branch of resortSentence() was "everything that is not SNOTEL or resort-reported is a
+// weather-model estimate". sourceLabel() already names a pipeline row "PeakCam blend" and anything else
+// "source unknown"; the sentence has to agree with it.
+test("resort sentence: a pipeline blend and an unrecognised source are named for what they are, never as a model", () => {
+  const numbers = { new_snow_24h: 2, new_snow_48h: 2, base_depth: 76, updated_at: "2026-10-18T13:28:42Z" };
+  const blend = resortSentence(makeResort("Lagunillas", { ...numbers, source: "pipeline" }), NOW);
+  assert.equal(blend.text, "As of 7:28 a.m. MT Oct 18, the PeakCam blend for Lagunillas puts 2 in. of new snow in 24 h, 2 in. in 48 h, base 76 in.");
+  const unknown = resortSentence(makeResort("Lagunillas", { ...numbers, source: "mystery" as SnowReport["source"] }), NOW);
+  assert.equal(unknown.text, "As of 7:28 a.m. MT Oct 18, the latest report for Lagunillas has 2 in. of new snow in 24 h, 2 in. in 48 h, base 76 in. (source unknown).");
+  const empty = { new_snow_24h: null, new_snow_48h: null, base_depth: null, pct_of_normal: null, updated_at: "2026-10-18T13:28:42Z" };
+  assert.equal(resortSentence(makeResort("Lagunillas", { ...empty, source: "pipeline" }), NOW).text, "As of 7:28 a.m. MT Oct 18, the PeakCam blend for Lagunillas has no readings in its latest run.");
+  assert.equal(resortSentence(makeResort("Lagunillas", { ...empty, source: "mystery" as SnowReport["source"] }), NOW).text, "As of 7:28 a.m. MT Oct 18, the latest report for Lagunillas has no readings (source unknown).");
+  for (const q of [blend, unknown]) assert.doesNotMatch(q.text, /weather-model|model estimate|SNOTEL|measured/);
+  // The words are sourceLabel()'s own, and the Open-Meteo sentence is the only one that says "weather-model".
+  assert.ok(blend.text.includes(sourceLabel("pipeline")) && unknown.text.includes(sourceLabel("mystery" as SnowReport["source"])));
+  assert.match(resortSentence(makeResort("Lagunillas", { ...numbers, source: "open_meteo" }), NOW).text, /^As of 7:28 a\.m\. MT Oct 18, a weather-model estimate for Lagunillas puts /);
+  assert.equal(resortSentence(makeResort("Lagunillas", { ...empty, source: "open_meteo" }), NOW).text, "As of 7:28 a.m. MT Oct 18, the weather-model estimate for Lagunillas has no readings in its latest run.");
+});
+
 test("resort sentence with no report names the opening date when one is ahead", () => {
   const projected = resortSentence(makeResort("Breckenridge", null), NOW, {
     opening: makeOpening("id-breckenridge", "2026-11-07"),
