@@ -224,6 +224,34 @@ test("partial profiles answer with what exists: summit only, projected opening, 
   assert.ok(!("How much snow does Alta Ski Area get in a typical season?" in by));
 });
 
+// audit #10: a season the lift feed opened (resort_openings.feed_open) reads OPEN on the chip; the FAQ, which is
+// also the FAQPage JSON-LD, said "was projected to open ... PeakCam does not report it as open" on the same page.
+test("a season the lift feed opened is answered as opened, never as a projection PeakCam does not report as open", () => {
+  const ask = (opening: ResortOpening) => Object.fromEntries(buildResortFaqPage(resort(), NOW, { opening }).map((f) => [f.question, f.answer]))["When does Alta Ski Area open for the 2026–27 season?"];
+
+  // Aspen Mountain's production shape on 2026-12-08: projected Nov 26, nothing confirmed, feed_open Nov 26.
+  const feedOpened = ask({ ...OPENING, confirmed_open: null, projected_open: "2026-11-26", feed_open: "2026-11-26" });
+  assert.equal(
+    feedOpened,
+    "Alta Ski Area opened for the 2026–27 season on Thursday, November 26, 2026, the first day its lift-status feed showed lifts running; the resort's own announcement is not on file with PeakCam.",
+  );
+  assert.doesNotMatch(feedOpened, /projected|does not report it as open/);
+
+  // A row with nothing but the feed day used to have no answer at all.
+  assert.match(ask({ ...OPENING, confirmed_open: null, projected_open: null, feed_open: "2026-12-05" }), /^Alta Ski Area opened for the 2026–27 season on Saturday, December 5, 2026, the first day its lift-status feed showed lifts running;/);
+
+  // The feed ran lifts before the date the resort had announced: both are said.
+  assert.equal(
+    ask({ ...OPENING, confirmed_open: "2026-11-27", projected_open: null, feed_open: "2026-11-25" }),
+    "Alta Ski Area opened for the 2026–27 season on Wednesday, November 25, 2026, the first day its lift-status feed showed lifts running; the resort had announced Friday, November 27, 2026.",
+  );
+
+  // A confirmed date on or before the feed day keeps the announced-date answer, and so does a row without a feed day.
+  assert.match(ask({ ...OPENING, confirmed_open: "2026-11-20", feed_open: "2026-11-20" }), /^Alta Ski Area opened for the 2026–27 season on Friday, November 20, 2026, a date the resort announced\./);
+  assert.match(ask({ ...OPENING, confirmed_open: "2026-11-20" }), /a date the resort announced\./);
+  assert.match(ask({ ...OPENING, confirmed_open: null, projected_open: "2026-11-26" }), /was projected to open for the 2026–27 season around Thursday, November 26, 2026; the resort has not published a confirmed date, so PeakCam does not report it as open\./);
+});
+
 test("a Southern-hemisphere row with only a closing date asks about the season, not an opening", () => {
   const andes = resort({ name: "Portillo", slug: "ski-portillo", state: "Chile", country: "CL", region: "Central Andes", lat: -32.8, lng: -70.1, snotel_station_id: null, snow_report: null, passes: [] });
   const faq = buildResortFaqPage(andes, new Date("2026-10-18T12:00:00Z"), {

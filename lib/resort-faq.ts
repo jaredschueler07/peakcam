@@ -126,6 +126,22 @@ function whenOpenQuestion(resort: ResortWithData, opening: ResortOpening | null 
   const today = toPacificDay(now);
   const season = seasonLabelFor(opening);
   const question = `When does ${resort.name} open for the ${season} season?`;
+  // The lift feed opened the season (feed_open, lib/feed-opening.ts) before any confirmed date: the status chip
+  // reads OPEN, so the answer must not say "projected" or "does not report it as open" (audit #10).
+  const feedFirst = opening.feed_open && (!opening.confirmed_open || opening.feed_open < opening.confirmed_open) ? opening.feed_open : null;
+  if (feedFirst && feedFirst <= today) {
+    const date = formatOpeningDate(feedFirst, "long");
+    if (!date) return null;
+    const announced = opening.confirmed_open ? formatOpeningDate(opening.confirmed_open, "long") : "";
+    let answer = `${resort.name} opened for the ${season} season on ${date}, the first day its lift-status feed showed lifts running; ${
+      announced ? `the resort had announced ${announced}.` : "the resort's own announcement is not on file with PeakCam."
+    }`;
+    if (opening.closing_date && opening.closing_date >= feedFirst) {
+      const close = formatOpeningDate(opening.closing_date, "long");
+      if (close) answer += ` The season is scheduled to close on ${close}.`;
+    }
+    return { question, answer };
+  }
   if (opening.confirmed_open) {
     const date = formatOpeningDate(opening.confirmed_open, "long");
     if (!date) return null;

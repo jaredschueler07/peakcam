@@ -17,7 +17,7 @@ import { ResortDescription } from "@/components/resort/ResortDescription";
 import { buildResortFaqPage, faqPageLd } from "@/lib/resort-faq";
 import { profileAdditionalProperties, profileDescription, profileSameAs, resolveElevation } from "@/lib/resort-profile";
 import { breadcrumbListLd, resortBreadcrumb, resortTabUrl } from "@/lib/resort-pages";
-import { SEASON_LABEL, toPacificDay } from "@/lib/openings";
+import { SEASON_LABEL, toPacificDay, upcomingOpeningDay } from "@/lib/openings";
 import type { NearbyResortsData } from "@/components/resort/NearbyResorts";
 import { nearbyResorts, summarizeNearby } from "@/lib/geo";
 import { groupByRegion, hubPath, stateHub, stateHubPath } from "@/lib/hubs";
@@ -422,10 +422,12 @@ export default async function ResortPage({
   // the opening is ahead of today (US Pacific day, the same clock
   // /opening-dates reads), because a past opening is not an upcoming event.
   // A projection is still EventScheduled but says so in its description; a
-  // Southern-hemisphere row with only a closing date gets no Event.
-  const openingDate = opening?.confirmed_open ?? opening?.projected_open ?? null;
+  // Southern-hemisphere row with only a closing date gets no Event, and
+  // neither does a resort its lift feed has already opened ahead of the date
+  // on file (upcomingOpeningDay): the page's chip reads OPEN for it.
+  const openingDate = opening ? upcomingOpeningDay(opening, toPacificDay(now)) : null;
   const eventLd =
-    opening && openingDate && openingDate >= toPacificDay(now)
+    opening && openingDate
       ? {
           "@context": "https://schema.org",
           "@type": "Event",

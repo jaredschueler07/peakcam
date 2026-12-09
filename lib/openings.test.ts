@@ -14,6 +14,7 @@ import {
   sortForTable,
   toIsoDay,
   toPacificDay,
+  upcomingOpeningDay,
   type OpeningResort,
   type ResortOpening,
 } from "./openings";
@@ -264,6 +265,28 @@ test("openingSummary never headlines a projection that has already passed", () =
   // A confirmed date still wins, even over a sooner projection, and takes a Date.
   const withConfirmed = openingSummary(sortForTable(ROWS, RESORTS, "2026-10-20"), new Date("2026-10-20T12:00:00Z"));
   assert.equal(withConfirmed.nextToOpen?.resort.id, "killington");
+});
+
+test("upcomingOpeningDay: the confirmed date, else the projection, while ahead and not already opened by the lift feed", () => {
+  const row = (over: Partial<ResortOpening>) => opening({ resort_id: "vail", ...over });
+  assert.equal(upcomingOpeningDay(row({ confirmed_open: "2026-11-13", projected_open: "2026-11-10" }), "2026-11-01"), "2026-11-13");
+  assert.equal(upcomingOpeningDay(row({ projected_open: "2026-11-10" }), "2026-11-10"), "2026-11-10", "today still counts");
+  assert.equal(upcomingOpeningDay(row({ confirmed_open: "2026-11-13" }), "2026-11-13"), "2026-11-13");
+  assert.equal(upcomingOpeningDay(row({ confirmed_open: "2026-11-13" }), "2026-11-14"), null);
+  assert.equal(upcomingOpeningDay(row({ projected_open: "2026-11-10" }), new Date("2026-11-11T12:00:00Z")), null);
+  assert.equal(upcomingOpeningDay(row({ closing_date: "2026-10-05" }), "2026-09-01"), null);
+  assert.equal(upcomingOpeningDay(row({}), "2026-09-01"), null);
+  // The feed ran lifts before the date on file: no longer upcoming.
+  assert.equal(upcomingOpeningDay(row({ projected_open: "2026-11-26", feed_open: "2026-11-20" }), "2026-11-22"), null);
+  assert.equal(upcomingOpeningDay(row({ projected_open: "2026-11-26", feed_open: "2026-11-26" }), "2026-11-26"), null, "a projection the feed met that day is an opening that happened");
+  assert.equal(upcomingOpeningDay(row({ confirmed_open: "2026-11-27", feed_open: "2026-11-25" }), "2026-11-26"), null);
+  // A feed day that matches the confirmed date leaves the announced opening in place on the day.
+  assert.equal(upcomingOpeningDay(row({ confirmed_open: "2026-11-27", feed_open: "2026-11-27" }), "2026-11-27"), "2026-11-27");
+  // Agrees with openingStatus: whenever a day is returned before the date, the season has not started.
+  for (const r of [row({ confirmed_open: "2026-11-13" }), row({ projected_open: "2026-11-10" }), row({ projected_open: "2026-11-26", feed_open: "2026-11-20" })]) {
+    const day = upcomingOpeningDay(r, "2026-11-05");
+    if (day && day > "2026-11-05") assert.notEqual(openingStatus(r, "2026-11-05"), "open");
+  }
 });
 
 // audit #10: a projection that passes with no announcement is still only "projected" (the status and the

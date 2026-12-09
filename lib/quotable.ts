@@ -25,7 +25,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { ResortWithData, SnowReport } from "./types";
-import { formatOpeningDate, toPacificDay, type ResortOpening } from "./openings";
+import { formatOpeningDate, toPacificDay, upcomingOpeningDay, type ResortOpening } from "./openings";
 import { publishablePctOfNormal } from "./resort-copy";
 import { sourceLabel } from "./snow-source";
 import { reportObservedDate } from "./provenance";
@@ -169,8 +169,9 @@ export function upcomingOpenings(
   for (const row of openings) {
     const resort = byId.get(row.resort_id);
     if (!resort) continue;
-    const date = row.confirmed_open ?? row.projected_open;
-    if (!date || date < today) continue;
+    // Not a resort its lift feed has already opened ahead of the date on file (lib/openings.ts upcomingOpeningDay).
+    const date = upcomingOpeningDay(row, today);
+    if (!date) continue;
     rows.push({ name: resort.name, slug: resort.slug, date, confirmed: row.confirmed_open != null });
   }
   rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.name.localeCompare(b.name, "en")));
@@ -275,8 +276,8 @@ export function resortSentence(
   if (!snow) {
     const segments: QuotableSegment[] = [{ text: `No snow report yet this season for ${resort.name}` }];
     const opening = extras.opening ?? null;
-    const date = opening?.confirmed_open ?? opening?.projected_open ?? null;
-    if (date && date >= toPacificDay(now)) {
+    const date = opening ? upcomingOpeningDay(opening, toPacificDay(now)) : null;
+    if (date) {
       segments.push({ text: "; " });
       segments.push({
         text: `${opening?.confirmed_open ? "opening" : "projected opening"} ${formatOpeningDate(date)}`,

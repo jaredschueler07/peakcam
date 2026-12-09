@@ -338,6 +338,27 @@ test("resort sentence with no report names the opening date when one is ahead", 
   assert.equal(none.text, "No snow report yet this season for Copper.");
 });
 
+// audit #10: these readers looked at confirmed_open / projected_open themselves, so a resort whose lift feed had
+// already opened the season (resort_openings.feed_open) was still named as an upcoming opening.
+test("a resort the lift feed has already opened is not an upcoming opening, on the home sentence or its own", () => {
+  const resorts = [makeResort("Aspen Mountain", null), makeResort("Vail", null), makeResort("Keystone", null), makeResort("Copper", null)];
+  const early = { ...makeOpening("id-aspen-mountain", "2026-10-24"), feed_open: "2026-10-17" }; // projected ahead, lifts already ran
+  const beforeConfirmed = { ...makeOpening("id-vail", null, "2026-10-23"), feed_open: "2026-10-16" }; // confirmed ahead, lifts already ran
+  const sameDay = { ...makeOpening("id-keystone", null, "2026-10-18"), feed_open: "2026-10-18" }; // opens today as announced
+  const plain = makeOpening("id-copper", "2026-10-30");
+  // NOW is Oct 18 on the Pacific day.
+  assert.deepEqual(upcomingOpenings([early, beforeConfirmed, sameDay, plain], resorts, NOW).map((o) => [o.slug, o.date, o.confirmed]), [
+    ["keystone", "2026-10-18", true],
+    ["copper", "2026-10-30", false],
+  ]);
+  // Without the feed day both are listed, as before.
+  assert.deepEqual(upcomingOpenings([makeOpening("id-aspen-mountain", "2026-10-24"), makeOpening("id-vail", null, "2026-10-23")], resorts, NOW).map((o) => o.slug), ["vail", "aspen-mountain"]);
+
+  assert.equal(resortSentence(makeResort("Aspen Mountain", null), NOW, { opening: early }).text, "No snow report yet this season for Aspen Mountain.");
+  assert.equal(resortSentence(makeResort("Vail", null), NOW, { opening: beforeConfirmed }).text, "No snow report yet this season for Vail.");
+  assert.equal(resortSentence(makeResort("Keystone", null), NOW, { opening: sameDay }).text, "No snow report yet this season for Keystone; opening Oct 18.");
+});
+
 // ── Percent of normal (Sprint 9) ─────────────────────────────
 
 test("rankPctOfNormal keeps only publishable station rows, deepest first", () => {

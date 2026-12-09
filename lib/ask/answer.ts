@@ -93,12 +93,21 @@ function placeClause(plan: AskPlan): string {
 
 // ── Sentences ────────────────────────────────────────────────
 
-function seasonSentence(resort: ResortWithData, season: SeasonPublic, now: Date): string {
+/** Exported for lib/ask/answer.test.ts; the fallback when a tool result carries no conditions envelope. */
+export function seasonSentence(resort: Pick<ResortWithData, "name">, season: SeasonPublic, now: Date): string {
   const today = toPacificDay(now);
   const label = season.seasonLabel ? ` ${season.seasonLabel}` : "";
   const kind = season.openDateKind === "confirmed" ? "confirmed" : "projected";
   if (season.status === "open") {
-    const since = season.openDate ? ` since its confirmed opening on ${formatOpeningDate(season.openDate)}` : "";
+    // "confirmed opening" only for a date the resort confirmed; a season the lift feed opened names the feed (audit #10).
+    const since =
+      season.statusBasis === "feed_open" && season.openedOn
+        ? ` since ${formatOpeningDate(season.openedOn)}, the first day its lift feed showed lifts running`
+        : season.statusBasis === "operator_feed"
+          ? " per the operator's lift feed"
+          : season.openDate && season.openDateKind === "confirmed"
+            ? ` since its confirmed opening on ${formatOpeningDate(season.openDate)}`
+            : "";
     const closing = season.closingDate ? `, closing ${formatOpeningDate(season.closingDate)}` : "";
     return `As of ${formatOpeningDate(today)}, ${resort.name} is open for the${label} season${since}${closing}.`;
   }

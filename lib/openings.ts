@@ -237,6 +237,28 @@ export function openingStatus(row: ResortOpening | null | undefined, today: Date
 }
 
 /**
+ * The day an upcoming opening can still be announced for, or null: the
+ * confirmed date, else the projection, while it is today or ahead and the
+ * lift feed has not already opened the season. A stored `feed_open` on or
+ * before `today` means lifts already ran: a projection is then moot, and a
+ * confirmed date later than it is no longer the opening. Readers that list
+ * "next openings" (the home sentence, the resort sentence, the Event JSON-LD)
+ * use this instead of reading the two date columns themselves, which named
+ * an already-open resort as an upcoming opening (audit #10).
+ */
+export function upcomingOpeningDay(
+  row: Pick<ResortOpening, "confirmed_open" | "projected_open"> & { feed_open?: string | null },
+  today: Date | string,
+): string | null {
+  const day = toIsoDay(today);
+  const date = row.confirmed_open ?? row.projected_open ?? null;
+  if (!date || date < day) return null;
+  const feed = row.feed_open ?? null;
+  if (feed && feed <= day && (!row.confirmed_open || feed < row.confirmed_open)) return null;
+  return date;
+}
+
+/**
  * True on the day the trigger cron's confirmed-date branch would mail this
  * resort's opening-day subscribers. Reads `confirmed_open` only: a
  * feed-detected opening (`feed_open`) is mailed by its own same-day path,
