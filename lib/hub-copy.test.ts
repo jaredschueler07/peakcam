@@ -504,11 +504,49 @@ test("faq: three questions, answered from the data in season", () => {
 });
 
 test("faq: model-fed deepest base says so; a different storm resort is named", () => {
+  // The row is a model row by its own source. (This fixture used to leave the
+  // source at makeSnow's "snotel" and passed only because the provenance
+  // sentence looked at the resort's station id instead of the report.)
   const resorts = coloradoResorts().map((resort) =>
-    resort.slug === "eldora" ? { ...resort, snow_report: makeSnow({ base_depth: 90, new_snow_24h: 0 }) } : resort,
+    resort.slug === "eldora" ? { ...resort, snow_report: makeSnow({ base_depth: 90, new_snow_24h: 0, source: "open_meteo" }) } : resort,
   );
   const [q1] = buildHubFaq(COLORADO, resorts, WINTER);
-  assert.match(q1.answer, /^Eldora Mountain Resort has the deepest base in Colorado right now at 90 inches\. Wolf Creek Ski Area picked up 9 inches in the last 24 hours, the most in Colorado\. That figure is a weather-model estimate/);
+  assert.equal(
+    q1.answer,
+    "Eldora Mountain Resort has the deepest base in Colorado right now at 90 inches (model estimate). Wolf Creek Ski Area picked up 9 inches in the last 24 hours, the most in Colorado. Model estimates update every six hours. PeakCam ranks all 5 Colorado ski resorts by base depth on this page.",
+  );
+});
+
+test("faq: the provenance sentence follows the deepest report's source, not the resort's station id", () => {
+  const withDeepest = (over: Partial<ResortWithData>, snow: Partial<SnowReport>) =>
+    buildHubFaq(COLORADO, [...coloradoResorts(), makeResort({ slug: "test-peak", name: "Test Peak", ...over, snow_report: makeSnow({ base_depth: 95, new_snow_24h: 12, ...snow }) })], WINTER)[0].answer;
+  const tail = " PeakCam ranks all 6 Colorado ski resorts by base depth on this page.";
+
+  // A hand-entered, resort-published or pipeline row is not a model estimate, with or without a station on file.
+  for (const source of ["manual", "resort", "pipeline"] as const) {
+    for (const snotel_station_id of [null, "505:CO:SNTL"]) {
+      const answer = withDeepest({ snotel_station_id }, { source });
+      assert.equal(answer, `Test Peak has the deepest base in Colorado right now at 95 inches. It also picked up 12 inches in the last 24 hours. Reports update every six hours.${tail}`, `${source}, station ${snotel_station_id}`);
+      assert.doesNotMatch(answer, /model|NRCS|That reading|That figure/, source);
+    }
+  }
+
+  // A station resort whose latest report fell back to the weather model: no NRCS sentence after "(model estimate)".
+  const fallback = withDeepest({ snotel_station_id: "505:CO:SNTL" }, { source: "open_meteo" });
+  assert.equal(
+    fallback,
+    `Test Peak has the deepest base in Colorado right now at 95 inches (model estimate). It also shows 12 inches in the last 24 hours on the weather model. Model estimates update every six hours.${tail}`,
+  );
+  assert.doesNotMatch(fallback, /NRCS|That reading|picked up/);
+
+  // A station report at a station resort keeps the sentence it had before the audit.
+  const station = `Test Peak has the deepest base in Colorado right now at 95 inches. It also picked up 12 inches in the last 24 hours. That reading comes from the resort's assigned NRCS station and updates every six hours.${tail}`;
+  assert.equal(withDeepest({ snotel_station_id: "505:CO:SNTL" }, { source: "snotel" }), station);
+  // A row that does not carry its source falls back to the resort's station, as before.
+  assert.equal(withDeepest({ snotel_station_id: "505:CO:SNTL" }, { source: undefined }), station);
+  assert.match(withDeepest({ snotel_station_id: null }, { source: undefined }), /in the last 24 hours\. Reports update every six hours\. PeakCam ranks/);
+  // No path says "weather-model estimate" of a row that is not one.
+  assert.doesNotMatch(withDeepest({ snotel_station_id: null }, { source: "snotel" }), /model/);
 });
 
 test("faq: weather-model numbers are labelled in the answer itself", () => {

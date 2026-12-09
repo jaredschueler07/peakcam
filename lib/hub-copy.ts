@@ -634,11 +634,14 @@ export function buildHubFaq(hub: Hub, resorts: readonly ResortWithData[], now: D
       : most.name === deepest.name
         ? `It also ${shows} ${inches(most.value)} in the last 24 hours${onModel}.`
         : `${most.name} ${shows} ${inches(most.value)} in the last 24 hours${onModel}, the most ${inHub(hub)}.`;
-    const provenance = deepestResort?.snotel_station_id
-      ? "That reading comes from the resort's assigned NRCS station and updates every six hours."
-      : deepestModel
-        ? "Model estimates update every six hours."
-        : "That figure is a weather-model estimate, updated every six hours.";
+    // The report's own source decides, then the resort: a station resort's
+    // report can be a model fallback, and a manual or resort-published row is
+    // neither. A row that does not carry its source falls back to the station id.
+    const provenance = deepestModel
+      ? "Model estimates update every six hours."
+      : (deepest.source === "snotel" || deepest.source == null) && deepestResort?.snotel_station_id
+        ? "That reading comes from the resort's assigned NRCS station and updates every six hours."
+        : "Reports update every six hours.";
     // A model 24 h sentence after a station base goes last, so "That reading"
     // still points at the base depth it describes.
     if (mostSentence && mostModel && !deepestModel) sentences.push(provenance, mostSentence);
