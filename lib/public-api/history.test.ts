@@ -169,6 +169,7 @@ test("buildLeaderboardDocument parses against Leaderboard with station names res
   assert.equal(doc.kind, "season-snowfall");
   assert.equal(doc.count, 1);
   assert.equal(doc.results[0].station?.name, "Beaver Ck Village");
+  assert.deepEqual([doc.results[0].source, doc.results[0].sourceKind], ["snotel", "station"]);
   assert.equal(doc.results[0].canonicalUrl, "https://www.peakcam.io/resorts/breckenridge");
   assert.equal(doc.pageUrl, "https://www.peakcam.io/snow-report/season-snowfall");
   assert.deepEqual(doc.filters, { state: "CO", source: null });

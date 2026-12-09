@@ -54,10 +54,17 @@ export interface OpeningRow<R extends OpeningResort = OpeningResort> {
   resort: R;
   opening: ResortOpening | null;
   status: OpeningStatus;
+  /**
+   * Set (true) on a "projected" row whose date is behind the page's day: no
+   * announcement from the resort and no lift-feed opening yet. The status
+   * stays "projected"; the page labels the row "Unconfirmed" and lists it
+   * after the projections still ahead.
+   */
+  projectionPassed?: boolean;
 }
 
 export interface OpeningGroups<R extends OpeningResort = OpeningResort> {
-  /** Northern resorts whose confirmed date has passed — spinning lifts. */
+  /** Northern resorts whose season has started (a confirmed date or a lift-feed opening has passed). A resort here can still be closed today. */
   open: OpeningRow<R>[];
   /** Announced by the resort, soonest first. */
   confirmed: OpeningRow<R>[];
@@ -70,9 +77,12 @@ export interface OpeningGroups<R extends OpeningResort = OpeningResort> {
 }
 
 export interface OpeningSummary<R extends OpeningResort = OpeningResort> {
-  /** Resorts with a confirmed date (already open or announced). */
+  /** Open resorts plus confirmed dates still ahead. Not a count of confirmed dates: an open resort may have opened on the lift feed with none. */
   confirmed: number;
+  /** Every row in the projected group, the ones past their date included. */
   projected: number;
+  /** How many of those projections have already passed without confirmation. */
+  projectedPassed: number;
   tba: number;
   open: number;
   /** The soonest confirmed future opening, else the soonest projection still ahead of today; null when neither exists. */
@@ -227,6 +237,28 @@ export function openingStatus(row: ResortOpening | null | undefined, today: Date
 }
 
 /**
+ * The day an upcoming opening can still be announced for, or null: the
+ * confirmed date, else the projection, while it is today or ahead and the
+ * lift feed has not already opened the season. A stored `feed_open` on or
+ * before `today` means lifts already ran: a projection is then moot, and a
+ * confirmed date later than it is no longer the opening. Readers that list
+ * "next openings" (the home sentence, the resort sentence, the Event JSON-LD)
+ * use this instead of reading the two date columns themselves, which named
+ * an already-open resort as an upcoming opening (audit #10).
+ */
+export function upcomingOpeningDay(
+  row: Pick<ResortOpening, "confirmed_open" | "projected_open"> & { feed_open?: string | null },
+  today: Date | string,
+): string | null {
+  const day = toIsoDay(today);
+  const date = row.confirmed_open ?? row.projected_open ?? null;
+  if (!date || date < day) return null;
+  const feed = row.feed_open ?? null;
+  if (feed && feed <= day && (!row.confirmed_open || feed < row.confirmed_open)) return null;
+  return date;
+}
+
+/**
  * True on the day the trigger cron's confirmed-date branch would mail this
  * resort's opening-day subscribers. Reads `confirmed_open` only: a
  * feed-detected opening (`feed_open`) is mailed by its own same-day path,
@@ -256,7 +288,8 @@ function byDate<R extends OpeningResort>(pick: (row: OpeningRow<R>) => string | 
 
 /**
  * Every active resort, joined to its opening row and bucketed for the page:
- * open → confirmed (soonest first) → projected (soonest first) → TBA
+ * open → confirmed (soonest first) → projected (soonest first, then the
+ * projections that have passed unconfirmed) → TBA
  * (alphabetical), with the Southern hemisphere in its own "closing" bucket
  * ordered by closing date (undated Andes resorts last). A resort with no row
  * is a TBA row, so the table always lists the whole catalogue.
@@ -273,6 +306,7 @@ export function sortForTable<R extends OpeningResort>(
   for (const resort of resorts) {
     const opening = byResort.get(resort.id) ?? null;
     const entry: OpeningRow<R> = { resort, opening, status: openingStatus(opening, day) };
+    if (entry.status === "projected" && opening?.projected_open != null && opening.projected_open < day) entry.projectionPassed = true;
     if (resort.lat < 0) {
       groups.closing.push(entry);
       continue;
@@ -296,7 +330,9 @@ export function sortForTable<R extends OpeningResort>(
 
   groups.open.sort(byDate((r) => (r.opening ? seasonStartDay(r.opening) : null)));
   groups.confirmed.sort(byDate((r) => r.opening?.confirmed_open ?? null));
-  groups.projected.sort(byDate((r) => r.opening?.projected_open ?? null));
+  // Projections still ahead first (soonest first), then the ones that have passed unconfirmed.
+  const byProjected = byDate<R>((r) => r.opening?.projected_open ?? null);
+  groups.projected.sort((a, b) => Number(a.projectionPassed === true) - Number(b.projectionPassed === true) || byProjected(a, b));
   groups.tba.sort(byName);
   groups.closing.sort(byDate((r) => r.opening?.closing_date ?? null));
   return groups;
@@ -316,6 +352,7 @@ export function openingSummary<R extends OpeningResort>(groups: OpeningGroups<R>
   return {
     confirmed: groups.confirmed.length + groups.open.length,
     projected: groups.projected.length,
+    projectedPassed: groups.projected.filter((r) => r.opening?.projected_open != null && r.opening.projected_open < day).length,
     tba: groups.tba.length,
     open: groups.open.length,
     nextToOpen: groups.confirmed[0] ?? nextProjected,
@@ -369,7 +406,7 @@ export function groupOpeningsByState<R extends OpeningResort>(
           groups: { open: [], confirmed: [], projected: [], tba: [], closing: [] },
           rows: [],
           // Filled below once every bucket is in.
-          summary: { confirmed: 0, projected: 0, tba: 0, open: 0, nextToOpen: null },
+          summary: { confirmed: 0, projected: 0, projectedPassed: 0, tba: 0, open: 0, nextToOpen: null },
         };
         byKey.set(hub.key, entry);
       }

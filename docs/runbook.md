@@ -223,23 +223,45 @@ row (`is_active=false`, `auto_disabled=true`); an auto-disabled row keeps being 
 back on its first healthy check; a manually disabled row (`is_active=false`,
 `auto_disabled=false`) is never written beyond `last_checked_at`.
 
+`cams.consecutive_failures` reads: `0` no counted failure since the last healthy probe; `1`, `2`,
+`3` that many counted failures in a row (the third disables the row). The job never writes a
+value below zero. The site and the API call a checked row `live` at `0` (`lib/cam-health.ts`
+`camLive`); "failing now" is `consecutive_failures > 0`.
+
 | Cam | Healthy when | Fails with |
 |---|---|---|
 | `youtube` | the watch page says playable, embeddable and live now | `youtube: stream ended`, `youtube: unavailable`, `youtube: login required`, `youtube: not embeddable`, `youtube: not a live stream` |
 | `image` | HTTP 2xx, the body starts with JPEG/PNG/GIF/WebP bytes (or is `image/*` and not markup), and `Last-Modified`, when sent, is at most 5 days old (`IMAGE_STALE_DAYS`) | `image: not an image (<content type>)`, `image: frame N days old`, or the HTTP/TLS error |
 | camstreamer `…/embed/<id>` | the YouTube stream the embed page currently serves is live | `camstreamer → youtube: …` |
 | ipcamlive player | the provider's stream-state endpoint reports a stream | `ipcamlive: no stream` |
+| Brownrice player (`player.brownrice.com`, `liveN.brownrice.com`) | the snapshot `player.brownrice.com/snapshot/<stream>` is not the provider's "Invalid webcam name." page, and the player page answers below 400 | `brownrice: invalid webcam name`, or the HTTP/TLS error |
 | other `iframe` / `link` | HTTP status below 400 | the HTTP/TLS error |
 
 - **A probe that cannot reach a verdict never counts.** If the YouTube watch page cannot be
   fetched or read (network error, consent or "not a bot" page, missing fields), the row is judged
   on oEmbed as before and logged "liveness unknown". Same for a camstreamer page with no YouTube
   id in it (the `/embed/<a>/<b>` and `/live/stream/<n>` forms do not expose one) and for an image
-  with no `Last-Modified` header.
+  with no `Last-Modified` header. A Brownrice snapshot fails a row only on a 2xx answer that is
+  not a picture and contains "Invalid webcam name" (a deleted stream name; the player page
+  itself still answers 200). A picture, an error status, any other page or a network error is
+  no verdict, and the row is judged on the player page as before. One extra GET per Brownrice
+  row per run.
 - **Off-season.** At a resort that is out of season (`isOffSeasonAt`, the same months as
-  `lib/map-utils` `isOffSeason`), "no stream" and "frame N days old" are recorded but not counted:
-  operators switch cameras off for the summer. A dead YouTube id counts in any season, because
-  the id never returns; a restarted stream gets a new one.
+  `lib/map-utils` `isOffSeason`), "no stream", "invalid webcam name" and "frame N days old" are
+  recorded but not counted: operators switch cameras off for the summer. The run writes
+  `last_checked_at` for such a row and nothing else, so its counter and both switches stay as
+  they were. A dead YouTube id counts in any season, because the id never returns; a restarted
+  stream gets a new one.
+- **Not done / proposal: an off-season dark stream still reads live.** A row at `0` that goes
+  dark off-season keeps `0`, and `camLive()` reads a checked row at `0` as live (Portillo on
+  2026-12-09: six of six "live" with five dark streams). Nothing changes for these rows until the
+  owner decides: the counter stays a count of counted failures and the job's transition function
+  is the one it has always run (a test holds it to the `origin/main` text). Proposed design: an
+  additive nullable column `cams.last_probe_ok boolean` (needs a migration, applied by hand)
+  written on every probe of a row the job may touch, with `consecutive_failures` left as it is
+  and `camLive()` returning false when the column is `false`; plus a decision on how
+  `/api/v1/status` (`checks.cams.liveRatio`, 90 % line) treats expected off-season darkness,
+  which would otherwise read `degraded` from May to October.
 - **Why (2026-11-20).** oEmbed answers 200 for any video that still exists, so 92 of 264 active
   YouTube rows were ended streams shown as live; 21 active image rows had a frame between 10
   days and 11 months old; three returned an HTML page with status 200.
@@ -479,8 +501,8 @@ cached catalogue (`getAllResorts()`, 1 h) plus `resort_openings` and
 
 | Route | What | Cache |
 | --- | --- | --- |
-| `GET /api/v1/resorts` | Light list: every active resort, headline numbers, rating, season status, cam counts | ISR 900 s |
-| `GET /api/v1/resorts/{slug}` | Full document: location, snow report per field with provenance, season, cams | ISR 900 s |
+| `GET /api/v1/resorts` | Light list: every active resort, headline numbers, rating, season status (`seasonStatus`) with today's `operatingStatus` beside it (both from `deriveSeasonState()` in `lib/conditions-contract.ts`, the same `deriveStatus` as `/conditions`), cam counts | ISR 900 s |
+| `GET /api/v1/resorts/{slug}` | Full document: location, snow report per field with provenance (`source`, `observedAt` for the reading, `fetchedAt` for PeakCam's last read), season, cams | ISR 900 s |
 | `GET /api/v1/resorts/{slug}/cams` | Active cams: `live` health, still URL, `capturedAt` (PeakCam captures only) | ISR 900 s |
 | `GET /api/v1/resorts/{slug}/conditions` | P6 conditions contract v2: versioned envelope (`schemaVersion` 1.0.0, `schemaUrl` → `/.well-known/schemas/resort-conditions-v1.json`), `data` with every field as `{value, source, observedAt, confidence, freshness: {tier, ageHours}}`, derived `status` (OPEN / CLOSED_TODAY / PRE_SEASON / OFF_SEASON / UNKNOWN, never defaulting to open), `recommendableToday` + `reasons`, `depthDisagreement`, `measuredNow`, a quotable `sentence`; `lib/public-api/conditions.ts` over `lib/conditions-contract.ts` | 900 s |
 | `GET /api/v1/resorts/{slug}/forecast?point=summit\|base` | Blended 14-day forecast (median across models, 25th/75th band, `modelCount` per day, summary) + every model run in provider units; `credits` and `X-Attribution` carry the Open-Meteo CC BY 4.0 line (P4) | 900 s |
@@ -530,6 +552,48 @@ with the MCP server on 2026-11-21, which the owner retired without that notice p
 execute a deprecation: add the two headers in `lib/public-api/headers.ts` behind a per-route
 option, set the summary, write the changelog entry the `Link` points at, and record the sunset
 date here.
+
+**Additive changes, 2026-12-09** (`PUBLIC_API_VERSION` 1.2.0; production audit issues 4 and 5). Nothing
+was renamed or removed.
+
+- `observedAt` and `fetchedAt` on every snow `Measurement`, on `snow.trend7d` and on the list rows'
+  `snow` object, plus `snow.observedAt` on the resort document. `measuredAt` and `snow.reportedAt` keep
+  their value, the `snow_reports.updated_at` the sync stamps at insert, and are now documented as the
+  fetch time: snotel-sync re-reads the same once-a-day NRCS value five times a day, so that instant was
+  never a reading time. `observedAt` is the AWDB day the report was built from, stamped `T23:59:59Z` like
+  `measuredNow[].observedAt`, and null for `open_meteo` rows. The day is not a column:
+  `lib/provenance.ts` derives it on read from `snowpack_daily` (`getLatestSnowpackDays()` in
+  `lib/supabase.ts`, one paged read for the catalogue, cached 15 minutes, never part of
+  `getAllResorts()`), taking the newest day of the resort's current station (`snowpack_daily.station_id`
+  must equal `resorts.snotel_station_id`; after a station change the old station's rows are ignored)
+  first written no later than the report. `snowpack_daily.created_at` is that proof: if the column
+  cannot be read every `observedAt` is null, never a day matched by date alone. A failed
+  read leaves every `observedAt` null and breaks nothing. For up to about 15 minutes after a sync the
+  cached index can be older than a report; that report's `observedAt` is then null rather than a day
+  early. A stored `snow_reports.observed_date` (not migrated yet) would take precedence with no web
+  change.
+- `/resorts/{slug}/conditions`: `meta.snowReport` (`source`, `fetchedAt`, `observedAt`; null without a
+  report) says which reading the snow-report fields rest on. Those fields' `observedAt`, tier,
+  `ageHours`, confidence and `recommendableToday` are unchanged and still measure the time since the
+  last sync, which the schema, OpenAPI text and agent guides now say outright; a quiet station therefore
+  still reads `recent` while the sync keeps re-reading it. Measuring freshness from the reading instead
+  is an open product decision (it needs a verified reading instant and a higher daily-station cut-off).
+  `CONDITIONS_SCHEMA_VERSION` stays `1.0.0`: it is a JSON-Schema `const`.
+- `sourceKind` (`station | model | operator | derived | profile`, schema file `source-kind.json`) beside
+  every `source` on snow measurements, `snow`, the list rows, leaderboard entries, Snow Score components
+  and `meta.snowReport`. The three `source` vocabularies stay as they are (`open_meteo` on a snow report,
+  `model` on a score component and a conditions field); `sourceKindOf()` in `lib/provenance.ts` maps all
+  of them, computed on read, so `resort_scores.components` and `SCORE_VERSION` are untouched.
+  The conditions fields (`data.*`) carry no `sourceKind`: their `source` is already the conditions
+  vocabulary, and `meta.snowReport.sourceKind` gives the report's kind. The agent documents share one
+  sentence that names every carrier (`SOURCE_KIND_PLACES_TEXT` in `lib/public-api/schema.ts`).
+- The same release carries the additive fields from audit issues 6 and 10. `snow.ratingBasis` (schema file
+  `rating-basis.json`) and `snow.pctOfNormalStatus` (`pct-of-normal-status.json`) are computed on read in
+  `lib/resort-copy.ts` (`reportRatingBasis()`, `reportPctOfNormalStatus()`): no stored column, no rating
+  change. The published status enum has six values (`SNOW_PCT_OF_NORMAL_STATUSES`); the page helper
+  `pctOfNormalStatus()` has a seventh, `no_report`, which the API never serves because `snow` is null then.
+  `season.operatingStatus`, `season.statusBasis`, `season.openedOn`, `season.projectionPassed` and
+  `operatingStatus` on the list rows come from `deriveSeasonState()`; see "Operator status" below.
 
 Code: `lib/public-api/{schema,serialize,headers,openapi,data}.ts`, routes under
 `app/api/v1/` and `app/.well-known/api-catalog/`. `proxy.ts` excludes
@@ -735,6 +799,39 @@ API's `version` says which formula is live, not which one scored an old row.
 
 **How the status reads a day (2026-11-20, `lib/operator-day.ts`).** The site does not judge a resort by the newest reading alone. Over the resort's own calendar day: a reading with a lift open makes it "operated" (OPEN and the hub "Open" chip stay after the last chair, quoting the day's latest open count with its time); else lifts scheduled in the newest reading show "Opens today" until 16:00 local; else a reading between 10:00 and 15:00 local with nothing open or scheduled is CLOSED_TODAY when the season is on; a 0/0 reading outside those hours decides nothing and the opening dates do. Between local midnight and the day's first reading the previous day's last open count is carried, dated as yesterday's. The read behind it (`fetchRecentOperatorReadings`, last 30 h, paged) works without an index; `supabase/migrations/033_operator_status_observed_idx.sql` adds one on `observed_at` and should be applied by hand, as a single statement, when the table has grown (about 1,900 rows a day). **First chair (2026-11-21).** A reading taken before 08:00 resort time (`FIRST_CHAIR_HOUR`) that says lifts are open is read as the day's plan, not as lifts turning: Arapahoe Basin, Copper, Loveland and Winter Park mark planned lifts open from 06:05. Such a day is `scheduled` ("Opens today", "N lifts set to run today") until a reading at or after 08:00 shows a lift open, and an early flag is never carried overnight. `data.liftsOpen` still carries the feed's raw number.
 
+**Feed openings (since #172, migration 037, `lib/feed-opening.ts`).** After the lift writes,
+`operator-sync` looks for a resort's first sustained lift day of the season and stores it in
+`resort_openings.feed_open`, with what the feed showed in `feed_open_evidence`. From that day
+the status rules treat the season as started, exactly like a passed `confirmed_open`
+(`seasonStartDay()` in `lib/openings.ts`): a morning "scheduled" reading opens the day, a
+0-open core-hours reading is CLOSED_TODAY instead of UNKNOWN, `/opening-dates` lists the
+resort under "Open now", the resort FAQ answers "opened on <day>, the first day its
+lift-status feed showed lifts running", and the API serves `season.statusBasis: "feed_open"`
+with the day in `season.openedOn`.
+
+- **Only onto an existing row.** The write is a `PATCH` on `resort_openings` filtered on
+  `feed_open=is.null`; a resort that is not in `data/resort-openings.csv` has no row and never
+  gets one (`detectFeedOpening` answers "no resort_openings row to record it on"). For those
+  resorts the status rests on the day's feed alone: `season.status` reads `open` with
+  `statusBasis: "operator_feed"` on a day the feed shows lifts open and `unknown` again on a
+  day it does not. Letting the sync create rows was mapped in the 2026-12-09 audit (#10, item
+  10.2) and left for the owner: it writes production rows and moves the Snow Score's status
+  points for every resort it touches.
+- **Evidence.** Two readings at least 30 minutes apart with a lift open, at or after 08:00
+  resort time, on one local day. Before the date on file: four readings over 90 minutes, at
+  least two lifts, and under 80 % of the lifts (the Beaver Creek 25-of-25 glitch fails both).
+  Northern rows of the current season only, and only for today or yesterday.
+- **Email.** When the stored day is the resort's local today, the sync POSTs
+  `/api/alerts/feed-openings` (Bearer `CRON_SECRET`); the route mails that resort's
+  opening-day subscribers once, the same day, before 16:00 local
+  (`lib/alerts/feed-opening-email.ts`). A day found afterwards mails nobody.
+- **Flags.** `--no-feed-openings` skips the pass; `--no-opening-emails` stores the day but
+  never calls the mail route; `--dry-run` prints `FEED <resort>: would store feed_open …` and
+  writes nothing.
+- **Clearing a wrong day** (owner, SQL Editor; nothing clears it automatically):
+  `update resort_openings set feed_open = null, feed_open_evidence = null where resort_id = '<resort id>';`
+  The next sync may store it again if the feed still shows a lift day.
+
 Branch `feat/p6-conditions`, parity plan block P6. The conditions contract
 (`lib/conditions-contract.ts`, served by `/api/v1/resorts/{slug}/conditions`, inside
 `get_resort_conditions`, on the resort page as the status chip and freshness labels, and in
@@ -744,7 +841,7 @@ of those is new: `operator_status` (one row per fetch) and `latest_operator_stat
 
 | Job | What | When | Notes |
 | --- | --- | --- | --- |
-| `com.peakcam.operator-sync` (`npm run operator-sync`) | For each of the 92 resorts mapped in `data/operator-sources.json`, read the operator's own lift-status page or feed and parse it with Liftie's open-source parser → lifts open / hold / scheduled / closed, the operator page URL, an opening date still ahead | 06:00 and 11:00 local | `--dry-run` needs no service key; `--resort alta`, `--state CO`, `--only vail,keystone`. Exit 1 only when every resort fails. 93 page reads, 500 ms apart, about 2 minutes |
+| `com.peakcam.operator-sync` (`npm run operator-sync`) | For each of the 92 resorts mapped in `data/operator-sources.json`, read the operator's own lift-status page or feed and parse it with Liftie's open-source parser → lifts open / hold / scheduled / closed, the operator page URL, an opening date still ahead | every 30 minutes, 07:05 to 16:35 local (20 runs a day; the job table above is the installed plist) | `--dry-run` needs no service key; `--resort alta`, `--state CO`, `--only vail,keystone`. Exit 1 only when every resort fails. 93 page reads, 500 ms apart, about 2 minutes |
 
 **How it reads lift status (since 2026-11-20).** liftie.info's API has answered every
 script with a Cloudflare challenge since 2026-10-20, so `operator_status` never received a

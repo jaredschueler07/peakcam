@@ -58,7 +58,10 @@ export function stateSummaryLine(state: StateGroup): string {
   const announced = summary.confirmed - summary.open;
   const firmness: string[] = [];
   if (announced > 0) firmness.push(`${announced} confirmed ${announced === 1 ? "date" : "dates"}`);
-  if (summary.projected > 0) firmness.push(`${summary.projected} projected`);
+  if (summary.projected > 0) {
+    const passed = summary.projectedPassed;
+    firmness.push(`${summary.projected} projected${passed > 0 ? ` (${passed} past ${passed === 1 ? "its" : "their"} date, unconfirmed)` : ""}`);
+  }
   if (summary.tba > 0) firmness.push(`${summary.tba} TBA`);
   const head = parts.join("; ") + ".";
   return firmness.length ? `${head} ${firmness.join(", ")}.` : head;
@@ -90,7 +93,7 @@ function StateRow({ row }: { row: OpeningRow<OpeningTableResort> }) {
         ) : (
           <span className="font-mono text-[13px] text-bark" aria-label="No date yet">—</span>
         )}
-        <OpeningStatusPill status={status} />
+        <OpeningStatusPill status={status} label={row.projectionPassed ? "Unconfirmed" : undefined} />
       </div>
     </li>
   );

@@ -1,5 +1,6 @@
 import type { Cam } from "./types";
 import roundshot from "../scripts/data/camera-previews/roundshot.json";
+import { camLive } from "./cam-health";
 
 function webUrl(value: string | null): boolean {
   if (!value) return false;
@@ -39,6 +40,20 @@ export function cameraPreview(cam: Cam): CameraPreview | null {
 
 function previewSource(cam: Cam): CameraPreview | null {
   return providerStill(cam) ?? capturedStill(cam);
+}
+
+/**
+ * The still structured data may list for a cam (the resort page's
+ * SkiResort.image and each VideoObject.thumbnailUrl): the still its tile
+ * shows, or null when the cam failed its last health check, because that
+ * snapshot URL is then as likely a 404 or an error page as a picture. A cam
+ * that has never been checked keeps its still. The image list applies the
+ * same rule in place; the test pins the two together, so a URL left out of
+ * one cannot be emitted by the other.
+ */
+export function structuredDataStill(cam: Cam): string | null {
+  if (camLive(cam) === false) return null;
+  return cameraPreview(cam)?.src ?? null;
 }
 
 /**

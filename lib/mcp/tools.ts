@@ -24,6 +24,7 @@ import { resortTabUrl } from "@/lib/resort-pages";
 import { resortLocalDay } from "@/lib/resort-timezone";
 import { baseDepthLabel, type FieldSource } from "@/lib/conditions-contract";
 import { PCT_OF_NORMAL_RULE, buildPctOfNormalPage } from "@/lib/percent-of-normal";
+import { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN, pctOfNormalNullText } from "@/lib/resort-copy";
 import { answerQuestion } from "@/lib/ask/answer";
 import { MAX_QUESTION_LENGTH } from "@/lib/ask/router";
 import { CONDITIONS_RATING_LABEL } from "@/lib/rating-labels";
@@ -188,7 +189,9 @@ const CountryInput = z
 const ISO_INSTANT = z.string().describe("ISO-8601 UTC instant the result was generated.");
 
 const sourceNote =
-  "Sources: `snotel` = measured at a USDA NRCS SNOTEL station near the resort (station elevation, not the summit), `open_meteo` = weather-model estimate for resorts without a station.";
+  "Sources: `snotel` = measured at a USDA NRCS SNOTEL station near the resort (station elevation, not the summit), `open_meteo` = weather-model estimate for resorts without a station." +
+  " Times: `observedAt` = the day of the station reading (null for a model estimate); `fetchedAt`, older name `measuredAt`, = when PeakCam last read the source." +
+  " Kinds: `sourceKind` = `station` (measured), `model` (estimate), `operator`, `derived` or `profile`, the same word on snow fields, score components and leaderboard rows.";
 
 // ── Builders ─────────────────────────────────────────────────
 
@@ -196,7 +199,9 @@ function lightRow(index: number, r: ReturnType<typeof serializeResortLight>): st
   const snow = r.snow
     ? `24 h ${formatInches(r.snow.newSnow24h)} · base ${formatInches(r.snow.baseDepth)} · ${sourceLabel(r.snow.source, true)}${r.snow.measuredAt ? ` ${formatInstant(r.snow.measuredAt)}` : ""}`
     : "no snow report";
-  return `${index + 1}. **${r.name}** (\`${r.slug}\`, ${r.location.state}, ${r.location.country}) — ${snow} · season ${r.seasonStatus} · ${r.liveCamCount}/${r.camCount} cams live · ${r.canonicalUrl}`;
+  // audit #10: an open season that is not running today says so on the row.
+  const today = r.operatingStatus === "CLOSED_TODAY" ? ", closed today" : "";
+  return `${index + 1}. **${r.name}** (\`${r.slug}\`, ${r.location.state}, ${r.location.country}) — ${snow} · season ${r.seasonStatus}${today} · ${r.liveCamCount}/${r.camCount} cams live · ${r.canonicalUrl}`;
 }
 
 /**
@@ -262,7 +267,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
     name: "get_resort_conditions",
     title: "Resort conditions",
     description:
-      "The latest snow report for one resort with provenance, inside the conditions contract v2 envelope: `data.status` is the derived operating status (OPEN, CLOSED_TODAY, PRE_SEASON, OFF_SEASON or UNKNOWN; OPEN only on a fresh operator lift feed or a resort-confirmed opening date, never by default) with `reasons`; every field in `data` (base depth measured and operator-reported, new snow 24 h / 48 h, SWE, percent of normal, lifts and runs open / total, surface, snow quality, temperature, wind, blended 48-hour forecast, season dates) is `{value, source, observedAt, confidence, freshness: {tier, ageHours}}`; `depthDisagreement` is set when the station and the operator differ by more than 30 % (quote the measured value); `sentence` is a dated line to quote. The classic Resort document (`snow`, `season`, `cams`, `profile`, `measuredNow`) rides alongside for compatibility. Use it for \"is X open today\" as well as \"what are conditions at X\". " +
+      "The latest snow report for one resort with provenance, inside the conditions contract v2 envelope: `data.status` is the derived operating status (OPEN, CLOSED_TODAY, PRE_SEASON, OFF_SEASON or UNKNOWN; OPEN only on a fresh operator lift feed, a resort-confirmed opening date, a lift-feed opening recorded earlier this season or a published closing date still ahead, never by default) with `reasons`; every field in `data` (base depth measured and operator-reported, new snow 24 h / 48 h, SWE, percent of normal, lifts and runs open / total, surface, snow quality, temperature, wind, blended 48-hour forecast, season dates) is `{value, source, observedAt, confidence, freshness: {tier, ageHours}}`; `depthDisagreement` is set when the station and the operator differ by more than 30 % (quote the measured value); `sentence` is a dated line to quote. The classic Resort document (`snow`, `season`, `cams`, `profile`, `measuredNow`) rides alongside for compatibility. Use it for \"is X open today\" as well as \"what are conditions at X\". " +
       sourceNote,
     inputSchema: z.object({ slug: SlugInput }),
     outputSchema: ResortSchema.extend({
@@ -288,8 +293,9 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
       const { measuredNow: layerRows, ...contract } = envelope;
       const trimmed = { ...doc, measuredNow: doc.measuredNow ?? layerRows, cams: doc.cams.slice(0, MAX_CAMS), schemaVersion: contract.schemaVersion, schemaUrl: contract.schemaUrl, sentence: contract.sentence, meta: contract.meta, data: mcpConditionsData(contract.data) };
       const c = envelope.data;
-      const fieldLine = (label: string, f: { value: unknown; source: string; freshness: { tier: string; ageHours: number | null } }, unit = "") =>
-        f.value == null ? null : `- ${label}: ${f.value}${unit} (${f.source}, ${f.freshness.tier}${f.freshness.ageHours != null ? `, ${f.freshness.ageHours} h old` : ""})`;
+      // `checked`: a snow-report field, whose age is the time since PeakCam last read the source, not the age of the reading.
+      const fieldLine = (label: string, f: { value: unknown; source: string; freshness: { tier: string; ageHours: number | null } }, unit = "", checked = false) =>
+        f.value == null ? null : `- ${label}: ${f.value}${unit} (${f.source}, ${f.freshness.tier}${f.freshness.ageHours != null ? (checked ? `, checked ${f.freshness.ageHours} h ago` : `, ${f.freshness.ageHours} h old`) : ""})`;
       const statusLines = [
         `## Status: ${c.status.value} — ${envelope.sentence}`,
         "",
@@ -298,7 +304,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
           fieldLine(c.liftDay?.state === "scheduled" ? "Lifts marked open by the feed (before first chair, not confirmed turning)" : "Lifts open", c.liftsOpen),
           fieldLine("Lifts total", c.liftsTotal),
           fieldLine("Runs open", c.runsOpen),
-          fieldLine(baseDepthLabel(c.baseDepthIn.source as FieldSource), c.baseDepthIn, " in"),
+          fieldLine(baseDepthLabel(c.baseDepthIn.source as FieldSource), c.baseDepthIn, " in", true),
           fieldLine("Base depth (operator)", c.operatorBaseDepthIn, " in"),
           fieldLine("Blended forecast next 48 h", c.forecastNext48hCm, " cm"),
           fieldLine("Temperature", c.tempF, " °F"),
@@ -421,7 +427,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
       const rows = entries.map((e) => {
         const s = e.snow;
         const score = e.score ? `${e.score.score} (${e.score.rating})` : "n/a";
-        return `| [${e.name}](${e.canonicalUrl}) | ${score} | ${formatMeasurement(s?.newSnow24h)} | ${formatMeasurement(s?.newSnow48h)} | ${formatMeasurement(s?.baseDepth)} | ${formatMeasurement(s?.pctOfNormal)} | ${s?.rating ?? "n/a"} | ${e.season.status} | ${s ? `${sourceLabel(s.source, true)} ${formatInstant(s.reportedAt)}` : "none"} | ${e.liveCamCount}/${e.camCount} |`;
+        return `| [${e.name}](${e.canonicalUrl}) | ${score} | ${formatMeasurement(s?.newSnow24h)} | ${formatMeasurement(s?.newSnow48h)} | ${formatMeasurement(s?.baseDepth)} | ${s && s.pctOfNormal.value == null ? pctOfNormalNullText(s.pctOfNormalStatus, "n/a") : formatMeasurement(s?.pctOfNormal)} | ${s?.rating ?? "n/a"} | ${e.season.status} | ${s ? `${sourceLabel(s.source, true)} ${formatInstant(s.reportedAt)}` : "none"} | ${e.liveCamCount}/${e.camCount} |`;
       });
       const scoredDay = entries.map((e) => e.score?.date ?? "").filter(Boolean).sort().reverse()[0];
       const lines = [
@@ -431,7 +437,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ...rows,
         "",
-        `SNOTEL = station-measured; model = Open-Meteo estimate. SWE % normal is null without a station or when SWE is under 2 in. Score = PeakCam Snow Score 0–100${scoredDay ? ` as of ${scoredDay}` : ""} (get_score lists the components).`,
+        `SNOTEL = station-measured; model = Open-Meteo estimate. SWE % normal is n/a without a station reading, when the station reports no SWE or has no 1991–2020 median for the date, when SWE is under ${PCT_OF_NORMAL_MIN_SWE_IN} in, or when the figure is outside ${PCT_OF_NORMAL_MIN}–${PCT_OF_NORMAL_MAX} %; the cell says which. Score = PeakCam Snow Score 0–100${scoredDay ? ` as of ${scoredDay}` : ""} (get_score lists the components).`,
       ];
       return ok(lines.join("\n"), { count: entries.length, resorts: entries, generatedAt: catalog.now.toISOString() });
     },
@@ -831,13 +837,13 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
     name: "get_opening_dates",
     title: "Opening dates",
     description:
-      "Season opening and closing dates with status (open / closed / unknown) for every resort, or those in one state/province, soonest opening first. Confirmed dates come from the resort; projected ones are third-party estimates.",
+      "Season opening and closing dates with status (open / closed / unknown) for every resort, or those in one state/province, soonest opening first. Confirmed dates come from the resort; projected ones are third-party estimates. `season.status` follows the same derivation as the conditions status (`season.operatingStatus`): the operator's lift feed can open a season the dates do not (`season.statusBasis` says which), and a projection alone, ahead or passed (`season.projectionPassed`), stays unknown.",
     inputSchema: z.object({
       state: StateInput,
       limit: z.number().int().min(1).max(MAX_OPENING_ROWS).default(50).describe(`Rows to return, 1–${MAX_OPENING_ROWS}.`),
     }),
     outputSchema: z.object({
-      asOf: z.string().describe("YYYY-MM-DD (US Pacific) the statuses were evaluated for."),
+      asOf: z.string().describe("YYYY-MM-DD the statuses were evaluated for: the first row's resort-local day. Each row carries its own day as `season.asOf`."),
       filters: z.object({ state: z.string().nullable() }),
       count: z.number().int(),
       totalMatching: z.number().int().describe("Resorts that matched before `limit` was applied."),
@@ -873,7 +879,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
           ? rows.map((r) => `- **${r.name}** (\`${r.slug}\`, ${r.state}): ${seasonSummary(r.season)}${r.season.sourceUrl ? ` · source ${r.season.sourceUrl}` : ""} · ${r.canonicalUrl}`)
           : [`No resorts${state ? ` in ${state}` : ""}.`]),
         "",
-        "`confirmed` = announced by the resort; `projected` = third-party estimate; `unknown` = no usable date on file.",
+        "`confirmed` = announced by the resort; `projected` = third-party estimate; `open` without a confirmed date rests on the operator's lift feed, or on a published closing date still ahead where that is the only date on file; `unknown` = only a projection or nothing on file.",
       ];
       return ok(lines.join("\n"), {
         asOf,

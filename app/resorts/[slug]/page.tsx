@@ -9,13 +9,15 @@ import { pickResortTimelapse } from "@/lib/cam-timelapse";
 import { serializeStations } from "@/lib/public-api/serialize";
 import { isModelEstimate, resortSentence } from "@/lib/quotable";
 import { stationFor } from "@/lib/stations";
+import { getLatestSnowpackDays } from "@/lib/supabase";
+import { withObservedDate } from "@/lib/provenance";
 import { ResortAboutSection } from "@/components/resort/ResortAboutSection";
 import { ResortTabs } from "@/components/resort/ResortTabs";
 import { ResortDescription } from "@/components/resort/ResortDescription";
 import { buildResortFaqPage, faqPageLd } from "@/lib/resort-faq";
 import { profileAdditionalProperties, profileDescription, profileSameAs, resolveElevation } from "@/lib/resort-profile";
 import { breadcrumbListLd, resortBreadcrumb, resortTabUrl } from "@/lib/resort-pages";
-import { SEASON_LABEL, toPacificDay } from "@/lib/openings";
+import { SEASON_LABEL, upcomingOpeningDay } from "@/lib/openings";
 import type { NearbyResortsData } from "@/components/resort/NearbyResorts";
 import { nearbyResorts, summarizeNearby } from "@/lib/geo";
 import { groupByRegion, hubPath, stateHub, stateHubPath } from "@/lib/hubs";
@@ -28,6 +30,8 @@ import type { ForecastStripData } from "@/components/resort/ForecastStrip";
 import { ResortDetailPage } from "@/components/resort/ResortDetailPage";
 import { camDisplayName } from "@/lib/cam-name";
 import { cameraPreview } from "@/lib/cam-preview";
+import { camLive } from "@/lib/cam-health";
+import { structuredDataStill } from "@/lib/cam-preview";
 import {
   buildResortMetaDescription,
   buildResortSchemaDescription,
@@ -122,7 +126,10 @@ export default async function ResortPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const resort = await getResortBySlug(slug);
+  // The station reading's own day rides on the report (lib/provenance.ts) for the freshness sentence and the FAQ.
+  // The day read never rejects; without it the copy drops the day.
+  const [loaded, snowpackDays] = await Promise.all([getResortBySlug(slug), getLatestSnowpackDays()]);
+  const resort = loaded && withObservedDate(loaded, snowpackDays);
 
   // return notFound() narrows type — TypeScript knows resort is non-null below
   if (!resort) return notFound();
@@ -311,7 +318,9 @@ export default async function ResortPage({
   // that are actually on the page. Players with no known still fall back to
   // the resort's OG card as before.
   const activeCams = resort.cams.filter((cam) => cam.is_active && !cam.auto_disabled);
-  const camStills = activeCams.flatMap((cam) => {
+  // A cam that failed its last health check is left out: its snapshot URL is
+  // as likely a 404 as a picture, and structured data should not list it.
+  const camStills = activeCams.filter((cam) => camLive(cam) !== false).flatMap((cam) => {
     const still = cameraPreview(cam);
     return still ? [still.src] : [];
   });
@@ -319,11 +328,11 @@ export default async function ResortPage({
     const source =
       cam.embed_type === "youtube" && cam.youtube_id
         ? {
-            thumbnailUrl: `https://img.youtube.com/vi/${cam.youtube_id}/hqdefault.jpg`,
+            thumbnailUrl: structuredDataStill(cam) ? `https://img.youtube.com/vi/${cam.youtube_id}/hqdefault.jpg` : ogImage,
             embedUrl: `https://www.youtube.com/embed/${cam.youtube_id}`,
           }
         : cam.embed_type === "iframe" && cam.embed_url
-          ? { thumbnailUrl: cameraPreview(cam)?.src ?? ogImage, embedUrl: cam.embed_url }
+          ? { thumbnailUrl: structuredDataStill(cam) ?? ogImage, embedUrl: cam.embed_url }
           : null;
     if (!source) return [];
     return [
@@ -335,7 +344,10 @@ export default async function ResortPage({
         ...(cam.created_at && broadcastEndDate
           ? {
               uploadDate: cam.created_at,
-              publication: {
+              // Only a cam that passed its last health check is asserted to be
+              // broadcasting; otherwise the key is undefined and JSON.stringify
+              // drops it, leaving a plain VideoObject with its uploadDate.
+              publication: camLive(cam) !== true ? undefined : {
                 "@type": "BroadcastEvent",
                 isLiveBroadcast: true,
                 startDate: cam.created_at,
@@ -408,13 +420,15 @@ export default async function ResortPage({
   };
 
   // Event: "{Resort} 2026–27 season opening" from resort_openings — only while
-  // the opening is ahead of today (US Pacific day, the same clock
-  // /opening-dates reads), because a past opening is not an upcoming event.
+  // the opening is ahead of today (the resort's own calendar day, the day the
+  // status chip above uses), because a past opening is not an upcoming event.
   // A projection is still EventScheduled but says so in its description; a
-  // Southern-hemisphere row with only a closing date gets no Event.
-  const openingDate = opening?.confirmed_open ?? opening?.projected_open ?? null;
+  // Southern-hemisphere row with only a closing date gets no Event, and
+  // neither does a resort its lift feed has already opened ahead of the date
+  // on file (upcomingOpeningDay): the page's chip reads OPEN for it.
+  const openingDate = opening ? upcomingOpeningDay(opening, conditions.localDate) : null;
   const eventLd =
-    opening && openingDate && openingDate >= toPacificDay(now)
+    opening && openingDate
       ? {
           "@context": "https://schema.org",
           "@type": "Event",

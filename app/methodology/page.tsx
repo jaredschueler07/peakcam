@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { RATING_RULE_COPY, RATING_THRESHOLDS } from "@/lib/conditions-engine";
+import { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN } from "@/lib/resort-copy";
 import { SITE_URL } from "@/lib/site";
 
 const PAGE_URL = `${SITE_URL}/methodology`;
@@ -118,7 +119,10 @@ export default function MethodologyPage() {
           1). That is the &ldquo;% of normal&rdquo; figure — 100% means the snowpack sits at
           its own historical median, not a regional average. Early and late in the season
           the median approaches zero and the percentage becomes meaningless, so PeakCam
-          suppresses it rather than print &ldquo;400% of nothing.&rdquo;
+          prints it only once the station holds at least {PCT_OF_NORMAL_MIN_SWE_IN} inches of
+          snow water equivalent and the figure sits between {PCT_OF_NORMAL_MIN}% and{" "}
+          {PCT_OF_NORMAL_MAX}%; otherwise the snow report says why the number is missing
+          rather than print &ldquo;400% of nothing.&rdquo;
         </p>
 
         <H2 id="history">History and normals</H2>
@@ -217,7 +221,7 @@ export default function MethodologyPage() {
         <p className="mb-4">
           Every number on a resort page, and every field in the conditions document the API
           serves (<code className="font-mono text-[13px]">/api/v1/resorts/&#123;slug&#125;/conditions</code>),
-          carries four things beside its value: where it came from, when it was observed, how
+          carries four things beside its value: where it came from, when it was observed or last checked, how
           much to trust it, and a freshness tier. Sources are the resort&apos;s NRCS station, a
           nearby station of another network, the operator&apos;s own published report, a weather
           model, a static catalogue fact, or a value PeakCam derived from others. The tiers are
@@ -230,13 +234,18 @@ export default function MethodologyPage() {
         </p>
         <p className="mb-4">
           The open / closed chip is derived the same way and never defaults to open. A resort
-          reads <em>open</em> only when its operator&apos;s lift-status feed, read twice a day
-          through the open-source Liftie aggregator, shows lifts open or scheduled, or when the
-          resort itself has confirmed an opening date that has passed on the resort&apos;s own
-          calendar day. Every lift closed inside the season reads <em>closed today</em>; a
-          confirmed or projected date still ahead reads <em>pre-season</em>; a closing date behind
-          reads <em>off season</em>; anything else is <em>status unknown</em>, and the page says so
-          rather than guessing from the calendar. The reasons behind the status are printed
+          reads <em>open</em> only when its operator&apos;s own lift-status page, read every half
+          hour during the day with the open-source Liftie parsers, shows lifts open, or when
+          its season has started: the resort confirmed an opening date that has passed on the
+          resort&apos;s own calendar day, the feed itself showed a sustained day of lifts
+          running earlier this season, or the only date on file is a published closing date
+          that is still ahead (the Southern-hemisphere resorts). Lifts the feed only lists as scheduled open the day once
+          the season has started, not before. Every lift closed inside the season reads{" "}
+          <em>closed today</em>; a confirmed or projected date still ahead reads{" "}
+          <em>pre-season</em>; a closing date behind reads <em>off season</em>; a projected date
+          that passes without confirmation reads <em>opening unconfirmed</em>, with the date
+          shown, and counts as an unknown status; anything else is <em>status unknown</em>, and
+          the page says so rather than guessing from the calendar. The reasons behind the status are printed
           with it. When the station&apos;s measured base and the operator&apos;s own figure differ by
           more than thirty percent, both are shown and the measured value leads: a pillow sits at
           one elevation, an operator picks its deepest stake.
@@ -319,8 +328,13 @@ export default function MethodologyPage() {
           Sensor syncs run every six hours. Pages rebuild on a rolling hourly window, so
           what you see can be up to an hour older than the database; forecasts are fetched
           when a page regenerates, not on every visit. Each resort page&apos;s structured
-          data carries the timestamp of its latest reading. A dead feed currently pages the
+          data carries the time PeakCam last synced its snow report. A SNOTEL station publishes
+          one reading a day, and the page names that reading&apos;s day. A dead feed currently pages the
           operators — it does not yet put a warning banner on the resort page.
+        </p>
+        <p className="mb-4">
+          Webcams are probed once a day; a cam&apos;s &ldquo;live&rdquo; label is the result of that
+          probe, and a still&apos;s age is known only for frames PeakCam captured itself.
         </p>
 
         <H2 id="forecast">Forecast models and verification</H2>

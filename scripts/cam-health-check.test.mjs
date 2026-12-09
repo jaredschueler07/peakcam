@@ -23,11 +23,16 @@ import {
   imageVerdict,
   IMAGE_STALE_DAYS,
   countsTowardDisable,
+  brownriceSnapshotUrl,
+  brownriceVerdict,
+  BROWNRICE_INVALID_NAME,
 } from "./cam-health-check.mjs";
 // tsx hands a .ts module to an .mjs importer through CJS interop, so the named
 // export may sit on `default`.
 import * as mapUtils from "../lib/map-utils.ts";
+import * as camPreview from "../lib/cam-preview.ts";
 const isOffSeason = mapUtils.isOffSeason ?? mapUtils.default.isOffSeason;
+const providerStill = camPreview.providerStill ?? camPreview.default.providerStill;
 
 const cam = (over = {}) => ({ id: "c1", is_active: true, auto_disabled: false, consecutive_failures: 0, ...over });
 
@@ -256,12 +261,280 @@ test("isOffSeasonAt: a missing latitude counts as in season, so the failure is c
   assert.strictEqual(isOffSeasonAt(37.23, november), false, "China Peak in November");
 });
 
+// An off-season dark stream is recorded and left alone: the timestamp, and
+// nothing else, whatever the row holds (docs/runbook.md "Cam health check").
 test("countFailure: false records the check and leaves the counter and the switches alone", () => {
-  for (const state of [cam({ consecutive_failures: 2 }), cam({ is_active: false, auto_disabled: true, consecutive_failures: 3 }), cam({ is_active: false })]) {
+  for (const state of [
+    cam(),
+    cam({ consecutive_failures: null }),
+    cam({ consecutive_failures: undefined }),
+    cam({ consecutive_failures: 1 }),
+    cam({ consecutive_failures: 2 }),
+    cam({ is_active: false, auto_disabled: true, consecutive_failures: 3 }),
+    cam({ is_active: false, auto_disabled: true, consecutive_failures: 0 }),
+    // A hand-edited row with both flags set is treated as auto-disabled: frozen.
+    cam({ is_active: true, auto_disabled: true, consecutive_failures: 0 }),
+    cam({ is_active: false }),
+    cam({ is_active: false, consecutive_failures: 9 }),
+  ]) {
     const { body, transition } = computeCamUpdate(state, false, { countFailure: false });
-    assert.deepStrictEqual(Object.keys(body), ["last_checked_at"]);
+    assert.deepStrictEqual(Object.keys(body), ["last_checked_at"], JSON.stringify(state));
     assert.strictEqual(transition, null);
   }
+});
+
+test("a manually disabled row is never written beyond its timestamp, whatever the probe says", () => {
+  for (const failures of [0, 1, 2, 3, 9, null]) {
+    const manual = cam({ is_active: false, auto_disabled: false, consecutive_failures: failures });
+    for (const [alive, countFailure] of [[true, true], [true, false], [false, true], [false, false]]) {
+      const { body, transition } = computeCamUpdate(manual, alive, { countFailure });
+      assert.deepStrictEqual(Object.keys(body), ["last_checked_at"], `failures ${failures}, alive ${alive}, counted ${countFailure}`);
+      assert.strictEqual(transition, null);
+    }
+  }
+});
+
+// The row the script reads back next run: the stored columns with the PATCH body applied.
+const applyBody = (row, body) => ({
+  ...row,
+  ...("consecutive_failures" in body ? { consecutive_failures: body.consecutive_failures } : {}),
+  ...("is_active" in body ? { is_active: body.is_active } : {}),
+  ...("auto_disabled" in body ? { auto_disabled: body.auto_disabled } : {}),
+});
+const OK = [true, {}];
+const COUNTED = [false, { countFailure: true }];
+const UNCOUNTED = [false, { countFailure: false }];
+
+test("an off-season dark stream never changes its row: counter, switches, for as long as it stays dark", () => {
+  for (const start of [cam(), cam({ consecutive_failures: 2 })]) {
+    let row = { ...start };
+    for (let day = 0; day < 200; day++) {
+      const { body, transition } = computeCamUpdate(row, ...UNCOUNTED);
+      assert.strictEqual(transition, null, `day ${day}`);
+      assert.deepStrictEqual(Object.keys(body), ["last_checked_at"], `day ${day}`);
+      row = applyBody(row, body);
+    }
+    assert.deepStrictEqual(row, start);
+  }
+});
+
+test("uncounted failures between counted ones neither add to the count nor reset it", () => {
+  let row = cam();
+  const steps = [];
+  for (const event of [COUNTED, UNCOUNTED, COUNTED, UNCOUNTED, UNCOUNTED, COUNTED]) {
+    const { body, transition } = computeCamUpdate(row, ...event);
+    row = applyBody(row, body);
+    steps.push([row.consecutive_failures, transition]);
+  }
+  assert.deepStrictEqual(steps, [[1, null], [1, null], [2, null], [2, null], [2, null], [3, "disabled"]]);
+});
+
+// computeCamUpdate as it stood before the audit work touched this script:
+// `git show origin/main:scripts/cam-health-check.mjs` (e62e250), copied
+// verbatim with only the name changed. This job PATCHes production rows, so
+// the function is held to that text: same PATCH body and same transition for
+// every row and every probe result. The Brownrice probe added beside it
+// changes which result a Brownrice cam gets, never what a result does to a
+// row.
+function originMainComputeCamUpdate(cam, isAlive, { countFailure = true } = {}) {
+  const body = { last_checked_at: new Date().toISOString() };
+  if (!isAlive && !countFailure) return { body, transition: null };
+  const manuallyDisabled = !cam.is_active && !cam.auto_disabled;
+  if (isAlive) {
+    body.consecutive_failures = 0;
+    if (manuallyDisabled) return { body: { last_checked_at: body.last_checked_at }, transition: null };
+    if (cam.auto_disabled) {
+      body.is_active = true;
+      body.auto_disabled = false;
+      return { body, transition: "recovered" };
+    }
+    return { body, transition: null };
+  }
+  if (manuallyDisabled) return { body: { last_checked_at: body.last_checked_at }, transition: null };
+  // Once auto-disabled, freeze the counter: it should read "how many
+  // failures tripped the disable", not "how many days it has been dead".
+  if (cam.auto_disabled) return { body, transition: null };
+  const failures = (cam.consecutive_failures ?? 0) + 1;
+  body.consecutive_failures = failures;
+  if (cam.is_active && failures >= DISABLE_THRESHOLD) {
+    body.is_active = false;
+    body.auto_disabled = true;
+    return { body, transition: "disabled" };
+  }
+  return { body, transition: null };
+}
+
+/** A PATCH body without its timestamp, which differs run to run by design. */
+const withoutTimestamp = ({ last_checked_at, ...rest }) => {
+  assert.match(last_checked_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  return rest;
+};
+
+test("computeCamUpdate equals the origin/main transition function for every row and every probe result", () => {
+  // Every value each column can hold, plus ones it never should (-1, null, a
+  // count past the threshold): the two functions agree on those too.
+  const FAILURES = [undefined, null, -1, 0, 1, 2, 3, 4, 9];
+  const OPTIONS = [undefined, {}, { countFailure: true }, { countFailure: false }];
+  let compared = 0;
+  for (const is_active of [true, false]) {
+    for (const auto_disabled of [true, false]) {
+      for (const consecutive_failures of FAILURES) {
+        for (const alive of [true, false]) {
+          for (const options of OPTIONS) {
+            const row = { id: "c1", is_active, auto_disabled, consecutive_failures };
+            const where = `${JSON.stringify(row)} consecutive_failures=${String(consecutive_failures)} alive=${alive} options=${JSON.stringify(options)}`;
+            const now = options === undefined ? computeCamUpdate(row, alive) : computeCamUpdate(row, alive, options);
+            const then = options === undefined ? originMainComputeCamUpdate(row, alive) : originMainComputeCamUpdate(row, alive, options);
+            assert.strictEqual(now.transition, then.transition, where);
+            assert.deepStrictEqual(Object.keys(now.body), Object.keys(then.body), where);
+            assert.deepStrictEqual(withoutTimestamp(now.body), withoutTimestamp(then.body), where);
+            // The script never writes a count below zero for a row that does not already hold one.
+            if (!(consecutive_failures < 0) && "consecutive_failures" in now.body) assert.ok(now.body.consecutive_failures >= 0, where);
+            compared++;
+          }
+        }
+      }
+    }
+  }
+  assert.strictEqual(compared, 2 * 2 * FAILURES.length * 2 * OPTIONS.length);
+});
+
+test("every sequence of probes leaves the row exactly as origin/main left it: switches, transition and the counter itself", () => {
+  const EVENTS = [OK, COUNTED, UNCOUNTED];
+  const STARTS = [
+    cam(),
+    cam({ consecutive_failures: 1 }),
+    cam({ consecutive_failures: 2 }),
+    cam({ is_active: false, auto_disabled: true, consecutive_failures: 3 }),
+    cam({ is_active: false, auto_disabled: false }),
+    cam({ is_active: false, auto_disabled: false, consecutive_failures: 2 }),
+  ];
+  const LENGTH = 8;
+  let sequences = 0;
+  for (const start of STARTS) {
+    for (let code = 0; code < EVENTS.length ** LENGTH; code++) {
+      let now = { ...start };
+      let then = { ...start };
+      let n = code;
+      for (let step = 0; step < LENGTH; step++) {
+        const event = EVENTS[n % EVENTS.length];
+        n = Math.floor(n / EVENTS.length);
+        const next = computeCamUpdate(now, ...event);
+        const prev = originMainComputeCamUpdate(then, ...event);
+        const where = `start ${JSON.stringify(start)}, sequence ${code}, step ${step}`;
+        assert.strictEqual(next.transition, prev.transition, where);
+        assert.deepStrictEqual(withoutTimestamp(next.body), withoutTimestamp(prev.body), where);
+        now = applyBody(now, next.body);
+        then = applyBody(then, prev.body);
+        // The whole row, counter included: 0 after a healthy check or an
+        // uncounted failure on a healthy row, 1..3 counted failures, never less.
+        assert.deepStrictEqual(now, then, where);
+        assert.ok(now.consecutive_failures >= 0 && now.consecutive_failures <= DISABLE_THRESHOLD, where);
+      }
+      sequences++;
+    }
+  }
+  assert.strictEqual(sequences, STARTS.length * 3 ** LENGTH);
+});
+
+// ─── Brownrice stream names ─────────────────────────────────────────────
+
+test("brownriceSnapshotUrl: player, regional hosts, stored snapshot URLs and longer player paths", () => {
+  assert.strictEqual(brownriceSnapshotUrl("https://player.brownrice.com/embed/vailch21"), "https://player.brownrice.com/snapshot/vailch21");
+  assert.strictEqual(brownriceSnapshotUrl("https://live4.brownrice.com/embed/homewood5"), "https://player.brownrice.com/snapshot/homewood5");
+  assert.strictEqual(brownriceSnapshotUrl("https://live2.brownrice.com/embed/wolfcreektreasure&em=1"), "https://player.brownrice.com/snapshot/wolfcreektreasure");
+  assert.strictEqual(brownriceSnapshotUrl("https://player.brownrice.com/embed/windhammountainclub/timelapse/24hr"), "https://player.brownrice.com/snapshot/windhammountainclub");
+  assert.strictEqual(brownriceSnapshotUrl("https://player.brownrice.com/snapshot/santafe"), "https://player.brownrice.com/snapshot/santafe");
+});
+
+test("brownriceSnapshotUrl: everything that is not a Brownrice player is null", () => {
+  for (const url of [
+    null,
+    undefined,
+    "",
+    42,
+    "not a url",
+    "http://live1.brownrice.com/embed/afbasearea",
+    "https://tsvweather.brownrice.com/embed/poco",
+    "https://tsvweather.brownrice.com/poco-webcam.php",
+    "https://live1.brownrice.com.evil.example/embed/afbasearea",
+    "https://player.brownrice.com.evil.example/embed/vailch21",
+    "https://evilplayer.brownrice.com/embed/vailch21",
+    "https://live1234.brownrice.com/embed/x",
+    "https://player.brownrice.com/",
+    "https://player.brownrice.com/embed/",
+    "https://player.brownrice.com/other/vailch21",
+    "https://player.brownrice.com/embed/bad%20name",
+    "https://g1.ipcamlive.com/player/player.php?alias=abc123",
+  ]) {
+    assert.strictEqual(brownriceSnapshotUrl(url), null, String(url));
+  }
+});
+
+test("brownriceSnapshotUrl is the still lib/cam-preview shows for the same cam", () => {
+  for (const url of [
+    "https://player.brownrice.com/embed/vailch21",
+    "https://live3.brownrice.com/embed/mtrose1",
+    "https://live4.brownrice.com/embed/homewood5",
+    "https://live2.brownrice.com/embed/wolfcreektreasure&em=1",
+    "https://player.brownrice.com/embed/windhammountainclub/timelapse/24hr",
+    "https://player.brownrice.com/snapshot/santafe",
+    "https://tsvweather.brownrice.com/embed/poco",
+    "https://tsvweather.brownrice.com/poco-webcam.php",
+    "https://live1.brownrice.com.evil.example/embed/afbasearea",
+    "http://live1.brownrice.com/embed/afbasearea",
+    "https://player.brownrice.com/embed/bad%20name",
+    "https://g1.ipcamlive.com/player/player.php?alias=abc123",
+    "https://relay.ozolio.com/pub.api?cmd=embed&oid=EMB_X",
+    "not a url",
+  ]) {
+    const still = providerStill({ embed_type: "iframe", embed_url: url, youtube_id: null })?.src ?? null;
+    const expected = still?.startsWith("https://player.brownrice.com/snapshot/") ? still : null;
+    assert.strictEqual(brownriceSnapshotUrl(url), expected, url);
+  }
+});
+
+// The answer for a stream name that does not exist, as served on 2026-12-09
+// for /snapshot/homewood5 (362 bytes, 200 text/html; the same for a made-up name).
+const BROWNRICE_INVALID_BODY = new TextEncoder().encode(
+  "\n        <html>\n            <head>\n\n                <title>Web camera live video by Brownrice Internet</title>\n                <style>\n                ::-webkit-scrollbar {\n                    display: none;\n                }\n                </style>\n            </head>\n            <body>\n                Invalid webcam name.\n            </body>\n        </html>",
+);
+const jpegBody = (tail = "") => Uint8Array.from([...JPEG, ...new TextEncoder().encode(tail)]);
+
+test("brownriceVerdict: the provider's own \"Invalid webcam name\" page is the one failing answer", () => {
+  assert.strictEqual(BROWNRICE_INVALID_BODY.length, 362);
+  assert.strictEqual(brownriceVerdict({ ok: true, contentType: "text/html; charset=UTF-8", body: BROWNRICE_INVALID_BODY }), "invalid_name");
+  // The same bytes are not a picture to the image rule either.
+  assert.strictEqual(imageVerdict({ ok: true, contentType: "text/html; charset=UTF-8", head: BROWNRICE_INVALID_BODY.subarray(0, 16) }).kind, "not_image");
+  // A wrong content type does not hide it.
+  assert.strictEqual(brownriceVerdict({ ok: true, contentType: "image/jpeg", body: BROWNRICE_INVALID_BODY }), "invalid_name");
+  assert.strictEqual(brownriceVerdict({ ok: true, body: BROWNRICE_INVALID_BODY }), "invalid_name");
+  assert.strictEqual(BROWNRICE_INVALID_NAME, "brownrice: invalid webcam name");
+});
+
+test("brownriceVerdict: a picture, an error status or any other page is unknown, never a failure", () => {
+  const page = (text) => new TextEncoder().encode(text);
+  for (const [label, answer] of [
+    ["a snapshot", { ok: true, contentType: "image/jpeg", body: jpegBody() }],
+    ["a snapshot with a generic type", { ok: true, contentType: "application/octet-stream", body: jpegBody() }],
+    ["a picture that happens to contain the words", { ok: true, contentType: "image/jpeg", body: jpegBody("Invalid webcam name.") }],
+    ["a block page", { ok: true, contentType: "text/html", body: page("<html><body>Checking your browser before accessing player.brownrice.com</body></html>") }],
+    ["a maintenance page", { ok: true, contentType: "text/html", body: page("<html><body>Down for maintenance</body></html>") }],
+    ["a JSON error", { ok: true, contentType: "application/json", body: page('{"error":"rate limited"}') }],
+    ["the words under an error status", { ok: false, contentType: "text/html", body: BROWNRICE_INVALID_BODY }],
+    ["an empty body", { ok: true, contentType: "text/html", body: new Uint8Array(0) }],
+    ["no body", { ok: true, contentType: "text/html", body: null }],
+    ["nothing", { ok: true }],
+  ]) {
+    assert.strictEqual(brownriceVerdict(answer), "unknown", label);
+  }
+});
+
+test("a Brownrice invalid-name result follows the off-season rule of a dark stream", () => {
+  const check = { ok: false, status: 200, error: BROWNRICE_INVALID_NAME, retryable: false, noStream: true };
+  const december = new Date(2026, 11, 9);
+  assert.strictEqual(countsTowardDisable(check, 39.09, december), true, "Homewood in December counts");
+  assert.strictEqual(countsTowardDisable(check, -32.83, december), false, "an Andes resort in December does not");
 });
 
 test("countFailure: false does not change what a healthy check does", () => {

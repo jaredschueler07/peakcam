@@ -61,7 +61,7 @@ test("a known triplet puts the station name and elevation in the resort sentence
   const q = resortSentence(r, NOW, { station: stationFor(r) });
   assert.equal(
     q.text,
-    "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station (Copper Mountain, 10,500 ft) reports 1 in. of new snow in 24 h.",
+    "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station's latest daily reading (Copper Mountain, 10,500 ft) shows 1 in. of new snow in 24 h.",
   );
 });
 
@@ -69,7 +69,7 @@ test("an unknown triplet keeps the unnamed station wording", () => {
   const r = resort("999:ZZ:SNTL");
   assert.equal(stationFor(r), null);
   const q = resortSentence(r, NOW, { station: stationFor(r) });
-  assert.equal(q.text, "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station reports 1 in. of new snow in 24 h.");
+  assert.equal(q.text, "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station's latest daily reading shows 1 in. of new snow in 24 h.");
   assert.doesNotMatch(q.text, /\(/);
 });
 

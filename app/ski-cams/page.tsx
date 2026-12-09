@@ -11,7 +11,9 @@ import type { ResortWithData } from "@/lib/types";
 import { SITE_URL } from "@/lib/site";
 
 // Hourly, like every data-bearing page: the counts only move on a deploy, but
-// the cam counts follow the cam-health job's is_active flips.
+// the cam counts follow the cam-health job's is_active flips. They count
+// active catalogue rows, not cams that passed their last probe, so the copy
+// says "webcams", never "live webcams", beside the number.
 export const revalidate = 3600;
 
 const PAGE_URL = `${SITE_URL}${HUB_BASE_PATH}`;
@@ -101,7 +103,7 @@ export default async function SkiCamsIndexPage() {
           Ski resort webcams by state and region
         </h1>
         <p className="mt-5 max-w-2xl text-lg text-bark">
-          {resorts.length} ski resorts and {totalCams} live webcams across {states.length} states, provinces and countries and{" "}
+          {resorts.length} ski resorts and {totalCams} webcams across {states.length} states, provinces and countries and{" "}
           {regions.length} mountain regions. Pick a place for its current summary, every resort ranked by base depth, featured
           cams and free powder alerts for the whole area.
         </p>

@@ -142,7 +142,7 @@ export default async function OgImage({ params }: { params: Promise<{ hub: strin
           {resolved && (
             <div style={{ display: "flex", fontSize: 26, color: BARK, marginTop: 18, maxWidth: 1080 }}>
               {count} ski {count === 1 ? "resort" : "resorts"}
-              {cams > 0 ? ` · ${cams} live ${cams === 1 ? "cam" : "cams"}` : ""}
+              {cams > 0 ? ` · ${cams} ${cams === 1 ? "cam" : "cams"}` : ""}
               {names.length > 0 ? ` · ${names.join(", ")}` : ""}
             </div>
           )}

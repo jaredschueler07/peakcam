@@ -15,7 +15,7 @@ import {
   PUBLIC_API_LICENSE_URL,
   PUBLIC_API_REVALIDATE_SECONDS,
 } from "./headers";
-import { PUBLIC_API_VERSION, publicApiRegistry } from "./schema";
+import { PUBLIC_API_VERSION, publicApiRegistry, SOURCE_KIND_PLACES_TEXT } from "./schema";
 import { SCHEMAS_PATH } from "./json-schemas";
 import { STATUS_REPORT_MAX_AGE_HOURS, STATUS_CAM_LIVE_MIN_RATIO, STATUS_STILL_MAX_AGE_HOURS } from "./status";
 import { BATCH_MAX_REQUESTS } from "./batch";
@@ -136,6 +136,10 @@ export function buildOpenApiDocument(baseUrl: string = SITE_URL): JsonObject {
         "",
         "Every snow number carries its own `source` and `measuredAt`. `snotel` values are NRCS SNOTEL/SCAN station telemetry, quality-controlled by PeakCam and synced every six hours; `open_meteo` values are weather-model estimates for resorts without a station. A station sits at one elevation, so its numbers can differ from a resort's own marketing report.",
         "",
+        "Each snow number has two times. `observedAt` is the reading, when PeakCam knows it: for `snotel` the day of the NRCS daily value the report was built from, stamped at the end of that UTC day; null for model estimates. `fetchedAt` is when PeakCam last read the source. `measuredAt` and `snow.reportedAt` are the older names of that same fetch instant, kept for compatibility; neither is a measurement time.",
+        "",
+        "`source` names the feed and its words differ by object: a snow report says `open_meteo` where a Snow Score component and a conditions field say `model`. Where `sourceKind` is present it is one vocabulary (`station`, `model`, `operator`, `derived`, `profile`); compare on that. " + SOURCE_KIND_PLACES_TEXT,
+        "",
         `No authentication. Rate limit: 60 requests per minute per IP on /api/v1, enforced at the edge (a plain-text 403, see each operation). Responses are cacheable for ${PUBLIC_API_REVALIDATE_SECONDS} s. When you quote a value, cite the resort's \`canonicalUrl\` and keep the attribution line.`,
         "",
         `Agents: \`GET /ask?q=\` answers a question deterministically (one tool call, a dated sentence, citations; never a guess); \`POST /batch\` runs up to ${BATCH_MAX_REQUESTS} reads in one request; \`GET /resorts/search-index\` is the name-to-slug table. An NLWeb-shaped form of the answer endpoint is at ${baseUrl}/ask (outside this server's base path).`,
@@ -174,7 +178,7 @@ export function buildOpenApiDocument(baseUrl: string = SITE_URL): JsonObject {
           operationId: "listResorts",
           tags: ["resorts"],
           summary: "List every active resort with headline snow numbers",
-          description: "Alphabetical by default; `sort=score` puts the highest Snow Score first. One row per resort with base depth and new snow, the report source, conditions rating, today's Snow Score (`score`, P7), season status and cam counts. Fetch `/resorts/{slug}` for provenance per field, the season detail and the cam list.",
+          description: "Alphabetical by default; `sort=score` puts the highest Snow Score first. One row per resort with base depth and new snow, the report source, conditions rating, today's Snow Score (`score`, P7), season status (`seasonStatus`: has the season started; `operatingStatus`: is the resort running today, the same derivation as `/resorts/{slug}/conditions`) and cam counts. Fetch `/resorts/{slug}` for provenance per field, the season detail and the cam list.",
           parameters: [{ name: "sort", in: "query", description: "`name` (default) or `score` (today's Snow Score, unscored resorts last).", schema: { type: "string", enum: ["name", "score"], default: "name" } }],
           responses: { "200": jsonResponse("The resort list.", "ResortList"), "400": ERROR_400, "403": ERROR_403 },
         },
@@ -209,6 +213,8 @@ export function buildOpenApiDocument(baseUrl: string = SITE_URL): JsonObject {
           operationId: "getResort",
           tags: ["resorts"],
           summary: "One resort: location, latest snow report with provenance, season, cams",
+          description:
+            "`season.status` says whether the season has started and `season.operatingStatus` whether the resort is running today. Both come from the one derivation behind `/resorts/{slug}/conditions` (`data.status`), which merges the opening dates on file with the operator's lift feed, so they never disagree; `season.statusBasis` names what the status rests on, `season.openedOn` the day the season started when the dates say so, and `season.projectionPassed` marks a projected date that has passed without confirmation.",
           parameters: [SLUG_PARAM],
           responses: {
             "200": jsonResponse("The resort document.", "Resort"),
@@ -237,7 +243,8 @@ export function buildOpenApiDocument(baseUrl: string = SITE_URL): JsonObject {
           tags: ["resorts"],
           summary: "Conditions contract v2: every field with source, time, confidence and freshness, plus the derived status",
           description:
-            "The versioned conditions envelope (`schemaVersion`, `schemaUrl`). `data` carries one Field per measure (`value`, `source`, `observedAt`, `confidence`, `freshness.tier` and `ageHours`): base depth (measured, with the operator's own figure beside it and a `depthDisagreement` block when they differ by more than 30 %), new snow 24/48 h, SWE, percent of normal, lifts and runs open and total, surface, snow quality, temperature and wind from the nearest station, the blended 48-hour forecast, and the season dates. `data.status` is derived from the operator feed, the resort's confirmed opening date and the resort's own calendar day: OPEN, CLOSED_TODAY, PRE_SEASON, OFF_SEASON or UNKNOWN, never defaulting to open; `recommendableToday` and `reasons` say why. `meta.freshness` lists the tier per field; `measuredNow` is the station layer. `sentence` is a dated line to quote.",
+            "The versioned conditions envelope (`schemaVersion`, `schemaUrl`). `data` carries one Field per measure (`value`, `source`, `observedAt`, `confidence`, `freshness.tier` and `ageHours`): base depth (measured, with the operator's own figure beside it and a `depthDisagreement` block when they differ by more than 30 %), new snow 24/48 h, SWE, percent of normal, lifts and runs open and total, surface, snow quality, temperature and wind from the nearest station, the blended 48-hour forecast, and the season dates. `data.status` is derived from the operator feed, the opening dates on file (a resort-confirmed date, or the first sustained lift day the feed showed this season) and the resort's own calendar day: OPEN, CLOSED_TODAY, PRE_SEASON, OFF_SEASON or UNKNOWN, never defaulting to open; `recommendableToday` and `reasons` say why. `meta.freshness` lists the tier per field; `measuredNow` is the station layer. `sentence` is a dated line to quote." +
+            " For the fields taken from the snow report, `observedAt` and `ageHours` are PeakCam's last read of the source; the station reading's own day is `meta.snowReport.observedAt` (null for a model estimate).",
           parameters: [SLUG_PARAM],
           responses: {
             "200": jsonResponse("The conditions envelope.", "ResortConditions"),

@@ -141,13 +141,32 @@ test("a fully described resort gets every identity question plus the operational
   assert.match(by["Which ski pass covers Alta Ski Area?"], /^Alta Ski Area is on the Ikon Pass and Mountain Collective passes/);
   assert.equal(
     by["What is the base depth at Alta Ski Area today?"],
-    "As of 5:00 a.m. MT Dec 20, the SNOTEL sensor at the Alta station (8,730 ft) measures a 42 inches base at Alta Ski Area. 6 inches of new snow fell in the last 24 hours. Snow water equivalent is 118% of the station's 1991–2020 median for today's date.",
+    "As of 5:00 a.m. MT Dec 20, the latest daily reading from the SNOTEL sensor at the Alta station (8,730 ft) puts the base at 42 inches at Alta Ski Area. 6 inches of new snow fell in the last 24 hours. Snow water equivalent is 118% of the station's 1991–2020 median for today's date.",
   );
   // The operational questions from lib/resort-copy.ts follow, minus the
   // superseded "right now" one.
   assert.ok(questions.includes("Does Alta Ski Area have live webcams?"));
   assert.ok(questions.includes("Where does Alta Ski Area's snow data come from?"));
   assert.ok(!questions.some((q) => /have right now\?$/.test(q)));
+});
+
+// audit #4: "As of" is PeakCam's last check of the station. The reading is the
+// station's once-a-day value; the answer names its day when the report carries one.
+test("the base-depth answer names the station reading's own day when it is known and never says the sensor measured at the sync time", () => {
+  const Q = "What is the base depth at Alta Ski Area today?";
+  const known = Object.fromEntries(buildResortFaqPage(resort({ snow_report: snow({ observed_date: "2026-12-19" }) }), NOW, EXTRAS).map((f) => [f.question, f.answer]));
+  assert.equal(
+    known[Q],
+    "As of 5:00 a.m. MT Dec 20, the latest daily reading from the SNOTEL sensor at the Alta station (8,730 ft) puts the base at 42 inches at Alta Ski Area. The reading is for Dec 19. 6 inches of new snow fell in the last 24 hours. Snow water equivalent is 118% of the station's 1991–2020 median for today's date.",
+  );
+  const unknown = Object.fromEntries(buildResortFaqPage(resort(), NOW, EXTRAS).map((f) => [f.question, f.answer]));
+  assert.doesNotMatch(unknown[Q], /The reading is for/);
+  const noStationName = Object.fromEntries(buildResortFaqPage(resort({ snow_report: snow({ observed_date: "2026-12-19" }) }), NOW, { ...EXTRAS, station: null }).map((f) => [f.question, f.answer]));
+  assert.match(noStationName[Q], /^As of 5:00 a\.m\. MT Dec 20, the latest daily reading from the SNOTEL sensor puts the base at 42 inches at Alta Ski Area\. The reading is for Dec 19\./);
+  for (const answer of [known[Q], unknown[Q], noStationName[Q]]) assert.doesNotMatch(answer, /measures/);
+  // A model row has no reading day to name, even with a stray one on the report.
+  const model = Object.fromEntries(buildResortFaqPage(resort({ snotel_station_id: null, snow_report: snow({ source: "open_meteo", pct_of_normal: null, swe_in: null, observed_date: "2026-12-19" }) }), NOW, { ...EXTRAS, station: null, normals: null }).map((f) => [f.question, f.answer]));
+  assert.doesNotMatch(model[Q], /The reading is for|daily reading/);
 });
 
 test("missing data drops a question instead of emitting a placeholder", () => {
@@ -203,6 +222,65 @@ test("partial profiles answer with what exists: summit only, projected opening, 
   );
   assert.doesNotMatch(by["What is the base depth at Alta Ski Area today?"], /fell|measure|sensor/i);
   assert.ok(!("How much snow does Alta Ski Area get in a typical season?" in by));
+});
+
+// audit #10: a season the lift feed opened (resort_openings.feed_open) reads OPEN on the chip; the FAQ, which is
+// also the FAQPage JSON-LD, said "was projected to open ... PeakCam does not report it as open" on the same page.
+test("a season the lift feed opened is answered as opened, never as a projection PeakCam does not report as open", () => {
+  const ask = (opening: ResortOpening) => Object.fromEntries(buildResortFaqPage(resort(), NOW, { opening }).map((f) => [f.question, f.answer]))["When does Alta Ski Area open for the 2026–27 season?"];
+
+  // Aspen Mountain's production shape on 2026-12-08: projected Nov 26, nothing confirmed, feed_open Nov 26.
+  const feedOpened = ask({ ...OPENING, confirmed_open: null, projected_open: "2026-11-26", feed_open: "2026-11-26" });
+  assert.equal(
+    feedOpened,
+    "Alta Ski Area opened for the 2026–27 season on Thursday, November 26, 2026, the first day its lift-status feed showed lifts running; the resort's own announcement is not on file with PeakCam.",
+  );
+  assert.doesNotMatch(feedOpened, /projected|does not report it as open/);
+
+  // A row with nothing but the feed day used to have no answer at all.
+  assert.match(ask({ ...OPENING, confirmed_open: null, projected_open: null, feed_open: "2026-12-05" }), /^Alta Ski Area opened for the 2026–27 season on Saturday, December 5, 2026, the first day its lift-status feed showed lifts running;/);
+
+  // The feed ran lifts before the date the resort had announced: both are said.
+  assert.equal(
+    ask({ ...OPENING, confirmed_open: "2026-11-27", projected_open: null, feed_open: "2026-11-25" }),
+    "Alta Ski Area opened for the 2026–27 season on Wednesday, November 25, 2026, the first day its lift-status feed showed lifts running; the resort had announced Friday, November 27, 2026.",
+  );
+
+  // A confirmed date on or before the feed day keeps the announced-date answer, and so does a row without a feed day.
+  assert.match(ask({ ...OPENING, confirmed_open: "2026-11-20", feed_open: "2026-11-20" }), /^Alta Ski Area opened for the 2026–27 season on Friday, November 20, 2026, a date the resort announced\./);
+  assert.match(ask({ ...OPENING, confirmed_open: "2026-11-20" }), /a date the resort announced\./);
+  assert.match(ask({ ...OPENING, confirmed_open: null, projected_open: "2026-11-26" }), /was projected to open for the 2026–27 season around Thursday, November 26, 2026; the resort has not published a confirmed date, so PeakCam does not report it as open\./);
+});
+
+// review r4-2: the FAQ decided "has it opened" on US Pacific's day while the status chip on the same page uses
+// the resort's own. East of Pacific the two disagree for up to three hours after local midnight; in Alaska
+// they disagree for the last hour of the local day.
+test("the opening answer is decided on the resort's own calendar day, the day its status chip uses", () => {
+  const answer = (r: ResortWithData, opening: ResortOpening, now: Date) =>
+    Object.fromEntries(buildResortFaqPage(r, now, { opening }).map((f) => [f.question, f.answer]))[`When does ${r.name} open for the 2026–27 season?`];
+
+  // Killington at 01:00 EST on Dec 10 (22:00 PST on Dec 9): a projection for Dec 9 has passed there.
+  const killington = resort({ name: "Killington", slug: "killington", state: "VT", region: "Green Mountains", lat: 43.6, lng: -72.8 });
+  const lateEvening = new Date("2026-12-10T06:00:00Z");
+  assert.equal(
+    answer(killington, { ...OPENING, confirmed_open: null, projected_open: "2026-12-09" }, lateEvening),
+    "Killington was projected to open for the 2026–27 season around Wednesday, December 9, 2026; the resort has not published a confirmed date, so PeakCam does not report it as open.",
+  );
+  // The same instant, confirmed for Dec 10: it is opening day in Vermont.
+  assert.match(answer(killington, { ...OPENING, confirmed_open: "2026-12-10" }, lateEvening), /^Killington opened for the 2026–27 season on Thursday, December 10, 2026, a date the resort announced\./);
+  // And a lift-feed opening recorded for Dec 10 counts from that local day, not from Pacific's.
+  assert.match(answer(killington, { ...OPENING, confirmed_open: null, projected_open: "2026-12-12", feed_open: "2026-12-10" }, lateEvening), /^Killington opened for the 2026–27 season on Thursday, December 10, 2026, the first day its lift-status feed showed lifts running;/);
+
+  // Alyeska at 23:30 AKST on Nov 27 (00:30 PST on Nov 28), confirmed for Nov 28: not yet, there.
+  const alyeska = resort({ name: "Alyeska", slug: "alyeska", state: "AK", region: "Chugach", lat: 60.97, lng: -149.1 });
+  assert.equal(
+    answer(alyeska, { ...OPENING, confirmed_open: "2026-11-28" }, new Date("2026-11-28T08:30:00Z")),
+    "Alyeska has announced it will open for the 2026–27 season on Saturday, November 28, 2026.",
+  );
+
+  // A Pacific-zone resort, and Alta at the fixture's daytime instant, read exactly as before.
+  const mammoth = resort({ name: "Mammoth", slug: "mammoth", state: "CA", region: "Eastern Sierra", lat: 37.63, lng: -119.03 });
+  assert.match(answer(mammoth, { ...OPENING, confirmed_open: null, projected_open: "2026-12-09" }, lateEvening), /^Mammoth is projected to open for the 2026–27 season around Wednesday, December 9, 2026\./);
 });
 
 test("a Southern-hemisphere row with only a closing date asks about the season, not an opening", () => {

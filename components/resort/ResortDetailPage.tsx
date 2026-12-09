@@ -41,10 +41,12 @@ import type { CamTimeline } from "@/lib/cam-timeline";
 import { MeasuredNow } from "@/components/resort/MeasuredNow";
 import type { MeasuredNowPublic } from "@/lib/public-api/schema";
 import { StatusChip } from "@/components/resort/StatusChip";
+import { projectionPassed, projectionPassedNote } from "@/lib/conditions-contract";
 import { FreshnessLabels } from "@/components/resort/FreshnessLabels";
 import type { ResortConditionsView } from "@/lib/public-api/conditions";
 import { ScoreCard } from "@/components/resort/ScoreCard";
 import type { ResortScoreHistoryPublic } from "@/lib/public-api/schema";
+import { PCT_OF_NORMAL_NULL_COPY, pctOfNormalStatus, ratingBasisLine } from "@/lib/resort-copy";
 
 interface Props {
   resort: ResortWithData;
@@ -136,15 +138,25 @@ function ConditionsStrip({ resort, offSeason }: { resort: ResortWithData; offSea
     melt_risk: "text-alpen-dk",
   };
 
-  const stats = [
+  // One rule for the figure and for why it is missing (lib/resort-copy.ts): the page never prints a percentage the API withholds.
+  const pct = pctOfNormalStatus(snow, Boolean(resort.snotel_station_id));
+  const stats: Array<{ label: string; value: string; color: string; note?: string; noteTitle?: string }> = [
     { label: "Base Depth", value: snow.base_depth != null ? `${snow.base_depth}″` : "—", color: "text-ink" },
     { label: "24h New Snow", value: snow.new_snow_24h != null ? `${snow.new_snow_24h}″` : "—", color: (snow.new_snow_24h ?? 0) >= 8 ? "text-alpen-dk" : "text-ink" },
     { label: "48h New Snow", value: snow.new_snow_48h != null ? `${snow.new_snow_48h}″` : "—", color: "text-bark-dk" },
     ...(snow.swe_in != null ? [{ label: "SWE", value: `${snow.swe_in}″`, color: "text-ink" }] : []),
-    ...(!offSeason && snow.pct_of_normal != null ? [{
+    ...(!offSeason && pct.pct != null ? [{
       label: "% of Normal",
-      value: `${snow.pct_of_normal}%`,
-      color: snow.pct_of_normal >= 110 ? "text-forest" : snow.pct_of_normal >= 90 ? "text-ink" : snow.pct_of_normal >= 70 ? "text-mustard-dk" : "text-alpen-dk",
+      value: `${pct.pct}%`,
+      color: pct.pct >= 110 ? "text-forest" : pct.pct >= 90 ? "text-ink" : pct.pct >= 70 ? "text-mustard-dk" : "text-alpen-dk",
+    }] : []),
+    // A station that cannot show the figure says why. Model resorts get no tile: the page already calls their figures estimates.
+    ...(!offSeason && pct.status !== "published" && pct.status !== "no_station" && pct.status !== "no_report" ? [{
+      label: "% of Normal",
+      value: "—",
+      color: "text-ink",
+      note: PCT_OF_NORMAL_NULL_COPY[pct.status].short,
+      noteTitle: PCT_OF_NORMAL_NULL_COPY[pct.status].note,
     }] : []),
     ...(!offSeason && snow.trend_7d ? [{
       label: "7-Day Trend",
@@ -171,6 +183,7 @@ function ConditionsStrip({ resort, offSeason }: { resort: ResortWithData; offSea
         <div key={s.label} className="bg-cream-50 border border-ink/20 rounded-xl px-4 py-3 min-w-[100px]">
           <div className={`text-2xl font-bold ${s.color} leading-none`}>{s.value}</div>
           <div className="text-bark text-xs mt-1">{s.label}</div>
+          {s.note && <div className="text-bark text-[11px] mt-0.5" title={s.noteTitle}>{s.note}</div>}
         </div>
       ))}
       {(tags.length > 0 || narrative.length > 0) && (
@@ -207,6 +220,8 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
   const snow = resort.snow_report;
   const forecastTime = useForecastTime();
   const [offSeason] = useState(() => isOffSeason(resort.lat, new Date()));
+  // Audit #6: says so when the rating chip is a Fair with no percent of normal behind it, or a Poor on a deep base.
+  const ratingLine = offSeason ? null : ratingBasisLine(resort);
   const isUS = resort.country === "US";
   const { user, isFavorite, toggle: toggleFav } = useFavorites();
   // Which surface raised the auth gate (resort_save, resort_nudge) — the
@@ -345,7 +360,10 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
             </div>
             <div className="flex min-w-0 flex-wrap items-center gap-3">
               {conditions && conditions.contract.status.value && (
-                <StatusChip status={conditions.contract.status.value} sentence={conditions.sentence} source={conditions.contract.status.source} liftDayState={conditions.contract.liftDay?.state} />
+                <StatusChip status={conditions.contract.status.value} sentence={conditions.sentence} source={conditions.contract.status.source} liftDayState={conditions.contract.liftDay?.state} projectionPassed={projectionPassed(conditions.contract, conditions.localDate)} />
+              )}
+              {conditions && projectionPassedNote(conditions.contract, conditions.localDate) && (
+                <span data-testid="resort-status-note" className="text-xs text-bark">{projectionPassedNote(conditions.contract, conditions.localDate)}</span>
               )}
               {offSeason ? (
                 <span
@@ -505,6 +523,7 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
               )}
             </div>
             <ConditionsStrip resort={resort} offSeason={offSeason} />
+            {ratingLine && <p className="text-bark text-xs mt-2">{ratingLine}</p>}
             <p className="text-bark text-xs mt-2">
               Updated <UpdatedStamp iso={snow.updated_at} /> · Source:{" "}
               {snow.source === "open_meteo"

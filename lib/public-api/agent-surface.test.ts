@@ -8,10 +8,11 @@ import { matchBatchPath, parseBatchBody, BATCH_MAX_REQUESTS } from "./batch";
 import { buildJsonSchemas, buildSchemaIndex, schemaFileStem, schemaUrl } from "./json-schemas";
 import { buildLlmsFull, RATE_LIMIT_TEXT } from "./llms-full";
 import { buildGptInstructions } from "./gpt-instructions";
-import { SearchIndexSchema, StatusSchema } from "./schema";
+import { MeasurementSourceSchema, PctOfNormalStatusSchema, RatingBasisSchema, ResortStatusSchema, ScoreSourceSchema, SearchIndexSchema, SOURCE_KIND_PLACES_TEXT, SourceKindSchema, StatusSchema, publicApiRegistry } from "./schema";
 import { ASK_SUGGESTIONS } from "@/lib/ask/answer";
 import { ASK_INTENTS } from "@/lib/ask/intents";
-import { RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
+import { RATING_BASES, RATING_BASIS_COPY, RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
+import { SNOW_PCT_OF_NORMAL_STATUSES } from "@/lib/resort-copy";
 import { buildOpenApiDocument, deprecationPolicyText } from "./openapi";
 import { computeConditions } from "@/lib/conditions-engine";
 import { serializeSnow } from "./serialize";
@@ -213,7 +214,7 @@ test("well-known schemas: every $ref points at a file the directory serves, with
   const files = buildJsonSchemas();
   const index = buildSchemaIndex();
   assert.equal(index.count, Object.keys(files).length);
-  for (const stem of ["resort", "cams", "powder", "status", "search-index", "ask", "batch", "resort-list", "measurement", "cam", "resort-conditions-v1", "conditions-contract", "condition-number-field", "score-components", "score-component-set", "snow-report", "resort-score", "score-light"]) {
+  for (const stem of ["resort", "cams", "powder", "status", "search-index", "ask", "batch", "resort-list", "measurement", "source-kind", "cam", "resort-conditions-v1", "conditions-contract", "condition-number-field", "score-components", "score-component-set", "snow-report", "resort-score", "score-light"]) {
     assert.ok(stem in files, `missing ${stem}.json`);
   }
   assert.equal(schemaFileStem("CamList"), "cams");
@@ -252,7 +253,8 @@ test("the conditions rating and the Snow Score's rating each say they are not th
   }
   const llms = buildLlmsFull();
   assert.ok(llms.includes("The two are separate systems and can disagree on the same day; when quoting, name the one you mean"));
-  assert.ok(llms.includes("headline snow numbers, source, conditions rating, season status, cam counts"));
+  // audit #10 added the season wording to the same summary; the rating is still named as the conditions rating.
+  assert.ok(llms.includes("headline snow numbers, source, conditions rating, season status (`seasonStatus`: has the season started) with today's `operatingStatus` beside it, cam counts"));
 });
 
 test("snow.rating is published with the rule it follows and the model-rounding caveat (audit #2)", () => {
@@ -307,6 +309,35 @@ test("recommendableToday says which rating gates the verdict, as its reason stri
   assert.ok(JSON.stringify(buildOpenApiDocument()).includes(published), "the OpenAPI document carries the same description");
 });
 
+test("snow.ratingBasis is in the well-known schemas and the long guide (audit #6)", () => {
+  const files = buildJsonSchemas() as Record<string, { enum?: string[]; properties?: Record<string, { description?: string; anyOf?: Array<{ $ref?: string }> }>; required?: string[] }>;
+  assert.deepEqual(files["rating-basis"].enum, [...RATING_BASES]);
+  const field = files.snow.properties!.ratingBasis;
+  assert.ok(field.anyOf!.some((s) => s.$ref === schemaUrl("RatingBasis")), "snow.ratingBasis must point at rating-basis.json");
+  assert.ok(!files.snow.required!.includes("ratingBasis"), "the field is additive: optional in the published schema");
+  for (const basis of RATING_BASES) assert.ok(field.description!.includes(`\`${basis}\`: ${RATING_BASIS_COPY[basis]}`), `${basis} is not explained`);
+  const guide = buildLlmsFull();
+  assert.match(guide, /`snow\.ratingBasis` names the rule clause behind `snow\.rating`/);
+  assert.match(guide, /`base_no_normal` means a base of 20 in or more rated fair with no percent of normal to check/);
+  assert.match(guide, /`base_below_normal_line` means a base that deep rated poor because the station is under 70 % of normal/);
+});
+
+test("snow.pctOfNormalStatus is in the well-known schemas and the long guide (audit #6b)", () => {
+  const files = buildJsonSchemas() as Record<string, { enum?: string[]; properties?: Record<string, { description?: string; $ref?: string }>; required?: string[] }>;
+  assert.deepEqual(files["pct-of-normal-status"].enum, [...SNOW_PCT_OF_NORMAL_STATUSES]);
+  assert.ok(!(files["pct-of-normal-status"].enum as string[]).includes("no_report"), "no_report is never served: `snow` is null then");
+  const field = files.snow.properties!.pctOfNormalStatus;
+  assert.equal(field.$ref, schemaUrl("PctOfNormalStatus"));
+  assert.ok(!files.snow.required!.includes("pctOfNormalStatus"), "the field is additive: optional in the published schema");
+  for (const status of SNOW_PCT_OF_NORMAL_STATUSES) assert.ok(field.description!.includes(`\`${status}\``), `${status} is not explained`);
+  // The value's description no longer lists only three of the reasons.
+  assert.match(files.snow.properties!.pctOfNormal.description!, /the station reports no SWE or has no median for the date/);
+  assert.match(files.snow.properties!.pctOfNormal.description!, /`pctOfNormalStatus` says which\.$/);
+  const guide = buildLlmsFull();
+  assert.match(guide, /It is null when there is no station, the station reports no SWE or has no median for the date, SWE is under 2 in, or the figure is outside 10–300 %; `snow\.pctOfNormalStatus` says which/);
+  for (const status of ["no_station", "no_swe", "no_normal", "withheld_low_swe", "withheld_out_of_band"]) assert.ok(guide.includes(`\`${status}\``), `${status} is not in llms-full.txt`);
+});
+
 // ── llms-full.txt and gpt-instructions.md ────────────────────
 
 test("llms-full.txt documents every REST route, what the answer endpoint answers, the attribution line and the real rate limit", () => {
@@ -323,6 +354,23 @@ test("llms-full.txt documents every REST route, what the answer endpoint answers
   assert.doesNotMatch(RATE_LIMIT_TEXT, /\b429\b(?! and)/, "the live limit is a 403, not a 429");
   assert.ok(text.includes("https://www.peakcam.io/.well-known/schemas"));
   assert.doesNotMatch(RATE_LIMIT_TEXT, /mcp/i);
+  // audit #4: the guide says which time is the reading and which is PeakCam's last read.
+  assert.match(text, /`observedAt` is the reading/);
+  assert.match(text, /`fetchedAt` is when PeakCam last read the source; `measuredAt` and `snow\.reportedAt` are older names for that same instant/);
+  // audit #4c: the conditions contract's observedAt on snow fields is the last read; the reading day is in meta.
+  assert.match(text, /In the conditions contract the snow-report fields .* carry PeakCam's last read of the source as `observedAt`/);
+  assert.match(text, /`meta\.snowReport\.observedAt`/);
+  // audit #5: one word to compare the snow report, the score and the conditions contract on.
+  assert.match(text, /Read `sourceKind` to tell what a number rests on: `station` = measured by an instrument/);
+  assert.match(text, /a Snow Score component and a conditions field say `snotel` or `model`/);
+  // The additive release is announced where the deprecation policy says changes are announced.
+  assert.match(text, /Added 2026-12-09 \(API 1\.2\.0\), nothing renamed or removed: `observedAt`, `fetchedAt` and `sourceKind`/);
+  // Integration of the audit tracks: every field added that day is in the announcement, whichever track added it
+  // (audit #10 season fields, audit #6 `snow.ratingBasis` and `snow.pctOfNormalStatus`).
+  const added = text.split("\n").filter((line) => /^- (Also added|Added) 2026-12-09/.test(line)).join("\n");
+  for (const field of ["`season.operatingStatus`", "`season.statusBasis`", "`season.openedOn`", "`season.projectionPassed`", "`operatingStatus` beside `seasonStatus`", "`snow.ratingBasis`", "`snow.pctOfNormalStatus`", "`meta.snowReport`"]) {
+    assert.ok(added.includes(field), `the 2026-12-09 announcement does not name ${field}`);
+  }
 });
 
 // The public MCP server was retired on 2026-11-21: nothing an agent reads may
@@ -355,4 +403,122 @@ test("gpt-instructions.md names the OpenAPI Action, the ask-first workflow, the 
   assert.ok(text.includes(RATE_LIMIT_TEXT));
   assert.match(text, /does not have trail open counts/);
   assert.match(text, /getResortConditions/);
+  // audit #4: a GPT must quote the reading day, not the sync time, as the time of a measurement.
+  assert.match(text, /Give the reading day from `observedAt`/);
+  assert.match(text, /`fetchedAt` \(older name `measuredAt`\)[^.]*never a measurement time/);
+  assert.doesNotMatch(text, /Give the time from `measuredAt`/);
+  assert.match(text, /say "checked N hours ago", never "measured N hours ago"/);
+  assert.match(text, /`sourceKind` is one vocabulary wherever it is present: `station` \(measured\), `model` \(estimate\)/);
+  assert.match(text, /`meta\.snowReport\.observedAt`/);
+});
+
+// review r1-1: the three agent documents said `sourceKind` sits "on every object" and on a conditions field.
+// It does not: the conditions fields keep their own `source` vocabulary and five other `source`-bearing shapes
+// have none. The documents now share one sentence that names the carriers, and this walks the published
+// schemas against it, so an emitter added later (or one removed) has to be written into that sentence.
+type WalkedSchema = { $ref?: string; enum?: string[]; properties?: Record<string, WalkedSchema>; anyOf?: WalkedSchema[]; oneOf?: WalkedSchema[]; allOf?: WalkedSchema[]; items?: WalkedSchema; additionalProperties?: WalkedSchema | boolean };
+
+function objectsWithProperty(schemas: Record<string, WalkedSchema>, property: string): string[] {
+  const found: string[] = [];
+  const walk = (node: WalkedSchema | boolean | undefined, path: string) => {
+    if (!node || typeof node !== "object") return;
+    if (node.properties) {
+      if (property in node.properties) found.push(path);
+      for (const [key, child] of Object.entries(node.properties)) walk(child, `${path}.${key}`);
+    }
+    for (const variant of [...(node.anyOf ?? []), ...(node.oneOf ?? []), ...(node.allOf ?? [])]) walk(variant, path);
+    walk(node.items, `${path}[]`);
+    walk(node.additionalProperties, `${path}{}`);
+  };
+  for (const [id, schema] of Object.entries(schemas)) walk(schema, id);
+  return found.sort();
+}
+
+test("the agent documents name exactly the schemas that carry sourceKind, and say the conditions fields carry only their own source", () => {
+  const api = buildOpenApiDocument() as unknown as { info: { description: string }; components: { schemas: Record<string, WalkedSchema> } };
+  const schemas = api.components.schemas;
+
+  // Every published object with a `sourceKind` property, and the words the shared sentence uses for it.
+  const named: Record<string, string> = {
+    Measurement: "on every snow number (the fields of `snow`,",
+    TrendMeasurement: "`snow.trend7d`",
+    Snow: "on `snow` itself",
+    "ResortLight.snow": "on the list rows' `snow`",
+    ScoreComponent: "on each Snow Score component",
+    LeaderboardEntry: "on each leaderboard row",
+    "ResortConditions.meta.snowReport": "as `meta.snowReport.sourceKind`",
+  };
+  assert.deepEqual(objectsWithProperty(schemas, "sourceKind"), Object.keys(named).sort(), "a schema gained or lost sourceKind: update SOURCE_KIND_PLACES_TEXT and this table");
+  for (const [id, phrase] of Object.entries(named)) assert.ok(SOURCE_KIND_PLACES_TEXT.includes(phrase), `${id} is named as "${phrase}"`);
+  assert.match(SOURCE_KIND_PLACES_TEXT, /; no other object carries it\./);
+  // "the fields of `snow`" and "the snow fields of a powder entry" are Measurements, by reference.
+  const measurement = "#/components/schemas/Measurement";
+  for (const key of ["baseDepth", "newSnow24h", "newSnow48h", "swe", "pctOfNormal"]) assert.ok(JSON.stringify(schemas.Snow.properties![key]).includes(measurement), `Snow.${key}`);
+  for (const key of ["newSnow24h", "newSnow48h", "baseDepth"]) assert.ok(JSON.stringify(schemas.PowderEntry.properties![key]).includes(measurement), `PowderEntry.${key}`);
+  assert.match(SOURCE_KIND_PLACES_TEXT, /the snow fields of a powder entry/);
+
+  // The conditions fields carry `source` in the conditions vocabulary and no `sourceKind`; the sentence says so
+  // and lists that vocabulary (the station networks collapsed to `station:<network>`).
+  for (const id of ["ConditionNumberField", "ConditionTextField", "ConditionStatusField", "ConditionSnowQualityField"]) {
+    assert.ok("source" in schemas[id].properties!, `${id}.source`);
+    assert.equal("sourceKind" in schemas[id].properties!, false, `${id} has no sourceKind`);
+    assert.ok(JSON.stringify(schemas[id].properties!.source).includes("#/components/schemas/ConditionSource"), `${id}.source is a ConditionSource`);
+  }
+  assert.match(SOURCE_KIND_PLACES_TEXT, /The fields of the conditions document \(`data\.\*`\) carry `source` only, in their own vocabulary/);
+  const vocabulary = [...new Set(schemas.ConditionSource.enum!.map((word) => (word.startsWith("station:") ? "station:<network>" : word)))];
+  assert.ok(SOURCE_KIND_PLACES_TEXT.includes(`(${vocabulary.map((word) => `\`${word}\``).join(", ")})`), `the conditions vocabulary is ${vocabulary.join(", ")}`);
+  assert.match(SOURCE_KIND_PLACES_TEXT, /read `meta\.snowReport\.sourceKind` for the kind of the report behind its snow fields/);
+
+  // All three documents carry the sentence, and none still makes the blanket claim.
+  const documents: Record<string, string> = { "llms-full.txt": buildLlmsFull(), "openapi.json info.description": api.info.description, "gpt-instructions.md": buildGptInstructions() };
+  for (const [name, text] of Object.entries(documents)) {
+    assert.ok(text.includes(SOURCE_KIND_PLACES_TEXT), `${name} says where sourceKind is emitted`);
+    assert.doesNotMatch(text, /`sourceKind`[^.]*(on every object|on all of them|the same word everywhere)/, `${name} still claims sourceKind is on every object`);
+  }
+});
+
+// review r1-2: zod prints a schema's `.describe()` text and nothing from `.register(registry, { description })`,
+// so the enums this work added or re-described were published as a bare list of words: no client could read
+// what `derived`, `base_no_normal` or `withheld_low_swe` means from the OpenAPI document or the schema files.
+test("the enums added or re-described on 2026-12-09 are published with their description", () => {
+  const openapi = (buildOpenApiDocument() as unknown as { components: { schemas: Record<string, { description?: string; enum?: string[] }> } }).components.schemas;
+  const files = buildJsonSchemas() as Record<string, { description?: string }>;
+  const index = new Map(buildSchemaIndex().schemas.map((entry) => [entry.id, entry.description]));
+  // review fix-4: ResortStatus, re-described the same day (r4-3), was still registry-only.
+  const enums = { MeasurementSource: MeasurementSourceSchema, SourceKind: SourceKindSchema, ScoreSource: ScoreSourceSchema, RatingBasis: RatingBasisSchema, PctOfNormalStatus: PctOfNormalStatusSchema, ResortStatus: ResortStatusSchema };
+  for (const [id, schema] of Object.entries(enums)) {
+    const registered = publicApiRegistry.get(schema)?.description ?? "";
+    assert.ok(registered.length > 40, `${id} has a registry description`);
+    assert.equal(openapi[id].description, registered, `${id}: components.schemas carries the description`);
+    assert.equal(files[schemaFileStem(id)].description, registered, `${id}: /.well-known/schemas/${schemaFileStem(id)}.json carries the description`);
+    assert.equal(index.get(id), registered, `${id}: the schema index carries the description`);
+    // The three enums added that day explain every value they can hold.
+    if (id === "MeasurementSource" || id === "ScoreSource") continue;
+    for (const value of openapi[id].enum!) assert.ok(registered.includes(`\`${value}\``), `${id}: \`${value}\` is not explained`);
+  }
+});
+
+// audit #10: the published wording must describe the status rules as they run. #172 let a stored lift-feed
+// opening start a season and #163 moved the season day to the resort's own zone; the text still said
+// "confirmed date only" and "US Pacific".
+test("published status wording: a lift-feed opening can start a season, the day is the resort's own, and nothing says US Pacific", () => {
+  const llms = buildLlmsFull();
+  assert.match(llms, /Season status \(`season\.status`, `seasonStatus` on list rows\) is read off the same derivation as the conditions status/);
+  assert.match(llms, /`data\.status` is OPEN only on a fresh operator feed, a confirmed opening date that has passed, a lift-feed opening recorded earlier this season or a published closing date still ahead where no opening date is on file;/);
+  assert.doesNotMatch(llms, /Season status comes from `resort_openings`: `open` once a resort-confirmed date has passed, `closed` before it/);
+  assert.match(llms, /`season\.operatingStatus`, `season\.statusBasis`, `season\.openedOn` and `season\.projectionPassed`/);
+
+  const api = buildOpenApiDocument() as { components: { schemas: Record<string, { description?: string; properties?: Record<string, { description?: string }> }> }; paths: Record<string, { get: { description?: string } }> };
+  // The rule is published on the field that carries the enum and on the ResortStatus component itself (its
+  // registry description goes through `.describe()` too, review fix-4), and every copy says the same thing.
+  for (const status of [api.components.schemas.Season.properties!.operatingStatus.description ?? "", api.components.schemas.ResortStatus.description ?? "", publicApiRegistry.get(ResortStatusSchema)?.description ?? ""]) {
+    assert.match(status, /`OPEN`: a fresh operator feed shows lifts open \(or scheduled, once the season has started\)/);
+    assert.match(status, /the lift feed showed a sustained lift day earlier this season/);
+    assert.match(status, /`UNKNOWN`: nothing usable on file, including a projected date that has passed without confirmation/);
+  }
+  assert.equal(api.components.schemas.Season.properties!.asOf.description, "The YYYY-MM-DD day at the resort (its own time zone) the status was evaluated for.");
+  assert.match(api.paths["/resorts/{slug}/conditions"].get.description ?? "", /the first sustained lift day the feed showed this season/);
+  for (const [name, text] of Object.entries({ "llms-full.txt": llms, "openapi.json": JSON.stringify(api), "schemas": JSON.stringify(buildJsonSchemas()) })) {
+    assert.doesNotMatch(text, /US Pacific/, `${name} still dates the season status in US Pacific`);
+  }
 });

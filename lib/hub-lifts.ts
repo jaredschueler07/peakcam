@@ -15,11 +15,12 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { ConditionRating, OperatorStatusRow } from "./types";
-import { freshnessFor } from "./conditions-contract";
+import { freshnessFor, implausiblePreSeasonOpen } from "./conditions-contract";
+import { openingStatus, type ResortOpening } from "./openings";
 import { DEFAULT_OPERATOR_TIME_ZONE, summarizeOperatorDay, type OperatorReading } from "./operator-day";
 import { operatorReportFromRow } from "./public-api/conditions";
 import { formatMountainTime } from "./quotable";
-import { resortTimeZone, type TimeZoneResort } from "./resort-timezone";
+import { localDay, resortTimeZone, type TimeZoneResort } from "./resort-timezone";
 
 /**
  * One resort's lift status for today from a current operator feed, by the
@@ -59,6 +60,13 @@ export function hubLiftsFromRow(
   timeZone: string = DEFAULT_OPERATOR_TIME_ZONE,
   /** False when the resort has no confirmed opening date that has passed: a feed that only lists lifts as scheduled is then not shown (deriveStatus applies the same rule). */
   seasonOn: boolean = true,
+  /**
+   * The resort's `resort_openings` row, when the caller has it. With it, a
+   * near-full lift count while the opening date is still ahead is not shown
+   * (deriveStatus's Beaver Creek rule, implausiblePreSeasonOpen): the resort
+   * page reads pre-season for that reading, so its hub row must not say Open.
+   */
+  opening?: ResortOpening | null,
 ): HubLifts | null {
   const report = operatorReportFromRow(row);
   if (!report) return null;
@@ -70,6 +78,10 @@ export function hubLiftsFromRow(
   const day = summarizeOperatorDay(readings, timeZone, now);
   if (!day || day.state === "closed" || day.liftsTotal == null) return null;
   if (day.state === "scheduled" && !seasonOn) return null;
+  if (day.state === "operated" && opening) {
+    const localDate = localDay(now, timeZone);
+    if (implausiblePreSeasonOpen(day, opening, openingStatus(opening, localDate), localDate)) return null;
+  }
   return { state: day.state, open: day.liftsOpen, total: day.liftsTotal, scheduled: day.liftsScheduled, observedAt: day.observedAt, current: day.current, carried: day.carried };
 }
 
@@ -79,11 +91,13 @@ export function buildHubLiftsIndex(
   resorts: readonly HubLiftsResort[] = [],
   /** Resort ids whose confirmed opening date has passed. Omitted: every resort is treated as in season (the behaviour before this parameter). */
   inSeason?: ReadonlySet<string> | null,
+  /** Opening rows by resort id, for the pre-season glitch guard in hubLiftsFromRow. Omitted: no guard (the behaviour before this parameter). */
+  openings?: ReadonlyMap<string, ResortOpening> | null,
 ): Record<string, HubLifts> {
   const zones = new Map(resorts.map((r) => [r.id, resortTimeZone(r)]));
   const out: Record<string, HubLifts> = {};
   for (const [resortId, row] of Object.entries(operatorIndex ?? {})) {
-    const lifts = hubLiftsFromRow(row, now, zones.get(resortId), inSeason ? inSeason.has(resortId) : true);
+    const lifts = hubLiftsFromRow(row, now, zones.get(resortId), inSeason ? inSeason.has(resortId) : true, openings?.get(resortId) ?? null);
     if (lifts) out[resortId] = lifts;
   }
   return out;

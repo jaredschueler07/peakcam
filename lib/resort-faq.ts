@@ -13,8 +13,10 @@
 
 import type { ResortWithData } from "./types";
 import { buildResortFaq, locationSentence, publishablePctOfNormal, type ResortFaqItem } from "./resort-copy";
-import { formatOpeningDate, toPacificDay, type ResortOpening } from "./openings";
+import { formatOpeningDate, type ResortOpening } from "./openings";
+import { resortLocalDay } from "./resort-timezone";
 import { formatMountainTime, sourceLabel, type StationInfo } from "./quotable";
+import { reportObservedDate } from "./provenance";
 import {
   formatAcres,
   formatFeet,
@@ -122,9 +124,26 @@ function seasonLabelFor(opening: ResortOpening): string {
 
 function whenOpenQuestion(resort: ResortWithData, opening: ResortOpening | null | undefined, now: Date): ResortFaqItem | null {
   if (!opening) return null;
-  const today = toPacificDay(now);
+  // The resort's own calendar day: the day the status chip on the same page uses (lib/resort-timezone.ts).
+  const today = resortLocalDay(resort, now);
   const season = seasonLabelFor(opening);
   const question = `When does ${resort.name} open for the ${season} season?`;
+  // The lift feed opened the season (feed_open, lib/feed-opening.ts) before any confirmed date: the status chip
+  // reads OPEN, so the answer must not say "projected" or "does not report it as open" (audit #10).
+  const feedFirst = opening.feed_open && (!opening.confirmed_open || opening.feed_open < opening.confirmed_open) ? opening.feed_open : null;
+  if (feedFirst && feedFirst <= today) {
+    const date = formatOpeningDate(feedFirst, "long");
+    if (!date) return null;
+    const announced = opening.confirmed_open ? formatOpeningDate(opening.confirmed_open, "long") : "";
+    let answer = `${resort.name} opened for the ${season} season on ${date}, the first day its lift-status feed showed lifts running; ${
+      announced ? `the resort had announced ${announced}.` : "the resort's own announcement is not on file with PeakCam."
+    }`;
+    if (opening.closing_date && opening.closing_date >= feedFirst) {
+      const close = formatOpeningDate(opening.closing_date, "long");
+      if (close) answer += ` The season is scheduled to close on ${close}.`;
+    }
+    return { question, answer };
+  }
   if (opening.confirmed_open) {
     const date = formatOpeningDate(opening.confirmed_open, "long");
     if (!date) return null;
@@ -202,7 +221,10 @@ function baseDepthQuestion(resort: ResortWithData, station: StationInfo | null |
   const sentences: string[] = [];
   if (snow.source === "snotel") {
     const where = station?.name ? ` at the ${station.name} station${station.elevationFt != null ? ` (${formatFeet(station.elevationFt)})` : ""}` : "";
-    sentences.push(`As of ${when}, the SNOTEL sensor${where} measures a ${inchesWord(base)} base at ${resort.name}.`);
+    // `when` is PeakCam's last check of the station, not the reading's time: the sensor publishes one value a day, named by its own day when known.
+    sentences.push(`As of ${when}, the latest daily reading from the SNOTEL sensor${where} puts the base at ${inchesWord(base)} at ${resort.name}.`);
+    const readingDay = formatOpeningDate(reportObservedDate(snow, Boolean(resort.snotel_station_id)));
+    if (readingDay) sentences.push(`The reading is for ${readingDay}.`);
   } else {
     sentences.push(`As of ${when}, the latest report for ${resort.name} puts the base at ${inchesWord(base)} (${sourceLabel(snow.source)}).`);
   }

@@ -37,8 +37,9 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { ResortOpening } from "./openings";
-import { openingStatus } from "./openings";
+import { formatOpeningDate, openingStatus, seasonStartDay } from "./openings";
 import { DEFAULT_OPERATOR_TIME_ZONE, localClock, summarizeOperatorDay, type OperatorDay, type OperatorReading } from "./operator-day";
+import type { OperatorStatusRow } from "./types";
 
 export const CONDITIONS_SCHEMA_VERSION = "1.0.0";
 
@@ -195,6 +196,40 @@ export interface OperatorReport {
   readings?: readonly OperatorReading[] | null;
 }
 
+const rowNumber = (v: number | string | null | undefined): number | null => {
+  if (v == null) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+/**
+ * A `latest_operator_status` row → the contract's operator report. Lives here
+ * (not in lib/public-api/conditions.ts, which re-exports it) so the resort
+ * document's season object can read the same feed without an import cycle.
+ */
+export function operatorReportFromRow(row: OperatorStatusRow | null | undefined): OperatorReport | null {
+  if (!row || !row.observed_at) return null;
+  return {
+    source: row.source,
+    sourceId: row.source_id,
+    observedAt: row.observed_at,
+    liftsOpen: rowNumber(row.lifts_open),
+    liftsHold: rowNumber(row.lifts_hold),
+    liftsScheduled: rowNumber(row.lifts_scheduled),
+    liftsClosed: rowNumber(row.lifts_closed),
+    liftsTotal: rowNumber(row.lifts_total),
+    trailsOpen: rowNumber(row.trails_open),
+    trailsTotal: rowNumber(row.trails_total),
+    baseDepthIn: rowNumber(row.base_depth_in),
+    surface: row.surface ?? null,
+    openingDate: row.opening_date ?? null,
+    verified: Boolean(row.verified),
+    readings: row.recent?.length
+      ? row.recent.filter((r) => r.observed_at).map((r) => ({ observedAt: r.observed_at, liftsOpen: rowNumber(r.lifts_open), liftsScheduled: rowNumber(r.lifts_scheduled), liftsTotal: rowNumber(r.lifts_total) }))
+      : null,
+  };
+}
+
 // ── Status ───────────────────────────────────────────────────
 
 export interface StatusInput {
@@ -260,8 +295,11 @@ function count(n: number | null | undefined): number {
  */
 export const PRE_SEASON_IMPLAUSIBLE_OPEN_SHARE = 0.8;
 
-/** True when the feed says most lifts ran today but the calendar still puts opening day ahead. */
-function implausiblePreSeasonOpen(day: OperatorDay, opening: ResortOpening | null, openingState: ReturnType<typeof openingStatus>, localDate: string): boolean {
+/**
+ * True when the feed says most lifts ran today but the calendar still puts opening day ahead.
+ * Exported for lib/hub-lifts.ts, so a hub row cannot show an Open chip the resort page refuses.
+ */
+export function implausiblePreSeasonOpen(day: OperatorDay, opening: ResortOpening | null, openingState: ReturnType<typeof openingStatus>, localDate: string): boolean {
   const ahead = openingState === "confirmed" || (openingState === "projected" && opening?.projected_open != null && opening.projected_open > localDate);
   if (!ahead) return false;
   const total = day.liftsTotal ?? 0;
@@ -371,6 +409,68 @@ export function deriveStatus(input: StatusInput): StatusResult {
   }
 }
 
+// ── Season state (audit #10) ─────────────────────────────────
+
+/**
+ * What a season status rests on:
+ *   operator_feed   today's lift feed alone: the dates on file do not say the season has started (none on file,
+ *                   an opening still ahead, a projection that passed unconfirmed, or a closing date behind)
+ *   feed_open       a sustained lift day the feed showed earlier this season (`resort_openings.feed_open`)
+ *   confirmed_date  the resort's confirmed opening date (passed: open; ahead: closed)
+ *   closing_date    a published closing date (Southern rows in season: open; passed: closed)
+ *   projected_date  only a projection is on file (ahead or passed), so the season is unknown
+ *   none            nothing on file
+ */
+export const SEASON_BASES = ["operator_feed", "feed_open", "confirmed_date", "closing_date", "projected_date", "none"] as const;
+export type SeasonBasis = (typeof SEASON_BASES)[number];
+
+export interface SeasonState {
+  /** deriveStatus's answer for the same inputs: is the resort running today. */
+  operatingStatus: ResortStatus;
+  /** Has the season started: the three-value answer the API has always served. */
+  season: "open" | "closed" | "unknown";
+  basis: SeasonBasis;
+  /** The day the season started (the earlier of the confirmed date and the stored feed opening), when the dates say it has; null when only today's feed says open. */
+  openedOn: string | null;
+  /** True when the only date on file is a projection that has passed without confirmation. */
+  projectionPassed: boolean;
+  result: StatusResult;
+}
+
+/**
+ * The season answer, derived from deriveStatus so the two can never disagree
+ * (the API's season object used to read the dates alone and said "unknown"
+ * for a resort the lift feed showed open). OPEN and CLOSED_TODAY mean the
+ * season is on; OFF_SEASON and a confirmed date still ahead mean closed; a
+ * projection, ahead or passed, and nothing on file stay unknown. Without an
+ * operator report this is exactly the old date-only mapping; a feed only ever
+ * moves unknown or closed to open.
+ */
+export function deriveSeasonState(input: StatusInput): SeasonState {
+  const result = deriveStatus(input);
+  const { opening, localDate } = input;
+  const dates = openingStatus(opening, localDate);
+  const passed = result.status === "UNKNOWN" && dates === "projected" && opening?.projected_open != null && opening.projected_open < localDate;
+  const base = { operatingStatus: result.status, openedOn: null, projectionPassed: false, result };
+  switch (result.status) {
+    case "OPEN":
+    case "CLOSED_TODAY": {
+      // The dates do not say the season is on: only today's feed does.
+      if (dates !== "open" || !opening) return { ...base, season: "open", basis: "operator_feed" };
+      const start = seasonStartDay(opening);
+      const basis: SeasonBasis =
+        opening.feed_open && (!opening.confirmed_open || opening.feed_open < opening.confirmed_open) ? "feed_open" : opening.confirmed_open ? "confirmed_date" : "closing_date";
+      return { ...base, season: "open", basis, openedOn: start && start <= localDate ? start : null };
+    }
+    case "OFF_SEASON":
+      return { ...base, season: "closed", basis: "closing_date" };
+    case "PRE_SEASON":
+      return result.source === "operator" ? { ...base, season: "closed", basis: "confirmed_date" } : { ...base, season: "unknown", basis: "projected_date" };
+    default:
+      return { ...base, season: "unknown", basis: dates === "projected" ? "projected_date" : "none", projectionPassed: passed };
+  }
+}
+
 // ── Depth disagreement ───────────────────────────────────────
 
 export interface DepthDisagreement {
@@ -464,7 +564,7 @@ export interface ReportInput {
   new_snow_24h: number | null;
   new_snow_48h: number | null;
   swe_in: number | null;
-  /** Already clamped to the publishable band by the caller (lib/public-api/serialize.ts clampPctOfNormal). */
+  /** Already the publishable value, null when withheld (lib/resort-copy.ts pctOfNormalStatus, applied by serializeSnow). */
   pct_of_normal: number | null;
   auto_cond_rating?: string | null;
   /** Condition tags from the engine (`Powder Day`, `Spring Skiing`, `Icy`, …). */
@@ -608,7 +708,9 @@ export function recommendToday(input: RecommendInput): { value: boolean; reasons
     );
     return { value: false, reasons };
   }
-  reasons.push(`base ${base.value} in (${base.source}, ${base.freshness.tier}${base.freshness.ageHours != null ? `, ${base.freshness.ageHours} h old` : ""})`);
+  // The snow report's time is when PeakCam last read the source, so its base is "checked N h ago"; an operator base carries the feed's own age.
+  const baseAge = base.freshness.ageHours == null ? "" : base === input.baseDepthIn ? `, checked ${base.freshness.ageHours} h ago` : `, ${base.freshness.ageHours} h old`;
+  reasons.push(`base ${base.value} in (${base.source}, ${base.freshness.tier}${baseAge})`);
   if (isCurrent(input.newSnow24hIn)) reasons.push(`${input.newSnow24hIn.value} in of new snow in 24 h (${input.newSnow24hIn.source})`);
   if (input.rating === "poor") {
     // Names the system: the conditions rating, not the Snow Score's rating, which can read good on the same day.
@@ -621,6 +723,9 @@ export function recommendToday(input: RecommendInput): { value: boolean; reasons
 export function buildConditions(input: ConditionsInput): ConditionsContract {
   const { now, report, opening, operator, hasStation } = input;
   const reportSource = reportFieldSource(report?.source, hasStation);
+  // The sync's write time, i.e. when PeakCam last read the source: not the station's reading time. The tier,
+  // confidence and verdict of the report fields therefore measure "time since last checked". The reading's own
+  // day is served beside the contract as meta.snowReport.observedAt (lib/public-api/conditions.ts).
   const reportAt = report?.updated_at ?? null;
   const rf = <T>(value: T | null | undefined): Field<T> => field<T>(value, reportSource, reportAt, now);
 
@@ -733,12 +838,37 @@ export const STATUS_LABELS: Record<ResortStatus, string> = {
  * feed only lists lifts as planned for today (liftDay.state "scheduled": no
  * reading has shown one turning, lib/operator-day.ts); the chip then reads
  * "Opens today" in the outlined style the hub tables use, so the resort page
- * and its hub row say the same thing. Every other case is the plain label.
+ * and its hub row say the same thing. An UNKNOWN status whose only date is a
+ * projection that has passed (`passedProjection`, from projectionPassed below)
+ * reads "Opening unconfirmed" rather than a bare "Status unknown": the label
+ * changes, the status and its score points do not. Every other case is the
+ * plain label.
  */
 export function statusChipDisplay(
   status: ResortStatus,
   liftDayState?: string | null,
+  passedProjection?: boolean,
 ): { label: string; variant: "status" | "opens-today" } {
   if (status === "OPEN" && liftDayState === "scheduled") return { label: "Opens today", variant: "opens-today" };
+  if (status === "UNKNOWN" && passedProjection) return { label: "Opening unconfirmed", variant: "status" };
   return { label: STATUS_LABELS[status], variant: "status" };
+}
+
+/** The slice of the contract the two helpers below read. */
+type ProjectionInput = { status: { value: string | null }; seasonOpening: { value: string | null; source: string } };
+
+/**
+ * True when the only opening date on file is a projection that has passed
+ * without confirmation: the status is UNKNOWN, the date is the catalogue's
+ * projection (`profile`) and it is behind the resort's own calendar day.
+ * A projection never opens a resort by itself (deriveStatus), so this says
+ * what is known instead.
+ */
+export function projectionPassed(contract: ProjectionInput, localDate: string): boolean {
+  return contract.status.value === "UNKNOWN" && contract.seasonOpening.source === "profile" && contract.seasonOpening.value != null && contract.seasonOpening.value < localDate;
+}
+
+/** The line shown beside the chip in that case, "Projected Nov 26 · not confirmed"; null otherwise. */
+export function projectionPassedNote(contract: ProjectionInput, localDate: string): string | null {
+  return projectionPassed(contract, localDate) ? `Projected ${formatOpeningDate(contract.seasonOpening.value)} · not confirmed` : null;
 }

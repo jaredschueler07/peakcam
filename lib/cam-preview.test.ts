@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Cam } from "./types";
-import { availableCameras, cameraPreview, cameraPreviews, providerStill } from "./cam-preview";
+import { availableCameras, cameraPreview, cameraPreviews, providerStill, structuredDataStill } from "./cam-preview";
+import { readFileSync } from "node:fs";
+import { camLive } from "./cam-health";
+import { join } from "node:path";
 const cam = (patch: Partial<Cam> = {}): Cam => ({ id: "image", resort_id: "resort", name: "Summit", elevation: null, embed_type: "image", embed_url: "https://cam.example/summit.jpg", youtube_id: null, is_active: true, auto_disabled: false, consecutive_failures: 0, last_checked_at: null, created_at: "2026-01-01", ...patch });
 test("counts only enabled cameras with a usable source and rejects non-web URLs", () => {
   const cams=[cam(),cam({id:"disabled",is_active:false}),cam({id:"auto",auto_disabled:true}),cam({id:"bad",embed_url:"javascript:alert(1)"}),cam({id:"empty",embed_url:null}),cam({id:"site",embed_type:"link"})];
@@ -92,4 +95,64 @@ test("providerStill and cameraPreview reject malformed or missing YouTube IDs", 
     assert.equal(providerStill(c), null);
     assert.equal(cameraPreview(c), null);
   }
+});
+
+// review r3-2: the resort page's JSON-LD dropped a failing cam's snapshot from SkiResort.image ("as likely a 404
+// as a picture") and then emitted that same URL as the cam's VideoObject.thumbnailUrl. One rule for both now.
+test("structuredDataStill: a cam's still for structured data, unless it failed its last health check", () => {
+  const CHECKED = "2026-12-08T12:00:00Z";
+  const ipcam = (patch: Partial<Cam> = {}) => cam({ id: "conejo", embed_type: "iframe", embed_url: "https://g1.ipcamlive.com/player/player.php?alias=conejo", last_checked_at: CHECKED, ...patch });
+  const SNAPSHOT = "https://g1.ipcamlive.com/player/snapshot.php?alias=conejo";
+  // camLive true: the still the tile shows.
+  assert.equal(structuredDataStill(ipcam()), SNAPSHOT);
+  assert.equal(structuredDataStill(ipcam()), cameraPreview(ipcam())!.src);
+  // camLive null (never checked): nothing says the still is broken, so it stays, as it does in SkiResort.image.
+  assert.equal(structuredDataStill(ipcam({ last_checked_at: null })), SNAPSHOT);
+  // camLive false: one or two failed probes, or auto-disabled. No URL, so the caller falls back to its own image.
+  for (const patch of [{ consecutive_failures: 1 }, { consecutive_failures: 2 }, { auto_disabled: true }]) {
+    assert.equal(structuredDataStill(ipcam(patch)), null, JSON.stringify(patch));
+    assert.ok(cameraPreview(ipcam(patch)), "the tile still has its still to try: only structured data drops it");
+  }
+  // A player with no still has none to give, healthy or not.
+  assert.equal(structuredDataStill(cam({ embed_type: "iframe", embed_url: "https://example.com/player", last_checked_at: CHECKED })), null);
+
+  // It is the rule the page's image list already applies (drop camLive false, then take the preview), for
+  // every health state, so the thumbnail and the image list cannot disagree about a URL.
+  const imageListStill = (c: Cam) => (camLive(c) !== false ? (cameraPreview(c)?.src ?? null) : null);
+  for (const patch of [{}, { last_checked_at: null }, { consecutive_failures: 1 }, { consecutive_failures: 3, auto_disabled: true }]) {
+    for (const c of [ipcam(patch), cam({ last_checked_at: CHECKED, ...patch }), cam({ embed_type: "youtube", embed_url: null, youtube_id: "dQw4w9WgXcQ", last_checked_at: CHECKED, ...patch })]) {
+      assert.equal(structuredDataStill(c), imageListStill(c), `${c.embed_type} ${JSON.stringify(patch)}`);
+    }
+  }
+  // The page: every iframe thumbnail comes from it with the OG card as the fallback, and the image list keeps its filter.
+  const page = readFileSync(join(__dirname, "..", "app", "resorts", "[slug]", "page.tsx"), "utf8");
+  assert.match(page, /\? \{ thumbnailUrl: structuredDataStill\(cam\) \?\? ogImage, embedUrl: cam\.embed_url \}/);
+  assert.match(page, /const camStills = activeCams\.filter\(\(cam\) => camLive\(cam\) !== false\)\.flatMap\(\(cam\) => \{\s*const still = cameraPreview\(cam\);/);
+  assert.doesNotMatch(page, /thumbnailUrl: cameraPreview\(cam\)\?\.src \?\? ogImage/);
+});
+
+// review fix-1: r3-2 moved the iframe thumbnail onto structuredDataStill() and left the YouTube branch printing
+// its poster URL whatever the health check said, so a failing YouTube cam was dropped from SkiResort.image
+// and still listed as its VideoObject.thumbnailUrl.
+test("the resort page's VideoObject thumbnails, YouTube and iframe, both fall back to the OG card for a failing cam", () => {
+  const CHECKED = "2026-12-08T12:00:00Z";
+  const youtube = (patch: Partial<Cam> = {}) => cam({ id: "yt", embed_type: "youtube", embed_url: null, youtube_id: "dQw4w9WgXcQ", last_checked_at: CHECKED, ...patch });
+  // The rule the YouTube branch now asks: a poster while the cam passed its last check or has never been checked...
+  assert.ok(structuredDataStill(youtube()));
+  assert.ok(structuredDataStill(youtube({ last_checked_at: null })));
+  // ...and none after one or two failed probes or an auto-disable, exactly where SkiResort.image drops it.
+  for (const patch of [{ consecutive_failures: 1 }, { consecutive_failures: 2 }, { auto_disabled: true }]) {
+    assert.equal(structuredDataStill(youtube(patch)), null, JSON.stringify(patch));
+    assert.equal(camLive(youtube(patch)), false);
+  }
+
+  // The page is an async Server Component over live reads, so both branches are pinned at the source: the
+  // only two thumbnailUrl lines it has, each decided by structuredDataStill(cam) with ogImage as the fallback.
+  const page = readFileSync(join(__dirname, "..", "app", "resorts", "[slug]", "page.tsx"), "utf8");
+  const thumbnails = (page.match(/thumbnailUrl: [^\n]*/g) ?? []).map((line) => line.trim());
+  assert.deepEqual(thumbnails, [
+    "thumbnailUrl: structuredDataStill(cam) ? `https://img.youtube.com/vi/${cam.youtube_id}/hqdefault.jpg` : ogImage,",
+    "thumbnailUrl: structuredDataStill(cam) ?? ogImage, embedUrl: cam.embed_url }",
+  ]);
+  assert.doesNotMatch(page, /thumbnailUrl: `https:\/\/img\.youtube\.com/, "no YouTube thumbnail is emitted without the health rule");
 });

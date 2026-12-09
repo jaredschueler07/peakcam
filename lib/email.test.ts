@@ -315,7 +315,7 @@ test("sendOpeningDayEmail names a single resort in the subject and links its cam
   const { html } = client.sent[0];
   assert.match(html, /Opening day\./);
   assert.match(html, /Friday, November 13, 2026/);
-  assert.match(html, /Watch 3 live cams →/);
+  assert.match(html, /Watch 3 cams →/);
   assert.ok(html.includes(`${SITE_URL}/resorts/mammoth`), "resort link");
   assert.ok(html.includes(`${SITE_URL}/alerts/manage?token=tok`), "manage link");
   assert.doesNotMatch(html, /localhost/);
@@ -339,7 +339,7 @@ test("sendOpeningDayEmail counts the resorts in a multi-resort digest and copes 
   const { html } = client.sent[0];
   assert.match(html, /2 of your mountains open today\./);
   assert.match(html, /Watch the cams →/, "no count when the resort has no active cam");
-  assert.match(html, /Watch 1 live cam →/);
+  assert.match(html, /Watch 1 cam →/);
   assert.ok(html.includes(`${SITE_URL}/resorts/keystone`));
   assert.ok(html.includes(`${SITE_URL}/resorts/arapahoe-basin`));
 });

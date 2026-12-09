@@ -4,9 +4,11 @@ import type { Cam, OperatorStatusRow, ResortStationJoined, ResortWithData, SnowR
 import type { ResortOpening } from "@/lib/openings";
 import { ResortConditionsSchema } from "./schema";
 import { buildResortConditions, operatorReportFromRow, serializeConditions } from "./conditions";
+import { serializeResort } from "./serialize";
 import { buildJsonSchemas, schemaUrl } from "./json-schemas";
 import { buildOpenApiDocument } from "./openapi";
 import { conditionsStatusSentence } from "@/lib/quotable";
+import { projectionPassed, projectionPassedNote, statusChipDisplay } from "@/lib/conditions-contract";
 
 // P6: the conditions envelope for every kind of resort in the catalogue —
 // SNOTEL-fed and open, model-fed and off season, pre-season with a
@@ -164,7 +166,9 @@ test("Alta: operator lifts, station temperature and wind, the blended 48-hour fo
   assert.equal(doc.meta.localDate, "2026-12-20");
   assert.equal(doc.meta.newestObservationAt, hoursAgo(1));
   assert.equal(doc.measuredNow.length, 2);
-  assert.match(doc.sentence, /^As of 10:00 a\.m\. MT Dec 20, Alta Ski Area is open: 7 of 11 lifts open \(operator feed, 1 h old\); base 60 in\. \(SNOTEL, 5 h old\), 6 in\. of new snow in 24 h \(SNOTEL\)\.$/);
+  // One sentence, two clocks: the operator feed's own age ("1 h old") and the time since PeakCam last read the station ("checked 5 h ago").
+  assert.match(doc.sentence, /^As of 10:00 a\.m\. MT Dec 20, Alta Ski Area is open: 7 of 11 lifts open \(operator feed, 1 h old\); base 60 in\. \(SNOTEL, checked 5 h ago\), 6 in\. of new snow in 24 h \(SNOTEL\)\.$/);
+  assert.ok(d.reasons.includes("base 60 in (snotel, recent, checked 5 h ago)"), d.reasons.join(" | "));
 });
 
 test("Portillo: model-estimated fields, the resort's own day in Santiago, and the off-season sentence", () => {
@@ -177,8 +181,53 @@ test("Portillo: model-estimated fields, the resort's own day in Santiago, and th
   assert.equal(doc.data.percentOfNormal.source, "none");
   assert.equal(doc.data.snowQuality.source, "none");
   assert.deepEqual(doc.meta.sources, ["operator", "model", "profile"]);
-  assert.match(doc.sentence, /^As of Dec 20, Ski Portillo is closed for the season: closed Oct 5; base 20 in\. \(model estimate, 5 h old\), 3 in\. of new snow in 24 h \(model estimate\)\.$/);
+  assert.match(doc.sentence, /^As of Dec 20, Ski Portillo is closed for the season: closed Oct 5; base 20 in\. \(model estimate, checked 5 h ago\), 3 in\. of new snow in 24 h \(model estimate\)\.$/);
   assert.equal(doc.meta.freshness.status, "recent");
+});
+
+// audit #4c (option A): the snow-report fields keep the sync's write time as
+// their observedAt, and their tier / confidence / verdict keep measuring
+// "time since last checked". meta.snowReport says which reading they rest on.
+test("meta.snowReport names the reading the snow fields rest on; tiers, confidence and the verdict are unchanged", () => {
+  const altaWithDay = { ...ALTA, snow_report: report({ base_depth: 60, swe_in: 14, observed_date: "2026-12-19" }) };
+  const doc = envelopeFor(altaWithDay);
+  assert.deepEqual(doc.meta.snowReport, { source: "snotel", sourceKind: "station", fetchedAt: hoursAgo(5), observedAt: "2026-12-19T23:59:59.000Z" });
+  // The field itself is untouched: observedAt is still PeakCam's last read, the tier still its age.
+  assert.equal(doc.data.baseDepthIn.observedAt, hoursAgo(5));
+  assert.equal(doc.data.baseDepthIn.observedAt, doc.meta.snowReport!.fetchedAt);
+  assert.deepEqual(doc.data.baseDepthIn.freshness, { tier: "recent", ageHours: 5 });
+  assert.equal(doc.data.baseDepthIn.confidence, 0.9);
+  assert.deepEqual(doc.data, envelopeFor(ALTA).data, "knowing the reading day changes no field, tier, confidence, reason or verdict");
+
+  // A reading four days old that the sync re-read five hours ago still reads `recent` (today's behaviour, kept on purpose).
+  const quiet = envelopeFor({ ...ALTA, snow_report: report({ base_depth: 60, swe_in: 14, observed_date: "2026-12-16" }) });
+  assert.equal(quiet.meta.snowReport!.observedAt, "2026-12-16T23:59:59.000Z");
+  assert.equal(quiet.data.baseDepthIn.freshness.tier, "recent");
+  assert.equal(quiet.data.recommendableToday, true);
+
+  // Day not known: the block is there, the day is null. Model estimate: null by definition. No report: no block.
+  assert.deepEqual(envelopeFor(ALTA).meta.snowReport, { source: "snotel", sourceKind: "station", fetchedAt: hoursAgo(5), observedAt: null });
+  // The feed word and the contract word differ (open_meteo vs model); sourceKind joins them.
+  assert.deepEqual(envelopeFor(PORTILLO).meta.snowReport, { source: "open_meteo", sourceKind: "model", fetchedAt: hoursAgo(5), observedAt: null });
+  assert.equal(envelopeFor(PORTILLO).data.baseDepthIn.source, "model");
+  assert.equal(envelopeFor(BIG_SKY).meta.snowReport, null);
+
+  for (const d of [doc, quiet, envelopeFor(PORTILLO), envelopeFor(BIG_SKY)]) assert.doesNotThrow(() => ResortConditionsSchema.parse(d));
+  // A body cached at the edge before this field existed still validates: the block is optional.
+  const { snowReport: _dropped, ...oldMeta } = doc.meta;
+  void _dropped;
+  assert.doesNotThrow(() => ResortConditionsSchema.parse({ ...doc, meta: oldMeta }));
+});
+
+test("the published conditions schema documents the block, keeps it out of `required` and keeps its version const", () => {
+  const schema = buildJsonSchemas()["resort-conditions-v1"] as { properties: { schemaVersion: { const?: string }; meta: { required?: string[]; properties: Record<string, unknown> } } };
+  assert.equal(schema.properties.schemaVersion.const, "1.0.0");
+  assert.ok("snowReport" in schema.properties.meta.properties);
+  assert.ok(!schema.properties.meta.required?.includes("snowReport"));
+  const field = buildJsonSchemas()["condition-number-field"] as { properties: { observedAt: { description?: string } } };
+  assert.match(field.properties.observedAt.description ?? "", /when PeakCam last read the source \(`meta\.snowReport\.fetchedAt`\), not the sensor's reading time/);
+  const freshness = buildJsonSchemas()["condition-freshness"] as { properties: { ageHours: { description?: string } } };
+  assert.match(freshness.properties.ageHours.description ?? "", /time since PeakCam last read the source/);
 });
 
 test("Big Sky with nothing on file is UNKNOWN everywhere and still validates", () => {
@@ -202,13 +251,42 @@ test("operatorReportFromRow normalises numeric strings and nulls; buildResortCon
   assert.ok(contract.depthDisagreement);
   assert.equal(contract.depthDisagreement!.differencePct, 37);
   const s = conditionsStatusSentence(ALTA.name, contract, "2026-12-20");
-  assert.match(s.text, /base 60 in\. \(SNOTEL, 5 h old\), the operator reports 95 in\./);
+  assert.match(s.text, /base 60 in\. \(SNOTEL, checked 5 h ago\), the operator reports 95 in\./);
+});
+
+// audit #10: a projection that has passed never opens a resort, and the status stays UNKNOWN; the sentence and the
+// chip now say what is on file instead of a bare "no confirmed operating status" / "Status unknown".
+test("a passed projection keeps status UNKNOWN and is named in the sentence, the chip label and the note beside it", () => {
+  const keystone = envelopeFor(KEYSTONE); // projected 2026-11-15, nothing confirmed, feed stale
+  assert.equal(keystone.data.status.value, "UNKNOWN");
+  assert.equal(keystone.data.status.source, "none");
+  assert.equal(
+    keystone.sentence,
+    "As of Dec 20, Keystone Resort has no confirmed operating status: it was projected to open Nov 15 and that has not been confirmed; base 42 in. (SNOTEL, checked 72 h ago), 6 in. of new snow in 24 h (SNOTEL).",
+  );
+  assert.equal(projectionPassed(keystone.data, keystone.meta.localDate), true);
+  assert.equal(projectionPassedNote(keystone.data, keystone.meta.localDate), "Projected Nov 15 · not confirmed");
+  assert.deepEqual(statusChipDisplay("UNKNOWN", null, projectionPassed(keystone.data, keystone.meta.localDate)), { label: "Opening unconfirmed", variant: "status" });
+
+  // Every other situation keeps its wording: nothing on file, a confirmed date ahead, a feed that opened a passed projection.
+  for (const r of [BIG_SKY, VAIL, ALTA, BRECK, PORTILLO]) {
+    const doc = envelopeFor(r);
+    assert.equal(projectionPassed(doc.data, doc.meta.localDate), false, r.slug);
+    assert.equal(projectionPassedNote(doc.data, doc.meta.localDate), null, r.slug);
+    assert.doesNotMatch(doc.sentence, /has not been confirmed/, r.slug);
+  }
+  // A projection still ahead is pre-season, not unconfirmed; one dated today has not passed.
+  const ahead = serializeConditions(KEYSTONE, { now: NOW, opening: opening("id-keystone", { projected_open: "2026-12-28" }), observationStations: [] });
+  assert.equal(ahead.data.status.value, "PRE_SEASON");
+  assert.equal(projectionPassed(ahead.data, ahead.meta.localDate), false);
+  const today = serializeConditions(KEYSTONE, { now: NOW, opening: opening("id-keystone", { projected_open: "2026-12-20" }), observationStations: [] });
+  assert.equal(projectionPassed(today.data, today.meta.localDate), false);
 });
 
 test("pre-season and closed-today sentences name the date or the lift count", () => {
   const vail = envelopeFor(VAIL);
   // Dated by the resort's own day, not by the opening row's update time.
-  assert.equal(vail.sentence, "As of Dec 20, Vail Mountain has not opened for the season: confirmed opening Dec 26; base 42 in. (SNOTEL, 5 h old), 6 in. of new snow in 24 h (SNOTEL).");
+  assert.equal(vail.sentence, "As of Dec 20, Vail Mountain has not opened for the season: confirmed opening Dec 26; base 42 in. (SNOTEL, checked 5 h ago), 6 in. of new snow in 24 h (SNOTEL).");
   assert.equal(vail.data.status.observedAt, null);
   assert.equal(vail.data.status.freshness.tier, "recent");
   const closed = serializeConditions(LOVELAND, { now: NOW, opening: OPENINGS["id-loveland"], operator: operatorRow("id-loveland", { lifts_open: 0, lifts_scheduled: 0, lifts_hold: 0, lifts_closed: 9, lifts_total: 9 }), observationStations: [] });
@@ -262,4 +340,39 @@ test("sentences over the lift day: scheduled, after the last chair, and the carr
   assert.equal(early.data.status.value, "OPEN");
   assert.equal(early.data.liftDay, null);
   assert.match(early.sentence, /is open: confirmed opening/);
+});
+
+// ── audit #10: the resort document's season and the contract's status are one derivation ──
+
+test("season.operatingStatus on the resort document is data.status.value on the conditions document, and season.status is open exactly when that is OPEN or CLOSED_TODAY", () => {
+  // The same fixture catalogue plus the two shapes it lacks: an open season closed for the day, and a feed with no date on file.
+  const closedToday = resort("china-peak", "China Peak", { state: "CA", lng: -119.2 });
+  const feedOnly = resort("sunday-river", "Sunday River", { state: "ME", lng: -70.9 });
+  const openings: Record<string, ResortOpening> = { ...OPENINGS, "id-china-peak": opening("id-china-peak", { confirmed_open: "2026-11-21" }) };
+  const operators: Record<string, OperatorStatusRow> = {
+    ...OPERATORS,
+    "id-china-peak": operatorRow("id-china-peak", { source_id: "china-peak", lifts_open: 0, lifts_hold: 0, lifts_scheduled: 0, lifts_closed: 7, lifts_total: 7 }),
+    "id-sunday-river": operatorRow("id-sunday-river", { source_id: "sunday-river", lifts_open: 9, lifts_total: 15, lifts_closed: 6, lifts_hold: 0 }),
+  };
+  const seen: Record<string, string[]> = {};
+  for (const r of [...CATALOGUE, closedToday, feedOnly]) {
+    // 20:00 UTC is 12:00 Pacific, inside every resort's core hours, so China Peak's 0-of-7 reading counts as closed.
+    const options = { now: new Date("2026-12-20T20:00:00Z"), opening: openings[r.id] ?? null, operator: operators[r.id] ? { ...operators[r.id], observed_at: "2026-12-20T19:30:00Z" } : null };
+    const season = serializeResort(r, options).season;
+    const status = serializeConditions(r, options).data.status.value;
+    assert.equal(season.operatingStatus, status, `${r.slug}: one status on both documents`);
+    assert.equal(season.status === "open", status === "OPEN" || status === "CLOSED_TODAY", `${r.slug}: season ${season.status} vs ${status}`);
+    seen[r.slug] = [season.status, String(status), String(season.statusBasis)];
+  }
+  assert.deepEqual(seen, {
+    alta: ["open", "OPEN", "operator_feed"], // the 24-resort mismatch of the audit: a feed, lifts open, only a passed projection on file
+    breckenridge: ["open", "OPEN", "confirmed_date"],
+    vail: ["closed", "PRE_SEASON", "confirmed_date"],
+    keystone: ["open", "OPEN", "operator_feed"], // its feed is fresh in this test (it is stale in the fixture catalogue)
+    "ski-portillo": ["closed", "OFF_SEASON", "closing_date"],
+    "big-sky": ["unknown", "UNKNOWN", "none"],
+    loveland: ["open", "OPEN", "confirmed_date"],
+    "china-peak": ["open", "CLOSED_TODAY", "confirmed_date"],
+    "sunday-river": ["open", "OPEN", "operator_feed"],
+  });
 });

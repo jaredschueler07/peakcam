@@ -21,6 +21,7 @@ import type { SnowHistoryRow } from "@/lib/mcp/types";
 import { DESCRIPTION_SOURCE_LABELS, type ResortDescription } from "@/lib/resort-profile";
 import { CONDITION_FIELD_NAMES, baseDepthLabel, type ConditionsContract, type Field, type FieldSource } from "@/lib/conditions-contract";
 import type { ResortConditionsView } from "./conditions";
+import { seasonStatusNotes } from "./markdown";
 import { schemaUrl } from "./json-schemas";
 import { RESORT_SUBPAGES, resortTabMarkdownPath, resortTabPath } from "@/lib/resort-pages";
 import { publicApiHeaders } from "./headers";
@@ -36,6 +37,7 @@ import type {
 } from "./schema";
 import type { ForecastAccuracyPublic, ForecastPublic, MonthlyClimatologyPublic, ResortHistoryPublic, SeasonStatsPublic } from "./schema";
 import { modelLabel } from "@/lib/forecast/open-meteo-models";
+import { pctOfNormalNullText } from "@/lib/resort-copy";
 
 export const MARKDOWN_CONTENT_TYPE = "text/markdown; charset=utf-8";
 
@@ -176,13 +178,16 @@ function camLine(cam: CamPublic): string {
 
 function seasonLine(season: SeasonPublic): string {
   const label = season.seasonLabel ? ` (${season.seasonLabel} season)` : "";
+  // audit #10: say what an open status rests on when it is not a date, and that a passed projection is unconfirmed.
+  const notes = seasonStatusNotes(season, formatDay);
   const parts: string[] = [];
   if (season.openDate) {
     const verb = season.openDateKind === "confirmed" ? "opening date" : "projected opening";
-    parts.push(`${verb} ${formatDay(season.openDate)}`);
+    parts.push(`${verb} ${formatDay(season.openDate)}${notes.passed}`);
   }
   if (season.closingDate) parts.push(`closing ${formatDay(season.closingDate)}`);
-  const detail = parts.length ? `; ${parts.join(", ")}` : "";
+  const all = [notes.basis, parts.join(", "), notes.today].filter(Boolean);
+  const detail = all.length ? `; ${all.join("; ")}` : "";
   const src = season.sourceUrl ? ` Source: ${season.sourceUrl}` : "";
   return `Season: ${season.status}${label}${detail}, as of ${season.asOf}.${src}`;
 }
@@ -232,7 +237,8 @@ function tierCell(f: Field<unknown>): string {
 export function conditionsSection(view: ResortConditionsView, apiUrl: string, baseUrl: string = SITE_URL): string[] {
   const c: ConditionsContract = view.contract;
   const lines: string[] = ["## Status and freshness", "", `**${c.status.value ?? "UNKNOWN"}** — ${view.sentence}`, ""];
-  lines.push("| Field | Value | Source | Observed (UTC) | Freshness |", "| --- | --- | --- | --- | --- |");
+  // For the snow-report fields the time is PeakCam's last read of the source, not the reading's own (audit #4).
+  lines.push("| Field | Value | Source | Observed or last checked (UTC) | Freshness |", "| --- | --- | --- | --- | --- |");
   for (const name of CONDITION_FIELD_NAMES) {
     const f = c[name] as Field<unknown>;
     if (f.value == null) continue;
@@ -250,7 +256,7 @@ export function conditionsSection(view: ResortConditionsView, apiUrl: string, ba
   if (c.depthDisagreement) lines.push("", c.depthDisagreement.note);
   lines.push(
     "",
-    `Tiers: live ≤ 3 h from an hourly source; recent ≤ 30 h; estimated = model value; stale > 30 h; unknown = nothing on file. Status is OPEN only on a fresh operator lift feed or a resort-confirmed opening date. Local day ${view.localDate} (${view.timeZone}). JSON: ${apiUrl}/conditions, schema ${schemaUrl("ResortConditions", baseUrl)}.`,
+    `Tiers: live ≤ 3 h from an hourly source; recent ≤ 30 h; estimated = model value; stale > 30 h; unknown = nothing on file. Status is OPEN only on a fresh operator lift feed, a resort-confirmed opening date, a lift-feed opening recorded earlier this season, or a published closing date still ahead where no opening date is on file. Local day ${view.localDate} (${view.timeZone}). JSON: ${apiUrl}/conditions, schema ${schemaUrl("ResortConditions", baseUrl)}.`,
     "",
   );
   return lines;
@@ -276,7 +282,8 @@ export function resortSummarySentence(resort: ResortPublic, opts: MarkdownPageOp
     sentence = `As of ${when}, the latest ${sourceWord(snow.source)} report for ${resort.name} carries no depth or new-snow values ${src}.`;
   } else {
     const list = clauses.length === 1 ? clauses[0] : `${clauses.slice(0, -1).join(", ")} and ${clauses[clauses.length - 1]}`;
-    sentence = `As of ${when}, ${resort.name} ${snow.source === "snotel" ? "measures" : "has"} ${list} ${src}.`;
+    // `when` is PeakCam's last read of the source; a station publishes one reading a day, so the sentence does not date the reading to it.
+    sentence = snow.source === "snotel" ? `As of ${when}, the latest SNOTEL daily reading for ${resort.name} shows ${list} ${src}.` : `As of ${when}, ${resort.name} has ${list} ${src}.`;
   }
   if (snow.pctOfNormal.value != null) {
     sentence += ` Snow water equivalent is ${percent(snow.pctOfNormal.value)} of the station's 1991-2020 median for today's date.`;
@@ -290,16 +297,19 @@ export function resortSummarySentence(resort: ResortPublic, opts: MarkdownPageOp
 }
 
 function snowTable(snow: NonNullable<ResortPublic["snow"]>): string {
+  // Two times per number: the station reading's own day (day resolution, so only the day is printed; n/a for a
+  // model estimate, which observes nothing) and the instant PeakCam last read the source.
   const row = (label: string, m: Measurement, fmt: (v: number | null) => string) =>
-    `| ${mdCell(label)} | ${mdCell(fmt(m.value))} | ${mdCell(sourceLabel(m))} | ${mdCell(m.measuredAt ?? "n/a")} |`;
+    `| ${mdCell(label)} | ${mdCell(fmt(m.value))} | ${mdCell(sourceLabel(m))} | ${mdCell(m.observedAt ? m.observedAt.slice(0, 10) : "n/a")} | ${mdCell(m.fetchedAt ?? m.measuredAt ?? "n/a")} |`;
   return [
-    "| Measure | Value | Source | Measured at (UTC) |",
-    "| --- | --- | --- | --- |",
+    "| Measure | Value | Source | Observed (UTC day) | Fetched (UTC) |",
+    "| --- | --- | --- | --- | --- |",
     row("Base depth", snow.baseDepth, inches),
     row("New snow, 24 h", snow.newSnow24h, inches),
     row("New snow, 48 h", snow.newSnow48h, inches),
     row("Snow water equivalent", snow.swe, inches),
-    row("Percent of normal", snow.pctOfNormal, percent),
+    // A missing percentage says why (audit #6b): "n/a (no station)", "n/a (under 2 in. of SWE)".
+    row("Percent of normal", snow.pctOfNormal, (v) => (v == null ? pctOfNormalNullText(snow.pctOfNormalStatus, "n/a") : percent(v))),
   ].join("\n");
 }
 
@@ -398,8 +408,9 @@ function degrees(value: number | null | undefined): string {
   return value == null || !Number.isFinite(value) ? "n/a" : `${Math.round(value)}°F`;
 }
 
-function historyTable(rows: readonly SnowHistoryRow[]): string[] {
-  if (!rows.length) return ["No daily station history stored for this resort yet."];
+function historyTable(rows: readonly SnowHistoryRow[], measured: boolean): string[] {
+  // A resort with no station has no station history to wait for: its rows are model estimates.
+  if (!rows.length) return [measured ? "No daily station history stored for this resort yet." : "No daily model estimates stored for this resort yet."];
   const out = ["| Date | Snow depth | SWE | Precip (accum.) | High / low | QC |", "| --- | --- | --- | --- | --- | --- |"];
   for (const r of rows) {
     out.push(
@@ -454,7 +465,7 @@ export function snowReportMarkdown(resort: ResortPublic, extras: SnowReportMarkd
   }
   lines.push(seasonLine(resort.season), "");
   if (extras.conditions) lines.push(...conditionsSection(extras.conditions, resort.apiUrl, base));
-  lines.push(`## Last ${extras.history.length || 7} days`, "", ...historyTable(extras.history), "");
+  lines.push(`## Last ${extras.history.length || 7} days`, "", ...historyTable(extras.history, measured), "");
   lines.push("## Forecast", "", ...forecastTable(extras.forecast, resort.location.country), "");
   const n = extras.userReportCount48h;
   lines.push(
@@ -471,7 +482,11 @@ export function snowReportMarkdown(resort: ResortPublic, extras: SnowReportMarkd
   lines.push(...subpageLinks(resort, base));
   lines.push(`- API: ${resort.apiUrl}`);
   lines.push(`- Powder feed (Atom): ${resort.canonicalUrl}/powder.xml`);
-  lines.push(`- How the station is read: ${base}/methodology#snotel${station ? ` (station ${station.id}${station.name ? `, ${station.name}` : ""})` : ""}`);
+  lines.push(
+    measured
+      ? `- How the station is read: ${base}/methodology#snotel${station ? ` (station ${station.id}${station.name ? `, ${station.name}` : ""})` : ""}`
+      : `- How resorts without a station are covered: ${base}/methodology#limits`,
+  );
   lines.push("");
   lines.push(attributionBlock(canonical, resort.attribution, resort.license), "");
   return lines.join("\n");
@@ -510,7 +525,7 @@ export function webcamsMarkdown(resort: ResortPublic, extras: WebcamsMarkdownExt
   const unchecked = cams.length - live - offline;
   const checks = cams.map((c) => c.lastCheckedAt).filter((v): v is string => Boolean(v)).sort();
   const latestCheck = checks.length ? checks[checks.length - 1] : null;
-  const lines: string[] = [`# ${resort.name} webcams: ${cams.length} live cam${cams.length === 1 ? "" : "s"}`, ""];
+  const lines: string[] = [`# ${resort.name} webcams: ${cams.length} cam${cams.length === 1 ? "" : "s"}`, ""];
   if (cams.length === 0) {
     lines.push(`PeakCam lists no active webcams for ${resort.name}.`, "");
   } else {

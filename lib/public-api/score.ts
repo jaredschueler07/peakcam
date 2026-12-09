@@ -11,7 +11,7 @@
 // No Supabase, no Next.js; the tests build rows by hand.
 // ─────────────────────────────────────────────────────────────
 
-import type { ResortScoreRow, ResortWithData } from "@/lib/types";
+import type { OperatorStatusRow, ResortScoreRow, ResortWithData } from "@/lib/types";
 import { SITE_URL } from "@/lib/site";
 import { SCORE_HISTORY_DAYS, SCORE_RATING_LADDER, SCORE_VERSION, SCORE_WEIGHTS } from "@/lib/score";
 import { scoreLeadersSentence, type ScoreLeader } from "@/lib/quotable";
@@ -128,13 +128,13 @@ function compareRows(sort: SnowReportSort): (a: ResortLightPublic, b: ResortLigh
 export function serializeSnowReportList(
   resorts: readonly ResortWithData[],
   filters: SnowReportFilters,
-  options: SerializeOptions & { openings?: ReadonlyMap<string, ResortOpening> } = {},
+  options: SerializeOptions & { openings?: ReadonlyMap<string, ResortOpening>; operators?: Readonly<Record<string, OperatorStatusRow>> | null } = {},
 ): SnowReportListPublic {
   const now = options.now ?? new Date();
   const sort: SnowReportSort = filters.sort ?? "name";
   const state = filters.state?.trim().toLowerCase() || null;
   const kept = state ? resorts.filter((r) => r.state.trim().toLowerCase() === state) : [...resorts];
-  const rows = kept.map((r) => serializeResortLight(r, { ...options, now, opening: options.openings?.get(r.id) ?? null })).sort(compareRows(sort));
+  const rows = kept.map((r) => serializeResortLight(r, { ...options, now, opening: options.openings?.get(r.id) ?? null, operator: options.operators?.[r.id] ?? null })).sort(compareRows(sort));
   const leaders = scoreLeaders(kept, options.scores);
   const scoredAsOf = rows.map((r) => r.score?.date ?? null).filter((d): d is string => d != null).sort().reverse()[0] ?? null;
   return {

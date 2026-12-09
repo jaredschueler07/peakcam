@@ -18,6 +18,8 @@
  *               IMAGE_STALE_DAYS when the server sends one
  *   camstreamer the YouTube stream its embed page currently serves
  *   ipcamlive   the provider's stream-state endpoint
+ *   brownrice   the snapshot must not say "Invalid webcam name", then the
+ *               HTTP status of the embed page
  *   other       HTTP status of the embed page
  * A probe that cannot reach a verdict (network trouble, an interstitial, a
  * field that is not there) falls back to the older, weaker check and never
@@ -481,13 +483,67 @@ export function imageVerdict({ ok, contentType = "", lastModified = null, head =
   return { ok: true };
 }
 
+// ─── Brownrice stream names ─────────────────────────────────────────────
+//
+// A Brownrice player page (`player.brownrice.com/embed/<stream>` or a regional
+// `liveN.brownrice.com` host) answers 200 with the same shell whether or not
+// the stream name exists, so the generic probe below passed a deleted stream
+// (Homewood "Snow Stake", 2026-12-09). The snapshot the site shows as that
+// cam's still answers `200 text/html` with the words "Invalid webcam name."
+// for a name that does not exist, and a JPEG for one that does. That one
+// answer is the verdict; nothing else about the snapshot is.
+
+export const BROWNRICE_INVALID_NAME = "brownrice: invalid webcam name";
+
+/**
+ * Pure. The snapshot URL for a Brownrice player URL, or null. Mirrors the
+ * Brownrice branch of providerStill() in lib/cam-preview.ts (this script runs
+ * under plain node and cannot import that TypeScript module; the test pins
+ * the two together), so the probe asks for exactly the still the site shows.
+ */
+export function brownriceSnapshotUrl(embedUrl) {
+  if (typeof embedUrl !== "string" || !embedUrl) return null;
+  let url;
+  try {
+    url = new URL(embedUrl);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:") return null;
+  if (url.hostname !== "player.brownrice.com" && !/^live\d{1,3}\.brownrice\.com$/.test(url.hostname)) return null;
+  const stream = url.pathname.match(/^\/(?:embed|snapshot)\/([A-Za-z0-9_-]{1,80})(?:[/&]|$)/)?.[1];
+  return stream ? `https://player.brownrice.com/snapshot/${stream}` : null;
+}
+
+/** How much of a snapshot answer is read as text when it is not a picture. */
+const BROWNRICE_TEXT_BYTES = 4096;
+
+/**
+ * Pure. Reads a Brownrice snapshot answer.
+ *   "invalid_name" a 2xx answer that is not a picture and says "Invalid
+ *                  webcam name" — the stream name does not exist
+ *   "unknown"      everything else: a picture (the stream exists; the caller
+ *                  still judges the player page), an error status, an empty
+ *                  body, or any other page (a block page, a maintenance
+ *                  notice). The caller falls back to the generic probe
+ *                  rather than count a failure.
+ */
+export function brownriceVerdict({ ok, contentType = "", body = null }) {
+  if (!ok || !body || body.length === 0) return "unknown";
+  const picture = imageVerdict({ ok: true, contentType, head: body.subarray(0, 16) });
+  if (picture.ok || picture.kind !== "not_image") return "unknown";
+  const text = new TextDecoder().decode(body.subarray(0, BROWNRICE_TEXT_BYTES));
+  return /invalid webcam name/i.test(text) ? "invalid_name" : "unknown";
+}
+
 /**
  * Pure. Whether a failed check moves the auto-disable counter.
- * Seasonal darkness is not a fault: an ipcamlive stream with no signal or a
- * still that stopped updating, at a resort that is out of season, is recorded
- * and left alone. A dead YouTube id is dead in any season (the id never comes
- * back; a new stream gets a new one), so it always counts — and so does a
- * camstreamer embed, which is judged as YouTube.
+ * Seasonal darkness is not a fault: an ipcamlive stream with no signal, a
+ * Brownrice stream name that is gone or a still that stopped updating, at a
+ * resort that is out of season, is recorded and left alone. A dead YouTube id
+ * is dead in any season (the id never comes back; a new stream gets a new
+ * one), so it always counts — and so does a camstreamer embed, which is
+ * judged as YouTube.
  */
 export function countsTowardDisable(check, lat, date) {
   if (!check || check.ok) return true;
@@ -652,6 +708,31 @@ async function checkCamOnce(cam, timeout) {
     // Not retryable: the provider answered, and it will say the same thing a
     // second later.
     if (verdict === "down") return { ok: false, status: 200, error: IPCAMLIVE_NO_STREAM, retryable: false, noStream: true };
+  }
+
+  // Brownrice players: ask for the snapshot the site shows as this cam's
+  // still. Only "Invalid webcam name" is a verdict; a picture, an error
+  // status, any other page or any network trouble is "unknown" and falls
+  // through to the generic probe — it never counts as a failure.
+  const brownrice = cam.embed_type === "iframe" ? brownriceSnapshotUrl(cam.embed_url) : null;
+  if (brownrice) {
+    let verdict = "unknown";
+    let status = 0;
+    try {
+      const resp = await fetch(brownrice, {
+        headers: { ...HEADERS, "Accept": "image/jpeg,image/png,image/*,*/*" },
+        redirect: "follow",
+        signal: AbortSignal.timeout(timeout),
+      });
+      status = resp.status;
+      const body = new Uint8Array(await resp.arrayBuffer());
+      verdict = brownriceVerdict({ ok: resp.ok, contentType: resp.headers.get("content-type") || "", body });
+    } catch {
+      verdict = "unknown";
+    }
+    // Not retryable: the provider answered. `noStream` keeps it under the
+    // same off-season rule as an ipcamlive player with no stream.
+    if (verdict === "invalid_name") return { ok: false, status, error: BROWNRICE_INVALID_NAME, retryable: false, noStream: true };
   }
 
   // iframe / link — GET request with proper headers

@@ -38,7 +38,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const title = webcamsTitle(resort.name, cams.length);
   const description =
     cams.length > 0
-      ? `Every live webcam at ${resort.name} (${cams.length}), click to play, with each cam's last health check and PeakCam's archived frames from the last 24 hours where the operator allows.`
+      ? `Every webcam at ${resort.name} (${cams.length}), click to play, with each cam's last health check and PeakCam's archived frames from the last 24 hours where the operator allows.`
       : `PeakCam lists no active webcams at ${resort.name} yet; the snow report and forecast are on the resort page.`;
   return {
     title: { absolute: title },
@@ -141,7 +141,7 @@ export default async function ResortWebcamsPage({ params }: { params: Promise<{ 
         <div className="mx-auto max-w-5xl">
           <HubBreadcrumb items={breadcrumb} />
           <p className="pc-eyebrow mb-2 mt-5">
-            {cams.length} live cam{cams.length === 1 ? "" : "s"}
+            {cams.length} webcam{cams.length === 1 ? "" : "s"}
           </p>
           <h1 className="font-display text-4xl font-black leading-[0.95] tracking-[-0.02em] text-ink md:text-5xl [overflow-wrap:anywhere]">
             {resort.name} webcams
@@ -202,7 +202,8 @@ export default async function ResortWebcamsPage({ params }: { params: Promise<{ 
           </h2>
           <p className="mt-3 text-[15.5px] leading-relaxed text-ink">
             Every feed belongs to its operator and plays only when you tap it. &ldquo;Live&rdquo; is the result of PeakCam&rsquo;s last
-            health check, not proof of a live broadcast. Frames on tape are PeakCam&rsquo;s own captures, every 15 minutes, of cams
+            health check, not proof of a live broadcast. A still carries a capture time only when PeakCam captured the frame
+            itself; operator stills are shown as published and their age is not known. Frames on tape are PeakCam&rsquo;s own captures, every 15 minutes, of cams
             whose operators allow archiving; a frame taken while the resort&rsquo;s 24-hour number was 6&Prime; or more is kept as the
             &ldquo;last storm on tape&rdquo;. Timelapse clips are rendered from those frames every six hours (the last 24 hours, and a
             storm reel once the resort&rsquo;s measured 24-hour snowfall reaches 8&Prime;); rights stay with the operator.{" "}

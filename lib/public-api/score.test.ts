@@ -51,6 +51,15 @@ test("serializeScore: parses, recomputes a missing rating from the ladder, carri
   assert.equal(doc.version, "score-v1");
   assert.match(doc.tagline, /^As of Dec 20, Alta's PeakCam Snow Score is 82 of 100 \(great\): snow quality 15 of 15, operating status 10 of 10, depth vs normal 26\.9 of 30, /);
   assert.equal(doc.components.forecast7d.source, "model");
+  // audit #5: every component carries the shared sourceKind beside its own source word; the stored row is not rewritten.
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(doc.components).map(([id, c]) => [id, [c.source, c.sourceKind]])),
+    { depthVsNormal: ["snotel", "station"], recentSnow7d: ["snotel", "station"], forecast7d: ["model", "model"], snowQuality: ["derived", "derived"], operatingStatus: ["operator", "operator"] },
+  );
+  assert.ok(!("sourceKind" in COMPONENTS.depthVsNormal));
+  const empty = ResortScoreSchema.parse(serializeScore(resort(), { ...ROW, components: { ...COMPONENTS, forecast7d: { points: 0, max: 20, basis: "no forecast run stored", source: "none" }, depthVsNormal: { ...COMPONENTS.depthVsNormal, source: "profile" } } }));
+  assert.deepEqual([empty.components.forecast7d.source, empty.components.forecast7d.sourceKind], ["none", null]);
+  assert.equal(empty.components.depthVsNormal.sourceKind, "profile");
   const unrated = ResortScoreSchema.parse(serializeScore(resort(), { ...ROW, score: "61" as unknown as number, rating: null }));
   assert.equal(unrated.score, 61);
   assert.equal(unrated.rating, "good");
@@ -161,6 +170,12 @@ test("snow-report list: sort by score, new snow or base, a state filter, and a d
   assert.equal(unscored.scoredAsOf, null);
   assert.match(unscored.sentence, /No PeakCam Snow Scores yet/);
   assert.deepEqual(unscored.resorts.map((r) => r.slug), ["alta", "vail", "brighton", "nowhere"], "all unscored: new snow breaks the tie, then name");
+
+  // audit #10: the rows read the operator feed by resort id, so a resort with lifts open and no date on file is not "unknown" here.
+  const feed = { resort_id: "id-vail", id: "os-vail", source: "liftie", source_id: "vail", observed_at: "2026-12-20T17:00:00Z", fetched_at: "2026-12-20T17:05:00Z", lifts_open: 5, lifts_hold: 0, lifts_scheduled: 0, lifts_closed: 29, lifts_total: 34, trails_open: null, trails_total: null, base_depth_in: null, surface: null, opening_date: null, source_url: null, verified: false };
+  const fed = SnowReportListSchema.parse(serializeSnowReportList(resorts, {}, { now: NOW, scores, operators: { "id-vail": feed } }));
+  assert.deepEqual(fed.resorts.map((r) => [r.slug, r.seasonStatus, r.operatingStatus]), [["alta", "unknown", "UNKNOWN"], ["brighton", "unknown", "UNKNOWN"], ["nowhere", "unknown", "UNKNOWN"], ["vail", "open", "OPEN"]]);
+  assert.equal(byScore.resorts.find((r) => r.slug === "vail")?.seasonStatus, "unknown", "without the feed rows the dates alone decide, as before");
 });
 
 test("the markdown alternate carries the score tagline and the components link when the document has a score", () => {

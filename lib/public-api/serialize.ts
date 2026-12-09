@@ -13,10 +13,13 @@ import { SITE_URL } from "@/lib/site";
 import { SCORE_VERSION, parseStoredComponents, scoreRating } from "@/lib/score";
 import { scoreSentence } from "@/lib/quotable";
 import { cameraPreview } from "@/lib/cam-preview";
+import { camLive } from "@/lib/cam-health";
 import { camDisplayName } from "@/lib/cam-name";
-import { conditionsNarrative } from "@/lib/resort-copy";
-import { openingStatus, type ResortOpening } from "@/lib/openings";
-import { resortLocalDay } from "@/lib/resort-timezone";
+import { conditionsNarrative, publishablePctOfNormal, reportPctOfNormalStatus, reportRatingBasis } from "@/lib/resort-copy";
+import type { ResortOpening } from "@/lib/openings";
+import { deriveSeasonState, operatorReportFromRow } from "@/lib/conditions-contract";
+import { resortLocalDay, resortTimeZone } from "@/lib/resort-timezone";
+import { reportObservedAt, sourceKindOf } from "@/lib/provenance";
 import { PUBLIC_API_ATTRIBUTION, PUBLIC_API_LICENSE_URL } from "./headers";
 import { resortTabUrl } from "@/lib/resort-pages";
 import type { CamTimelapses } from "@/lib/cam-timelapse";
@@ -42,7 +45,6 @@ import type {
   ResortScorePublic,
   ScoreLightPublic,
   SeasonPublic,
-  SeasonStatus,
   Station,
   TrendMeasurement,
 } from "./schema";
@@ -74,7 +76,11 @@ export interface SerializeOptions {
    * layer is live and this resort has no station within 25 km.
    */
   observationStations?: ResortStationJoined[] | null;
-  /** The newest operator report (migration 032, P6), read by the conditions contract; the resort document ignores it. */
+  /**
+   * The newest operator report (migration 032, P6), read by the conditions
+   * contract and, since audit #10, by the season object: `season.status` and
+   * `season.operatingStatus` follow the same deriveStatus the contract uses.
+   */
   operator?: OperatorStatusRow | null;
   /**
    * Rendered timelapse clips per cam (migrations 025 + 031,
@@ -145,26 +151,22 @@ function stationFor(resort: ResortWithData, stations: Record<string, StationMeta
   return { id, name: meta?.name ?? null, elevationFt: meta?.elevationFt ?? null };
 }
 
-/** Percent-of-normal band outside which the ratio is noise (lib/resort-copy.ts uses the same). */
-export const PCT_OF_NORMAL_MIN = 10;
-export const PCT_OF_NORMAL_MAX = 300;
-/** Below this much SWE the median is near zero and the ratio is meaningless. */
-export const PCT_OF_NORMAL_MIN_SWE_IN = 2;
+/** The percent-of-normal band and SWE floor: one copy, in lib/resort-copy.ts. */
+export { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN } from "@/lib/resort-copy";
 
 /**
  * Null outside the 10–300 % band or when SWE is under 2 in, and null without
  * a station (the Open-Meteo path never has normals; a stray value would be a
- * pipeline artefact).
+ * pipeline artefact). The rule itself is pctOfNormalStatus in
+ * lib/resort-copy.ts; this applies it to bare station values. serializeSnow
+ * calls the helper with the whole report, so it also checks the source.
  */
 export function clampPctOfNormal(
   pct: number | null | undefined,
   swe: number | null | undefined,
   hasStation: boolean,
 ): number | null {
-  if (!hasStation || pct == null || !Number.isFinite(pct)) return null;
-  if (swe == null || swe < PCT_OF_NORMAL_MIN_SWE_IN) return null;
-  if (pct < PCT_OF_NORMAL_MIN || pct > PCT_OF_NORMAL_MAX) return null;
-  return pct;
+  return publishablePctOfNormal({ pct_of_normal: pct ?? null, swe_in: swe ?? null, source: "snotel" }, hasStation);
 }
 
 /** `"tag1,tag2||narrative"` → tags; a string with no `||` is all tags. */
@@ -191,6 +193,11 @@ function measurement(
     unit,
     source,
     measuredAt: toIsoInstant(report?.updated_at),
+    // audit #4: `measuredAt` is the sync's write time. `fetchedAt` says so by name; `observedAt` is the reading's own day, when known.
+    fetchedAt: toIsoInstant(report?.updated_at),
+    observedAt: reportObservedAt(report, Boolean(station)),
+    // audit #5: `source` names the feed (`open_meteo`); `sourceKind` is the word shared with the score and the conditions contract (`model`).
+    sourceKind: sourceKindOf(source, Boolean(station)),
   };
   // Station provenance only when the value really came off the sensor.
   if (station && source === "snotel") m.station = station;
@@ -206,27 +213,33 @@ export function serializeSnow(resort: ResortWithData, options: SerializeOptions 
     value: report.trend_7d ?? null,
     source,
     measuredAt: toIsoInstant(report.updated_at),
+    fetchedAt: toIsoInstant(report.updated_at),
+    observedAt: reportObservedAt(report, Boolean(station)),
+    sourceKind: sourceKindOf(source, Boolean(station)),
   };
   if (station && source === "snotel") trend.station = station;
+  // One rule for the value and the reason it is missing (lib/resort-copy.ts).
+  const pct = reportPctOfNormalStatus(report, Boolean(resort.snotel_station_id));
 
   return {
     baseDepth: measurement(report.base_depth, "in", report, station),
     newSnow24h: measurement(report.new_snow_24h, "in", report, station),
     newSnow48h: measurement(report.new_snow_48h, "in", report, station),
     swe: measurement(report.swe_in, "in", report, station),
-    pctOfNormal: measurement(
-      clampPctOfNormal(report.pct_of_normal, report.swe_in, Boolean(resort.snotel_station_id)),
-      "percent",
-      report,
-      station,
-    ),
+    pctOfNormal: measurement(pct.pct, "percent", report, station),
     trend7d: trend,
     outlook: report.outlook ?? null,
     rating: report.auto_cond_rating ?? resort.cond_rating ?? null,
     tags: conditionsTags(report.conditions),
     narrative: conditionsNarrative(report.conditions),
     reportedAt: toIsoInstant(report.updated_at),
+    observedAt: reportObservedAt(report, Boolean(station)),
     source,
+    sourceKind: sourceKindOf(source, Boolean(station)),
+    // Audit #6: which rule clause the `rating` above rests on, from the stored (unclamped) numbers.
+    ratingBasis: reportRatingBasis(report, report.auto_cond_rating ?? resort.cond_rating ?? null),
+    // Audit #6b: why `pctOfNormal.value` is or is not there. Never `no_report`: there is a report here.
+    pctOfNormalStatus: pct.status,
   };
 }
 
@@ -236,29 +249,29 @@ export function serializeSeason(resort: ResortWithData, options: SerializeOption
   const now = options.now ?? new Date();
   const asOf = resortLocalDay(resort, now);
   const row = options.opening ?? null;
-  const raw = openingStatus(row, asOf);
-
-  // The openings helper distinguishes confirmed/projected/tba; the API
-  // collapses to what an agent can act on. A projection that has come and
-  // gone says nothing about whether lifts turned, so it stays "unknown".
-  let status: SeasonStatus;
-  switch (raw) {
-    case "open":
-      status = "open";
-      break;
-    case "closed":
-    case "confirmed":
-      status = "closed";
-      break;
-    default:
-      status = "unknown";
-  }
+  // One derivation for the season and the operating status (audit #10):
+  // deriveStatus merges the opening row with the operator's lift feed, and
+  // the three-value season status is read off its answer. A projection,
+  // ahead or passed, still says nothing about whether lifts turned, so it
+  // stays "unknown" unless the feed shows them running.
+  const state = deriveSeasonState({
+    opening: row,
+    hemisphere: resort.lat < 0 ? "south" : "north",
+    localDate: asOf,
+    operator: operatorReportFromRow(options.operator),
+    now,
+    timeZone: resortTimeZone(resort),
+  });
 
   const openDate = row?.confirmed_open ?? row?.projected_open ?? null;
   const openDateKind = row?.confirmed_open ? "confirmed" : row?.projected_open ? "projected" : null;
 
   return {
-    status,
+    status: state.season,
+    operatingStatus: state.operatingStatus,
+    statusBasis: state.basis,
+    openedOn: state.openedOn,
+    projectionPassed: state.projectionPassed,
     openDate,
     openDateKind,
     closingDate: row?.closing_date ?? null,
@@ -272,15 +285,10 @@ export function serializeSeason(resort: ResortWithData, options: SerializeOption
 
 // ── Cams ─────────────────────────────────────────────────────
 
-/**
- * Health → `live`. Null until the health check has run once; false when the
- * last probe failed (any consecutive failure) or the cam was auto-disabled.
- */
-export function camLive(cam: Pick<Cam, "auto_disabled" | "consecutive_failures" | "last_checked_at">): boolean | null {
-  if (cam.auto_disabled) return false;
-  if (!cam.last_checked_at) return null;
-  return (cam.consecutive_failures ?? 0) === 0;
-}
+// Health → `live`. The rule lives in lib/cam-health.ts so client components
+// can use it without bundling this serializer; re-exported for the callers
+// and tests that import it from here.
+export { camLive };
 
 function camSourceUrl(cam: Cam): string | null {
   if (cam.embed_type === "youtube" && cam.youtube_id) return `https://www.youtube.com/watch?v=${cam.youtube_id}`;
@@ -497,7 +505,8 @@ export function serializeScore(resort: Pick<ResortWithData, "name" | "slug">, ro
     score,
     rating,
     tagline: scoreSentence(resort, { date: row.date, score, rating, components }).text,
-    components,
+    // sourceKind is added on read: the stored resort_scores.components jsonb and SCORE_VERSION are untouched.
+    components: Object.fromEntries(Object.entries(components).map(([id, c]) => [id, { ...c, sourceKind: sourceKindOf(c.source) }])) as ResortScorePublic["components"],
     scoredBy: "algorithmic",
     version: SCORE_VERSION,
   };
@@ -554,6 +563,7 @@ export function serializeResortLight(resort: ResortWithData, options: SerializeO
   const report = resort.snow_report;
   const cams = activeCams(resort);
   const scoreRow = scoreRowFor(resort, options);
+  const season = serializeSeason(resort, options);
   return {
     slug: resort.slug,
     name: resort.name,
@@ -574,11 +584,16 @@ export function serializeResortLight(resort: ResortWithData, options: SerializeO
           unit: "in",
           source: reportSource(report),
           measuredAt: toIsoInstant(report.updated_at),
+          fetchedAt: toIsoInstant(report.updated_at),
+          observedAt: reportObservedAt(report, Boolean(resort.snotel_station_id)),
+          sourceKind: sourceKindOf(reportSource(report), Boolean(resort.snotel_station_id)),
         }
       : null,
     rating: report?.auto_cond_rating ?? resort.cond_rating ?? null,
     ...(scoreRow !== undefined ? { score: scoreRow ? serializeScoreLight(scoreRow) : null } : {}),
-    seasonStatus: serializeSeason(resort, options).status,
+    seasonStatus: season.status,
+    // audit #10: the same derivation as the season status, so a row can say "season open, closed today".
+    operatingStatus: season.operatingStatus,
     camCount: cams.length,
     liveCamCount: cams.filter((c) => camLive(c) === true).length,
   };
@@ -586,12 +601,17 @@ export function serializeResortLight(resort: ResortWithData, options: SerializeO
 
 export function serializeResortList(
   resorts: readonly ResortWithData[],
-  options: SerializeOptions & { openings?: ReadonlyMap<string, ResortOpening>; sort?: "name" | "score" } = {},
+  options: SerializeOptions & {
+    openings?: ReadonlyMap<string, ResortOpening>;
+    /** The newest operator report per resort id (the catalogue's `operatorStatus`), so list rows derive the same status as the resort document. */
+    operators?: Readonly<Record<string, OperatorStatusRow>> | null;
+    sort?: "name" | "score";
+  } = {},
 ): ResortListPublic {
   const now = options.now ?? new Date();
   const rows = [...resorts]
     .sort((a, b) => a.name.localeCompare(b.name, "en"))
-    .map((r) => serializeResortLight(r, { ...options, now, opening: options.openings?.get(r.id) ?? null }));
+    .map((r) => serializeResortLight(r, { ...options, now, opening: options.openings?.get(r.id) ?? null, operator: options.operators?.[r.id] ?? null }));
   // `score` (P7): highest Snow Score first, unscored rows last in name order.
   if (options.sort === "score") {
     const n = (v: number | undefined) => (v == null ? -Infinity : v);

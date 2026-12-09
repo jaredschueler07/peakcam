@@ -116,7 +116,7 @@ export default async function SnowHubPage({ params }: { params: Params }) {
             <h2 id="hub-table-heading" className="font-display text-2xl font-black tracking-[-0.01em] text-ink">
               All {page.count} {hub.label} {page.count === 1 ? "resort" : "resorts"}
             </h2>
-            <p className="text-sm text-bark">Deepest base first; resorts without a report last. Dated to the reading, Mountain time.</p>
+            <p className="text-sm text-bark">Deepest base first; resorts without a report last. Dated to PeakCam&rsquo;s latest check of each source, Mountain time.</p>
           </div>
           <div className="mt-3">
             {page.rows.length ? (
@@ -134,7 +134,7 @@ export default async function SnowHubPage({ params }: { params: Params }) {
           <p className="mt-4 text-[15.5px] leading-relaxed text-ink">
             Base depth and new snow are read at each resort&rsquo;s NRCS SNOTEL station, one fixed elevation that is usually mid-mountain, so a
             station can disagree with the resort&rsquo;s own upper-mountain report. Resorts without a station carry a weather-model estimate and say so.
-            Both are synced every six hours and every row is dated to its reading.{" "}
+            Both are synced every six hours and every row is dated to its latest check.{" "}
             <Link href="/methodology#snotel" className="font-bold text-ink underline-offset-2 hover:underline">
               How PeakCam reads the sensors
             </Link>

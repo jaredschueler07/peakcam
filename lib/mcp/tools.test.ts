@@ -542,13 +542,14 @@ test("get_resort_conditions carries the P6 envelope: Alta is OPEN on the operato
   assert.equal(doc.data.forecastNext48hCm.source, "none"); // no stored run for Alta in the fixtures
   assert.equal(doc.meta.freshness.status, "live");
   assert.equal(doc.measuredNow.length, 2);
-  assert.match(doc.sentence, /^As of 10:00 a\.m\. MT Dec 20, Alta is open: 7 of 11 lifts open \(operator feed, 1 h old\); base 60 in\. \(SNOTEL, 6 h old\), 12 in\. of new snow in 24 h \(SNOTEL\)\.$/);
+  assert.match(doc.sentence, /^As of 10:00 a\.m\. MT Dec 20, Alta is open: 7 of 11 lifts open \(operator feed, 1 h old\); base 60 in\. \(SNOTEL, checked 6 h ago\), 12 in\. of new snow in 24 h \(SNOTEL\)\.$/);
   // The envelope's own schema validates the structured result minus the compatibility subset.
   const { schemaVersion, schemaUrl, sentence, meta, data, measuredNow, slug, name, canonicalUrl, apiUrl, attribution, license } = alta.structuredContent as Record<string, unknown>;
   assert.doesNotThrow(() => ResortConditionsSchema.parse({ schemaVersion, schemaUrl, sentence, meta, data, measuredNow, slug, name, canonicalUrl, apiUrl, attribution, license }));
   const md = text(alta);
   assert.match(md, /## Status: OPEN — As of/);
   assert.match(md, /- Lifts open: 7 \(operator, live, 1 h old\)/);
+  assert.match(md, /- Base depth \(measured\): 60 in \(snotel, recent, checked 6 h ago\)/);
   assert.match(md, /- Recommendable today: yes/);
 
   const breck = (await call("get_resort_conditions", { slug: "breckenridge" })).structuredContent as { data: { status: { value: string; source: string }; liftsOpen: { source: string }; reasons: string[] } };
@@ -678,14 +679,36 @@ test("compare_resorts builds a side-by-side table and refuses unknown slugs", as
   assert.equal(doc.resorts[1].cams, undefined, "compare entries carry counts, not cam lists");
   const md = text(res);
   assert.match(md, /\| Resort \| Score \| 24 h \| 48 h \| Base \| SWE % normal \| Conditions rating \| Season \| Source \| Cams live \|/);
-  assert.match(md, /\| \[Alta\]\(https:\/\/www\.peakcam\.io\/resorts\/alta\) \| 82 \(great\) \| 12 in \| 20 in \| 60 in \| 118 % \| great \| unknown \| SNOTEL 2026-12-20 12:00 UTC \| 15\/15 \|/);
-  assert.match(md, /\| \[Ski Portillo\]\(https:\/\/www\.peakcam\.io\/resorts\/ski-portillo\) \| n\/a \| 3 in \| 4 in \| 20 in \| n\/a \| great \| closed \| model 2026-12-20 12:00 UTC \| 1\/1 \|/);
+  // audit #10: Alta's lift feed shows 7 lifts open, so its season reads open here as it does on the conditions contract (it read "unknown" from the dates alone).
+  assert.match(md, /\| \[Alta\]\(https:\/\/www\.peakcam\.io\/resorts\/alta\) \| 82 \(great\) \| 12 in \| 20 in \| 60 in \| 118 % \| great \| open \| SNOTEL 2026-12-20 12:00 UTC \| 15\/15 \|/);
+  // review r2-5: the percent cell says why it is empty, as get_resort's table does (it was a bare n/a here).
+  assert.match(md, /\| \[Ski Portillo\]\(https:\/\/www\.peakcam\.io\/resorts\/ski-portillo\) \| n\/a \| 3 in \| 4 in \| 20 in \| n\/a \(no station\) \| great \| closed \| model 2026-12-20 12:00 UTC \| 1\/1 \|/);
   assert.match(md, /Score = PeakCam Snow Score 0–100 as of 2026-12-20/);
   // P7: the score rides on every compare entry; a null one says "no current score", not "not served".
   const scored = doc.resorts as Array<{ slug: string; score?: { score: number; rating: string; date: string } | null }>;
   assert.equal(scored[1].score?.score, 82);
   assert.equal(scored[0].score?.rating, "good", "a stored row without a rating gets one from the ladder");
   assert.equal(scored[2].score, null);
+
+  // The footnote lists every reason, with the rule's own numbers; it used to name two of the five.
+  assert.match(md, /SWE % normal is n\/a without a station reading, when the station reports no SWE or has no 1991–2020 median for the date, when SWE is under 2 in, or when the figure is outside 10–300 %; the cell says which\./);
+  assert.doesNotMatch(md, /is null without a station or when SWE is under 2 in\./);
+  // Every withheld or missing state names itself in the cell; a published figure is unchanged.
+  const states: Array<[string, Partial<SnowReport>, string]> = [
+    ["thin", { swe_in: 1.5, pct_of_normal: 60 }, "n/a (under 2 in. of SWE)"],
+    ["wild", { swe_in: 6, pct_of_normal: 450 }, "n/a (outside 10–300%)"],
+    ["young", { swe_in: 6, pct_of_normal: null }, "n/a (no normal for this date)"],
+    ["dry", { swe_in: null, pct_of_normal: null }, "n/a (no SWE reading)"],
+    ["plain", { swe_in: 6, pct_of_normal: 88 }, "88 %"],
+  ];
+  const extra = states.map(([slug, over]) => resort({ slug, name: slug, snow_report: report(over) }));
+  const withStates = await callWith(fixtureData({ catalog: async () => ({ ...catalog(), resorts: extra }) }), "compare_resorts", { slugs: states.map(([slug]) => slug) });
+  assert.notEqual(withStates.isError, true);
+  for (const [slug, , cell] of states) {
+    const line = text(withStates).split("\n").find((l) => l.startsWith(`| [${slug}]`));
+    assert.ok(line, `row for ${slug}`);
+    assert.equal(line.split(" | ")[5], cell, `${slug}: ${line}`);
+  }
 
   const bad = await call("compare_resorts", { slugs: ["alta", "vial"] });
   assert.equal(bad.isError, true);
@@ -831,7 +854,7 @@ test("get_opening_dates lists season status soonest first and filters by state",
     asOf: string;
     count: number;
     totalMatching: number;
-    resorts: Array<{ slug: string; season: { status: string; openDate: string | null } }>;
+    resorts: Array<{ slug: string; season: { status: string; openDate: string | null; operatingStatus?: string; statusBasis?: string; openedOn?: string | null; projectionPassed?: boolean } }>;
   };
   assert.equal(doc.asOf, "2026-12-20");
   assert.equal(doc.count, 5);
@@ -841,11 +864,37 @@ test("get_opening_dates lists season status soonest first and filters by state",
   );
   assert.equal(doc.resorts[0].season.status, "closed");
   assert.equal(doc.resorts[1].season.status, "open");
-  assert.equal(doc.resorts[3].season.status, "unknown");
+  // audit #10: the season follows deriveStatus. Alta has only a passed projection on file, but its fresh lift
+  // feed shows 7 of 11 lifts open, so the season is open on the feed's word (this test pinned "unknown" before,
+  // while get_resort_conditions said OPEN for the same resort in the same catalogue).
+  assert.deepEqual(
+    doc.resorts.map((r) => [r.season.status, r.season.operatingStatus, r.season.statusBasis, r.season.openedOn, r.season.projectionPassed]),
+    [
+      ["closed", "OFF_SEASON", "closing_date", null, false],
+      ["open", "OPEN", "confirmed_date", "2026-11-07", false],
+      ["open", "OPEN", "confirmed_date", "2026-11-13", false],
+      ["open", "OPEN", "operator_feed", null, false],
+      ["unknown", "UNKNOWN", "none", null, false],
+    ],
+  );
   const md = text(res);
   assert.match(md, /- \*\*Breckenridge\*\* \(`breckenridge`, CO\): open \(confirmed opening 2026-11-07; as of 2026-12-20\)/);
-  assert.match(md, /- \*\*Alta\*\* \(`alta`, UT\): unknown \(projected opening 2026-11-20; as of 2026-12-20\)/);
+  assert.match(md, /- \*\*Alta\*\* \(`alta`, UT\): open \(per the operator lift feed; projected opening 2026-11-20; as of 2026-12-20\)/);
   assert.match(md, /- \*\*Big Sky\*\* \(`big-sky`, MT\): unknown \(no date on file; as of 2026-12-20\)/);
+  assert.match(md, /`open` without a confirmed date rests on the operator's lift feed, or on a published closing date still ahead where that is the only date on file; `unknown` = only a projection or nothing on file\./);
+
+  // Without the feed Alta is back on its dates: a projection that has passed, said in so many words.
+  const bare = buildTools(fixtureData({ catalog: async () => ({ ...catalog(), operatorStatus: {} }) }));
+  const tool = bare.find((t) => t.name === "get_opening_dates")!;
+  // The day is each resort's own (Portillo's row is a day ahead of a Pacific one late in the evening), never "US Pacific".
+  const asOfDoc = (tool.outputSchema as unknown as { shape: { asOf: { description?: string } } }).shape.asOf.description ?? "";
+  assert.match(asOfDoc, /the first row's resort-local day/);
+  assert.doesNotMatch(`${asOfDoc} ${tool.description}`, /US Pacific/);
+  assert.match(bare.find((t) => t.name === "get_resort_conditions")!.description, /OPEN only on a fresh operator lift feed, a resort-confirmed opening date, a lift-feed opening recorded earlier this season or a published closing date still ahead, never by default/);
+  const noFeed = await tool.handler(tool.inputSchema.parse({}) as never);
+  const altaNoFeed = (noFeed.structuredContent as typeof doc).resorts.find((r) => r.slug === "alta")!;
+  assert.deepEqual([altaNoFeed.season.status, altaNoFeed.season.operatingStatus, altaNoFeed.season.statusBasis, altaNoFeed.season.projectionPassed], ["unknown", "UNKNOWN", "projected_date", true]);
+  assert.match(text(noFeed), /- \*\*Alta\*\* \(`alta`, UT\): unknown \(projected opening 2026-11-20 has passed without confirmation; as of 2026-12-20\)/);
 
   const co = (await call("get_opening_dates", { state: "co", limit: 1 })).structuredContent as { count: number; totalMatching: number; resorts: Array<{ slug: string }> };
   assert.equal(co.count, 1);

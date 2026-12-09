@@ -94,7 +94,7 @@ export function passTitle(page: Pick<PassPage, "info" | "count">): string {
 export function passDescription(page: Pick<PassPage, "info" | "count" | "rows" | "places">): string {
   const lead = page.rows.find((r) => r.baseIn != null && r.baseIn > 0);
   const where = page.places.length ? ` across ${page.places.length === 1 ? page.places[0] : `${page.places.length} states and provinces`}` : "";
-  const head = `Today's measured snow at the ${page.count} ${page.info.label} resorts PeakCam tracks${where}: base depth and new snow from NRCS SNOTEL stations where one exists, dated to the reading, with live webcams.`;
+  const head = `Today's measured snow at the ${page.count} ${page.info.label} resorts PeakCam tracks${where}: base depth and new snow from NRCS SNOTEL stations where one exists, dated to the latest check, with live webcams.`;
   return lead ? `${head} Deepest base right now: ${lead.name}, ${inches(lead.baseIn!)}.` : head;
 }
 
@@ -113,7 +113,7 @@ export function passMarkdown(page: PassPage, baseUrl: string = SITE_URL): string
     "",
     `${page.info.blurb} Membership here comes from the operator's published resort list; PeakCam does not sell passes or know your pass tier.`,
     "",
-    "| # | Resort | State | Base | New 24 h | New 48 h | Source | Dated | Live cams | Lifts open (operator feed) |",
+    "| # | Resort | State | Base | New 24 h | New 48 h | Source | Dated | Cams | Lifts open (operator feed) |",
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   page.rows.forEach((r, i) => {

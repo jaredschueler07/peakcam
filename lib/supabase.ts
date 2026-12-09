@@ -4,6 +4,7 @@ import { unstable_cache } from "next/cache";
 import type { Resort, Cam, SnowReport, ResortWithData, LiveConditions, SnowQuality, ComfortLevel, UserCondition, PowderProbability, PowderProbabilityForecast, PowderProbabilityWindow, ResortStationJoined, StationObservation, StationRole, StationRow, OperatorStatusRow, OperatorRecentReading, ResortScoreRow } from "./types";
 import { openingStatus, type ResortOpening } from "./openings";
 import { localDay, resortTimeZone } from "./resort-timezone";
+import { EMPTY_SNOWPACK_DAYS, MODEL_STATION_ID, type SnowpackDayRef, type SnowpackDaysIndex } from "./provenance";
 import type { StationNormalsSummary } from "./resort-faq";
 import { withResolvedCamNames } from "./cam-name";
 import { CAPTURE_INTERVAL_S, clampHours, filterRetained, KEEPER_RETENTION_DAYS, MAX_TIMELINE_HOURS, pickResortTimeline, shapeTimeline, THIN_BUCKET_HOURS, toFrame, type CamStillRow, type CamTimeline, type CamTimelineFrame } from "./cam-timeline";
@@ -768,7 +769,8 @@ export async function getHubLiftsIndex(now: Date, resorts: readonly HubLiftsReso
       .filter((o) => openingStatus(o, localDay(now, zones.get(o.resort_id) ?? "America/Denver")) === "open")
       .map((o) => o.resort_id),
   );
-  return buildHubLiftsIndex(operatorIndex, now, resorts, inSeason);
+  // The rows themselves go along for the pre-season glitch guard (a near-full count before opening day shows no chip).
+  return buildHubLiftsIndex(operatorIndex, now, resorts, inSeason, new Map(openings.map((o) => [o.resort_id, o])));
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -1312,6 +1314,80 @@ async function getSnowpackDailyLegacy(resortId: string, since: string): Promise<
       out.push({ date: String(r.date), snowDepthIn: r.snow_depth_in == null ? null : Number(r.snow_depth_in), sweIn: r.swe_in == null ? null : Number(r.swe_in), newSnowIn: null, qcFlag: r.qc_flag });
     }
     if (!data || data.length < HISTORY_PAGE_SIZE) return out;
+  }
+}
+
+// ── Reading day of each station report (audit #4, lib/provenance.ts) ──
+
+/** How far back the day lookup reads: snotel-sync builds a report from the newest day inside an 8-day AWDB window. */
+const SNOWPACK_DAYS_LOOKBACK_DAYS = 10;
+
+interface SnowpackDayQueryRow {
+  resort_id: string;
+  date: string;
+  station_id: string;
+  created_at?: string | null;
+}
+
+async function fetchLatestSnowpackDays(): Promise<SnowpackDaysIndex> {
+  // Stamped before the read: a day written while the pages are being read
+  // counts as "after this snapshot" (lib/provenance.ts reportObservedDate).
+  const readAt = new Date().toISOString();
+  const since = new Date(Date.now() - SNOWPACK_DAYS_LOOKBACK_DAYS * 86_400_000).toISOString().slice(0, 10);
+  // Paged: about 124 station resorts x 10 days is past PostgREST's 1,000-row
+  // ceiling. (resort_id, date) is the primary key, so the order is total.
+  const read = (columns: string) =>
+    fetchAllPages<SnowpackDayQueryRow>(
+      () =>
+        supabase
+          .from("snowpack_daily")
+          .select(columns)
+          .gte("date", since)
+          .neq("station_id", MODEL_STATION_ID)
+          .order("resort_id", { ascending: true })
+          .order("date", { ascending: false }) as unknown as PagedQuery<SnowpackDayQueryRow>,
+    );
+  let result = await read("resort_id,date,station_id,created_at");
+  // created_at is in the migration 005 file, but migrations are applied by
+  // hand: without the column the read still succeeds and is cached, and
+  // lib/provenance.ts serves no reading day (it cannot prove one by date).
+  if (result.error?.code && MISSING_COLUMN_CODES.has(result.error.code)) result = await read("resort_id,date,station_id");
+  if (result.error) {
+    if (result.error.code && MISSING_TABLE_CODES.has(result.error.code)) return { readAt, byResort: {} };
+    throw result.error;
+  }
+  const byResort: Record<string, SnowpackDayRef[]> = {};
+  for (const row of result.data) {
+    if (!row.resort_id || !row.date) continue;
+    (byResort[row.resort_id] ??= []).push({ date: String(row.date), stationId: row.station_id, createdAt: row.created_at ?? null });
+  }
+  return { readAt, byResort };
+}
+
+const fetchLatestSnowpackDaysSingleFlight = singleFlight(fetchLatestSnowpackDays);
+const getLatestSnowpackDaysCached = unstable_cache(
+  () => fetchLatestSnowpackDaysSingleFlight(),
+  ["peakcam:snowpack-days:v1", supabaseUrl],
+  { revalidate: PUBLIC_API_STATIONS_REVALIDATE_SECONDS, tags: ["peakcam-resort-catalog"] },
+);
+
+/**
+ * The last ten days of station rows in `snowpack_daily` per resort id,
+ * newest first: what lib/provenance.ts needs to say which day's reading a
+ * SNOTEL snow report carries (the report row itself only has the sync's
+ * write time). One paged read for the whole catalogue, cached 15 minutes
+ * beside the station index. Deliberately not part of fetchAllResorts().
+ *
+ * Never rejects. A failed read is not cached and returns the empty index,
+ * so the catalogue and the pages still render and every reading day reads
+ * "not known" until the next call succeeds.
+ */
+export async function getLatestSnowpackDays(): Promise<SnowpackDaysIndex> {
+  try {
+    return await getLatestSnowpackDaysCached();
+  } catch (error) {
+    console.warn("[PeakCam] Could not read recent station days; reading days are left unknown:", (error as { message?: string } | null)?.message ?? error);
+    return EMPTY_SNOWPACK_DAYS;
   }
 }
 

@@ -27,6 +27,14 @@ const ANALYTICS_HOSTS = [
 ];
 let externalAnalytics: string[] = [];
 
+/**
+ * A 1×1 PNG served in place of YouTube's poster images. A featured tile whose
+ * poster fails to load drops the word "live" (a failed still is newer
+ * evidence than the daily health check), so without this the "Load the live
+ * … cam" assertion below would depend on the network reaching i.ytimg.com.
+ */
+const POSTER_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+
 test.beforeEach(async ({ context }) => {
   externalAnalytics = [];
   await context.route("**/*", (route) => {
@@ -35,6 +43,7 @@ test.beforeEach(async ({ context }) => {
       externalAnalytics.push(url.href);
       return route.abort();
     }
+    if (url.hostname === "i.ytimg.com") return route.fulfill({ status: 200, contentType: "image/png", body: POSTER_PNG });
     return route.continue();
   });
   await context.request.get(`${fixture}/_test/reset`);

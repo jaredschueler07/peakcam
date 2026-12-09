@@ -16,9 +16,9 @@ interface GroupSpec {
 
 // Order on the page. Groups with no rows are skipped.
 const GROUPS: GroupSpec[] = [
-  { key: "open", title: "Open now", blurb: "Lifts are turning — the cams are the proof.", mode: "opening" },
+  { key: "open", title: "Open now", blurb: "Season under way. Some resorts run limited days early on; each resort page shows today's lifts.", mode: "opening" },
   { key: "confirmed", title: "Confirmed", blurb: "Announced by the resort. These dates drive opening-day emails.", mode: "opening" },
-  { key: "projected", title: "Projected", blurb: "Third-party projections until the resort confirms. Early-season dates move with the weather.", mode: "opening" },
+  { key: "projected", title: "Projected", blurb: "The resort's stated target or a third-party projection, until the resort confirms. Rows marked Unconfirmed are past their date with no announcement and no lift-feed reading yet.", mode: "opening" },
   { key: "tba", title: "Date TBA", blurb: "No sourced date yet. Follow a resort below and we email you the morning it opens.", mode: "opening" },
   { key: "closing", title: "Andes — closing soon", blurb: "The Southern-hemisphere season runs May to October; closing dates as reported.", mode: "closing" },
 ];
@@ -59,7 +59,7 @@ function CamsLink({ resort }: { resort: OpeningTableResort }) {
 function Row({ row, mode }: { row: OpeningRow<OpeningTableResort>; mode: GroupSpec["mode"] }) {
   const { resort, opening, status } = row;
   const pillLabel =
-    mode === "closing" && status === "tba" ? "Closing TBA" : undefined;
+    mode === "closing" && status === "tba" ? "Closing TBA" : row.projectionPassed ? "Unconfirmed" : undefined;
 
   return (
     <li className={`px-4 py-3 md:grid md:items-center md:gap-x-4 ${mode === "closing" ? closingCols : openingCols}`}>

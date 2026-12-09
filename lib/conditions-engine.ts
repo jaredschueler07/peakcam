@@ -344,6 +344,112 @@ export function computeConditionRating(
   return indexToRating(clamped);
 }
 
+// ── Which clause fired ───────────────────────────────────────
+
+/**
+ * The clause of computeSnotelRating behind a stored rating, published as
+ * `snow.ratingBasis` so a reader can tell a Fair earned on new snow from a
+ * Fair that rests on base depth with no percent of normal to check
+ * (`base_no_normal`: every weather-model resort, and a station with no SWE
+ * reading or no median for the date). The names are a public API enum:
+ * additive only.
+ */
+export const RATING_BASES = [
+  "new_snow",               // great: the 24 h or 48 h new-snow line
+  "new_snow_on_base",       // good: new snow on a base of good.minDepth or more
+  "new_snow_on_thin_base",  // fair: new snow on a thinner base, or with no depth reading
+  "base_above_normal_line", // fair: base of fair.minDepth or more, station at or above fair.pctOfNormal
+  "base_no_normal",         // fair: base of fair.minDepth or more, no percent of normal to check
+  "base_below_normal_line", // poor: base of fair.minDepth or more, vetoed by a station below fair.pctOfNormal
+  "thin_base",              // poor: everything else
+  "adjusted",               // the stored rating is not what the rule gives on the stored numbers
+] as const;
+
+export type RatingBasis = (typeof RATING_BASES)[number];
+
+export interface RatingBasisInput {
+  newSnow24h: number | null;
+  newSnow48h: number | null;
+  snowDepthIn: number | null;
+  /** The stored percent of normal the rating read, not the publishable one (lib/resort-copy.ts). */
+  pctOfNormal: number | null;
+  /** The rating being explained; null when the resort has none. */
+  rating: ConditionRating | null;
+}
+
+/**
+ * Name the clause that produced `rating` from the stored numbers. Pure and
+ * read-only: it re-runs computeSnotelRating and never changes a rating.
+ * `adjusted` means the rule gives a different tier on these numbers, which
+ * happens when on-mountain reports moved the rating a tier, or when a model
+ * report was rated on tenth-of-an-inch values and stored as whole inches.
+ * Null when there is no rating to explain.
+ */
+export function explainRating(input: RatingBasisInput): RatingBasis | null {
+  if (input.rating == null) return null;
+  const t = RATING_THRESHOLDS;
+  const new24 = input.newSnow24h ?? 0;
+  const new48 = input.newSnow48h ?? 0;
+  const depth = input.snowDepthIn;
+  const pct = input.pctOfNormal;
+
+  const ruled = computeSnotelRating(new24, new48, depth, pct);
+  if (ruled !== input.rating) return "adjusted";
+
+  switch (ruled) {
+    case "great":
+      return "new_snow";
+    case "good":
+      return "new_snow_on_base";
+    case "fair":
+      // With new snow the fresh-snow clause fired first; without it only the base-only clause can have.
+      if (new24 >= t.good.newSnow24h) return "new_snow_on_thin_base";
+      return pct == null ? "base_no_normal" : "base_above_normal_line";
+    default:
+      // A base this deep is only Poor when the percent-of-normal veto applied.
+      return depth != null && depth >= t.fair.minDepth && pct != null && pct < t.fair.pctOfNormal
+        ? "base_below_normal_line"
+        : "thin_base";
+  }
+}
+
+/**
+ * One phrase per basis for API documentation (the RatingBasis schema
+ * description), built from RATING_THRESHOLDS like RATING_RULE_SUMMARY so the
+ * published enum cannot drift from the rule.
+ */
+export const RATING_BASIS_COPY: Record<RatingBasis, string> = {
+  new_snow:
+    `great, on the ${RATING_THRESHOLDS.great.newSnow24h} in in 24 h or ${RATING_THRESHOLDS.great.newSnow48h} in in 48 h new-snow line`,
+  new_snow_on_base:
+    `good, new snow on a base of ${RATING_THRESHOLDS.good.minDepth} in or more`,
+  new_snow_on_thin_base:
+    `fair, new snow on a base of ${RATING_THRESHOLDS.fair.earlySeasonMinDepth} in or more but under ${RATING_THRESHOLDS.good.minDepth} in, or with no depth reading`,
+  base_above_normal_line:
+    `fair, a base of ${RATING_THRESHOLDS.fair.minDepth} in or more at a station at or above ${RATING_THRESHOLDS.fair.pctOfNormal} % of normal`,
+  base_no_normal:
+    `fair, a base of ${RATING_THRESHOLDS.fair.minDepth} in or more with no percent of normal to check`,
+  base_below_normal_line:
+    `poor, a base of ${RATING_THRESHOLDS.fair.minDepth} in or more at a station below ${RATING_THRESHOLDS.fair.pctOfNormal} % of normal`,
+  thin_base:
+    "poor, everything else",
+  adjusted:
+    "the rating is not what the rule gives on the published numbers, for example because on-mountain reports moved it a tier " +
+    "or an `open_meteo` report was rated before its values were rounded to whole inches",
+};
+
+/**
+ * The one line the resort overview prints under its snow strip for the two
+ * bases a reader could not guess from the numbers on the page. Every other
+ * basis prints nothing.
+ */
+export const RATING_BASIS_NOTE: Partial<Record<RatingBasis, string>> = {
+  base_no_normal:
+    "Conditions rating: Fair on base depth alone, with no percent of normal to check it against.",
+  base_below_normal_line:
+    `Conditions rating: Poor despite the base, because the station is under ${RATING_THRESHOLDS.fair.pctOfNormal}% of normal.`,
+};
+
 // ── Tags & Narrative Synthesis ───────────────────────────────
 
 export function synthesizeGridData(input: ConditionsInput): { tags: string[], narrative: string } {

@@ -11,6 +11,11 @@
 // - Every snow number is a Measurement with its own `source`/`measuredAt`
 //   even though one snow_reports row carries one source today, so a later
 //   split (SNOTEL depth + model forecast in one report) is additive.
+// - `measuredAt` (and `snow.reportedAt`) is the instant the sync wrote the
+//   report: when PeakCam last read the source, served again as `fetchedAt`.
+//   The reading's own time is `observedAt` (a station day; null for model
+//   estimates). Fields added after 1.0 are `.nullable().optional()` and
+//   always emitted, so a cached body never fails a freshly built schema.
 // - `null` means "not known"; a field is never omitted to mean that.
 // - Dates are ISO-8601 UTC instants; `season.*Date` and `season.asOf` are
 //   plain YYYY-MM-DD days.
@@ -18,21 +23,43 @@
 
 import { z } from "zod";
 import { ASK_INTENTS } from "@/lib/ask/intents";
-import { RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
-import { CONDITIONS_SCHEMA_VERSION, CONDITION_FIELD_NAMES, FIELD_SOURCES, FRESHNESS_TIERS, RESORT_STATUSES } from "@/lib/conditions-contract";
+import { RATING_BASES, RATING_BASIS_COPY, RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
+import { CONDITIONS_SCHEMA_VERSION, CONDITION_FIELD_NAMES, FIELD_SOURCES, FRESHNESS_TIERS, RESORT_STATUSES, SEASON_BASES } from "@/lib/conditions-contract";
+import { SOURCE_KINDS } from "@/lib/provenance";
+import { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN, SNOW_PCT_OF_NORMAL_STATUSES, type SnowPctOfNormalStatus } from "@/lib/resort-copy";
 
-export const PUBLIC_API_VERSION = "1.1.0";
+export const PUBLIC_API_VERSION = "1.2.0";
 
 /** Everything zod knows about is registered here so openapi.ts can emit $refs by id. */
 export const publicApiRegistry = z.registry<{ id: string; description?: string }>();
 
+// One wording per timestamp on every shape that carries it (audit #4).
+const MEASURED_AT_DOC =
+  "ISO-8601 instant PeakCam's sync last read this value from its source and wrote the report (the same instant as `fetchedAt`). Not the sensor's reading time: a SNOTEL value changes once a day while this advances with every sync. Kept for compatibility; use `observedAt` for the reading.";
+const FETCHED_AT_DOC = "ISO-8601 instant PeakCam last read this value from its source (ingest time).";
+const OBSERVED_AT_DOC =
+  "When the source took the reading, when PeakCam knows it. `snotel`: the day of the NRCS daily value the report was built from, stamped at the end of that UTC day like `measuredNow[].observedAt` (day resolution, one new value a day). Null for model estimates (`open_meteo`), which observe nothing, and when the reading day is not known.";
+
+// `.describe()` as well as the registry entry: zod prints only `.describe()` text into the OpenAPI components
+// and the /.well-known/schemas files, so a description passed to `.register()` alone is never published.
+const MEASUREMENT_SOURCE_DOC =
+  "Where a snow number came from. `snotel`: NRCS SNOTEL/SCAN station telemetry, quality-controlled. `open_meteo`: weather-model estimate for resorts without a station. `pipeline`: PeakCam multi-source blend. `manual`/`resort`: hand-entered or resort-published. This names the feed; `sourceKind`, on the objects that carry it, gives the kind of evidence in one shared vocabulary.";
 export const MeasurementSourceSchema = z
   .enum(["snotel", "open_meteo", "pipeline", "manual", "resort"])
-  .register(publicApiRegistry, {
-    id: "MeasurementSource",
-    description:
-      "Where a snow number came from. `snotel`: NRCS SNOTEL/SCAN station telemetry, quality-controlled. `open_meteo`: weather-model estimate for resorts without a station. `pipeline`: PeakCam multi-source blend. `manual`/`resort`: hand-entered or resort-published.",
-  });
+  .describe(MEASUREMENT_SOURCE_DOC)
+  .register(publicApiRegistry, { id: "MeasurementSource", description: MEASUREMENT_SOURCE_DOC });
+
+const SOURCE_KIND_ENUM_DOC =
+  "What kind of evidence a number rests on, in the same words on every object that carries it. `station`: measured by an instrument (NRCS SNOTEL/SCAN, GHCN, NWS, ECCC, BC ASWS). `model`: a weather-model estimate (Open-Meteo); nothing was measured. `operator`: published by the resort (lift feed, confirmed date, resort report). `derived`: computed by PeakCam from other values. `profile`: a static catalogue fact. `source` keeps naming the specific feed, and its words differ by object (`open_meteo` on a snow report is `model` on a score component).";
+export const SourceKindSchema = z.enum(SOURCE_KINDS).describe(SOURCE_KIND_ENUM_DOC).register(publicApiRegistry, { id: "SourceKind", description: SOURCE_KIND_ENUM_DOC });
+const SOURCE_KIND_DOC = "The kind of evidence behind `source`, in the one vocabulary `sourceKind` uses wherever it appears. Null when the source is unknown or `none`.";
+/**
+ * Where `sourceKind` is emitted, in the one sentence llms-full.txt, the OpenAPI description and
+ * gpt-instructions.md share. serialize.test.ts walks the published schemas against it: add an
+ * emitter and this sentence (and that test's table) must say so.
+ */
+export const SOURCE_KIND_PLACES_TEXT =
+  "`sourceKind` is emitted beside `source` on every snow number (the fields of `snow`, `snow.trend7d`, the snow fields of a powder entry), on `snow` itself, on the list rows' `snow`, on each Snow Score component, on each leaderboard row and, on the conditions document, as `meta.snowReport.sourceKind`; no other object carries it. The fields of the conditions document (`data.*`) carry `source` only, in their own vocabulary (`snotel`, `station:<network>`, `operator`, `model`, `profile`, `derived`, `none`); read `meta.snowReport.sourceKind` for the kind of the report behind its snow fields.";
 
 export const StationSchema = z
   .object({
@@ -49,7 +76,10 @@ export const MeasurementSchema = z
     value: z.number().nullable().describe("Null when not reported or suppressed as unreliable."),
     unit: MeasurementUnitSchema,
     source: MeasurementSourceSchema.nullable(),
-    measuredAt: z.string().nullable().describe("ISO-8601 instant the report carrying this value was written."),
+    measuredAt: z.string().nullable().describe(MEASURED_AT_DOC),
+    fetchedAt: z.string().nullable().optional().describe(FETCHED_AT_DOC),
+    observedAt: z.string().nullable().optional().describe(OBSERVED_AT_DOC),
+    sourceKind: SourceKindSchema.nullable().optional().describe(SOURCE_KIND_DOC),
     station: StationSchema.optional().describe("Present only for station-sourced values."),
   })
   .register(publicApiRegistry, { id: "Measurement", description: "A snow number with its provenance." });
@@ -60,13 +90,41 @@ export const TrendMeasurementSchema = z
   .object({
     value: SnowTrendSchema.nullable().describe("Direction of snow-water-equivalent change over the last 7 days."),
     source: MeasurementSourceSchema.nullable(),
-    measuredAt: z.string().nullable(),
+    measuredAt: z.string().nullable().describe(MEASURED_AT_DOC),
+    fetchedAt: z.string().nullable().optional().describe(FETCHED_AT_DOC),
+    observedAt: z.string().nullable().optional().describe(OBSERVED_AT_DOC),
+    sourceKind: SourceKindSchema.nullable().optional().describe(SOURCE_KIND_DOC),
     station: StationSchema.optional(),
   })
   .register(publicApiRegistry, { id: "TrendMeasurement" });
 
 export const ConditionRatingSchema = z.enum(["great", "good", "fair", "poor"]);
 export const SnowOutlookSchema = z.enum(["more_snow", "stable", "warming", "melt_risk"]);
+
+/** Every `RatingBasis` value with its clause, built from the engine's thresholds (RATING_BASIS_COPY). */
+const RATING_BASIS_VALUES_TEXT =
+  RATING_BASES.map((basis) => `\`${basis}\`: ${RATING_BASIS_COPY[basis]}`).join(". ") +
+  ". An `open_meteo` report never has a percentage to check, and neither does a station with no SWE reading or no 1991–2020 median for the date: for those, a fair on base depth alone is always `base_no_normal`.";
+
+const RATING_BASIS_DOC = `The clause of the conditions rating rule behind \`snow.rating\`, recomputed from the stored numbers. ${RATING_BASIS_VALUES_TEXT}`;
+export const RatingBasisSchema = z.enum(RATING_BASES).describe(RATING_BASIS_DOC).register(publicApiRegistry, { id: "RatingBasis", description: RATING_BASIS_DOC });
+
+/**
+ * Every `PctOfNormalStatus` value in words; the numbers are the rule's own constants (lib/resort-copy.ts).
+ * Six values: the helper's seventh, `no_report`, is never served (the `snow` object is null then).
+ */
+const PCT_OF_NORMAL_STATUS_TEXT: Record<SnowPctOfNormalStatus, string> = {
+  published: "`pctOfNormal.value` is set",
+  no_station: "the report is not a reading from an assigned NRCS station (a weather-model estimate, for example), so there is no station record to compare with",
+  no_swe: "the station reports no snow water equivalent",
+  no_normal: "the station has no usable 1991–2020 median for the date",
+  withheld_low_swe: `a percentage exists but is withheld while SWE is under ${PCT_OF_NORMAL_MIN_SWE_IN} in`,
+  withheld_out_of_band: `a percentage exists but is withheld outside ${PCT_OF_NORMAL_MIN}–${PCT_OF_NORMAL_MAX} %`,
+};
+const PCT_OF_NORMAL_STATUS_VALUES_TEXT = SNOW_PCT_OF_NORMAL_STATUSES.map((status) => `\`${status}\`: ${PCT_OF_NORMAL_STATUS_TEXT[status]}`).join("; ");
+
+const PCT_OF_NORMAL_STATUS_DOC = `Why \`snow.pctOfNormal.value\` is or is not there. ${PCT_OF_NORMAL_STATUS_VALUES_TEXT}.`;
+export const PctOfNormalStatusSchema = z.enum(SNOW_PCT_OF_NORMAL_STATUSES).describe(PCT_OF_NORMAL_STATUS_DOC).register(publicApiRegistry, { id: "PctOfNormalStatus", description: PCT_OF_NORMAL_STATUS_DOC });
 
 export const SnowSchema = z
   .object({
@@ -75,7 +133,7 @@ export const SnowSchema = z
     newSnow48h: MeasurementSchema.describe("New snow in the last 48 hours, inches."),
     swe: MeasurementSchema.describe("Snow water equivalent, inches."),
     pctOfNormal: MeasurementSchema.describe(
-      "SWE as a percentage of the station's 1991–2020 median for this day of the water year. Null when there is no station, when SWE is under 2 in, or outside the 10–300 % band where the ratio is meaningful.",
+      `SWE as a percentage of the station's 1991–2020 median for this day of the water year. Null when there is no station, the station reports no SWE or has no median for the date, SWE is under ${PCT_OF_NORMAL_MIN_SWE_IN} in, or the figure is outside ${PCT_OF_NORMAL_MIN}–${PCT_OF_NORMAL_MAX} %; \`pctOfNormalStatus\` says which.`,
     ),
     trend7d: TrendMeasurementSchema,
     outlook: SnowOutlookSchema.nullable().describe("Derived short-term outlook from the conditions engine."),
@@ -84,25 +142,53 @@ export const SnowSchema = z
     ),
     tags: z.array(z.string()).describe("Condition tags from the conditions engine, e.g. `powder`."),
     narrative: z.string().nullable().describe("One-paragraph plain-language conditions summary, when the report carries one."),
-    reportedAt: z.string().nullable().describe("ISO-8601 instant of the latest report."),
+    reportedAt: z.string().nullable().describe("ISO-8601 instant the latest report row was written by the sync (equals every field's `fetchedAt`). Not the reading time; that is `observedAt`."),
+    observedAt: z.string().nullable().optional().describe(OBSERVED_AT_DOC),
     source: MeasurementSourceSchema.nullable().describe("Source of the latest report as a whole (the per-field `source` values agree with it today)."),
+    sourceKind: SourceKindSchema.nullable().optional().describe(SOURCE_KIND_DOC),
+    ratingBasis: RatingBasisSchema.nullable().optional().describe(
+      `Which clause of the rating rule \`rating\` rests on, recomputed from the stored numbers. ${RATING_BASIS_VALUES_TEXT} It reads the station's stored percent of normal even on a day when \`pctOfNormal.value\` is withheld, as the rating does. Null when \`rating\` is null.`,
+    ),
+    pctOfNormalStatus: PctOfNormalStatusSchema.optional().describe(
+      `Why \`pctOfNormal.value\` is or is not there. ${PCT_OF_NORMAL_STATUS_VALUES_TEXT}. The conditions rating reads the stored percentage in both \`withheld_\` states (see \`ratingBasis\`). With no snow report on file \`snow\` itself is null, so there is no status to read.`,
+    ),
   })
   .register(publicApiRegistry, { id: "Snow", description: "The latest snow report, per field with provenance." });
 
 export const SeasonStatusSchema = z.enum(["open", "closed", "unknown"]);
 export const HemisphereSchema = z.enum(["north", "south"]);
 
+// Defined here, above its P6 neighbours further down, because the season object carries it too (audit #10).
+// `.describe()` as well as the registry entry, like the enums above: zod publishes only the `.describe()` text.
+const RESORT_STATUS_DOC =
+  "Operating status, derived. `OPEN`: a fresh operator feed shows lifts open (or scheduled, once the season has started), or the season has started (a resort-confirmed opening date has passed, or the lift feed showed a sustained lift day earlier this season, or the only date on file is a published closing date still ahead) with no closing date behind it. `CLOSED_TODAY`: inside the season but the operator feed shows every lift closed or on hold. `PRE_SEASON`: a confirmed or projected opening date is still ahead. `OFF_SEASON`: the closing date has passed. `UNKNOWN`: nothing usable on file, including a projected date that has passed without confirmation; the calendar alone never opens a resort.";
+export const ResortStatusSchema = z.enum(RESORT_STATUSES).describe(RESORT_STATUS_DOC).register(publicApiRegistry, { id: "ResortStatus", description: RESORT_STATUS_DOC });
+
+export const SeasonBasisSchema = z.enum(SEASON_BASES);
+
 export const SeasonSchema = z
   .object({
     status: SeasonStatusSchema.describe(
-      "`open` once a resort-confirmed opening date has passed (or a Southern-hemisphere season is still inside its closing date); `closed` before a confirmed opening date or after a closing date; `unknown` when PeakCam has only a projection or no date.",
+      "Has the season started. `open`: a resort-confirmed opening date has passed, the operator's lift feed showed a sustained lift day earlier this season (`statusBasis: feed_open`, the day in `openedOn`), today's lift feed shows lifts running (`statusBasis: operator_feed`), or a Southern-hemisphere season is still inside its closing date. `closed`: before a confirmed opening date or after a closing date. `unknown`: PeakCam has only a projection (still ahead, or passed without confirmation: see `projectionPassed`) or no date and no lift feed on file. For a resort with no opening date on file the status reflects today's lift feed alone (`operator_feed`): it reads `open` on a day the feed shows lifts running and can read `unknown` again on a day its lifts do not run. An open season can still be closed today: read `operatingStatus`.",
     ),
+    operatingStatus: ResortStatusSchema.optional().describe(
+      "Is the resort running today: the same derivation as `data.status.value` on `/resorts/{slug}/conditions`, evaluated when this document was built. `OPEN`: a fresh operator feed shows lifts open (or scheduled, once the season has started), or the season has started (a resort-confirmed opening date has passed, or the lift feed showed a sustained lift day earlier this season, or the only date on file is a published closing date still ahead) with no closing date behind it. `CLOSED_TODAY`: inside the season, the feed shows every lift closed. `PRE_SEASON`: a confirmed or projected opening date is still ahead. `OFF_SEASON`: the closing date has passed. `UNKNOWN`: nothing usable on file, including a projected date that has passed without confirmation. `status` is read off it (`OPEN` and `CLOSED_TODAY` are an open season), so the two never disagree.",
+    ),
+    statusBasis: SeasonBasisSchema.optional().describe(
+      "What `status` rests on. `operator_feed`: today's lift feed alone, where the dates on file do not say the season has started (no date on file, an opening date still ahead, a projection that has passed without confirmation, or a closing date already behind). `feed_open`: a sustained lift day the feed showed earlier this season. `confirmed_date`: the resort's confirmed opening date (passed: open; ahead: closed). `closing_date`: a published closing date (in season: open; passed: closed). `projected_date`: only a projection is on file. `none`: nothing on file.",
+    ),
+    openedOn: z
+      .string()
+      .nullable()
+      .optional()
+      .describe("YYYY-MM-DD the season started, when the dates on file say it has: the earlier of the confirmed opening date and the first day the lift feed showed a sustained lift day. Null when the season has not started, and when only today's lift feed says open (`statusBasis: operator_feed`)."),
+    projectionPassed: z.boolean().optional().describe("True when the only date on file is a projection that has passed without confirmation from the resort or a lift-feed reading; `status` is then `unknown` and `openDate` still carries the projection."),
     openDate: z.string().nullable().describe("YYYY-MM-DD opening date for the current season, confirmed or projected."),
     openDateKind: z.enum(["confirmed", "projected"]).nullable().describe("Whether `openDate` was announced by the resort or is a third-party projection."),
     closingDate: z.string().nullable().describe("YYYY-MM-DD; mainly Southern-hemisphere rows."),
     seasonLabel: z.string().nullable().describe("The season the dates belong to, e.g. `2026-27`."),
     hemisphere: HemisphereSchema,
-    asOf: z.string().describe("The YYYY-MM-DD day (US Pacific) the status was evaluated for."),
+    asOf: z.string().describe("The YYYY-MM-DD day at the resort (its own time zone) the status was evaluated for."),
     source: z.literal("resort_openings"),
     sourceUrl: z.string().nullable().describe("Where the date was sourced from, when recorded."),
   })
@@ -171,7 +257,7 @@ export const StationRoleSchema = z.enum(["summit", "mid", "base", "approach"]);
 export const ObservationStationSchema = z
   .object({
     id: z.string().describe("PeakCam station id (UUID)."),
-    source: z.string().describe("Provider, e.g. `nrcs`, `nws`, `eccc`, `udot`."),
+    source: z.string().describe("Station network id as stored: `snotel`, `ghcn`, `nws`, `bc_asws` or `eccc` (the same words as `measuredNow[].source`)."),
     sourceId: z.string().describe("The provider's own identifier (SNOTEL triplet, ICAO code, GHCN id)."),
     name: z.string().nullable(),
     kind: StationKindSchema,
@@ -364,9 +450,12 @@ export const ForecastAccuracySchema = z
 
 // ── Snow Score (P7, lib/score.ts) ────────────────────────────
 
+const SCORE_SOURCE_DOC =
+  "What a score component rests on. `none` means the component earned nothing because PeakCam has no input for it. `model` here is the feed a snow report calls `open_meteo`; compare across objects with `sourceKind`.";
 export const ScoreSourceSchema = z
   .enum(["snotel", "model", "operator", "profile", "derived", "none"])
-  .register(publicApiRegistry, { id: "ScoreSource", description: "What a score component rests on. `none` means the component earned nothing because PeakCam has no input for it." });
+  .describe(SCORE_SOURCE_DOC)
+  .register(publicApiRegistry, { id: "ScoreSource", description: SCORE_SOURCE_DOC });
 
 export const ScoreComponentSchema = z
   .object({
@@ -374,6 +463,7 @@ export const ScoreComponentSchema = z
     max: z.number().int().describe("The component's weight; the five maximums add to 100."),
     basis: z.string().describe("One line saying what the points rest on, quotable as is."),
     source: ScoreSourceSchema,
+    sourceKind: SourceKindSchema.nullable().optional().describe(SOURCE_KIND_DOC),
   })
   .register(publicApiRegistry, { id: "ScoreComponent" });
 
@@ -383,7 +473,7 @@ export const ScoreComponentsSchema = z
     recentSnow7d: ScoreComponentSchema.describe("25: measured or modelled new snow over the last 7 days (24 in is full marks)."),
     forecast7d: ScoreComponentSchema.describe("20: the blended next-7-day forecast total (20 in is full marks)."),
     snowQuality: ScoreComponentSchema.describe("15: days since the last snow day × the 3-day high temperature × the engine's surface tags."),
-    operatingStatus: ScoreComponentSchema.describe("10: OPEN full, PRE_SEASON and CLOSED_TODAY half, OFF_SEASON and UNKNOWN none."),
+    operatingStatus: ScoreComponentSchema.describe("10: OPEN full, PRE_SEASON and CLOSED_TODAY half, OFF_SEASON and UNKNOWN none. The status as of the scoring run (twice a day), so it can lag `season.operatingStatus`, which is evaluated when the document is built."),
   })
   .register(publicApiRegistry, {
     id: "ScoreComponents",
@@ -515,12 +605,16 @@ export const ResortLightSchema = z
         newSnow48h: z.number().nullable(),
         unit: z.literal("in"),
         source: MeasurementSourceSchema.nullable(),
-        measuredAt: z.string().nullable(),
+        measuredAt: z.string().nullable().describe(MEASURED_AT_DOC),
+        fetchedAt: z.string().nullable().optional().describe(FETCHED_AT_DOC),
+        observedAt: z.string().nullable().optional().describe(OBSERVED_AT_DOC),
+        sourceKind: SourceKindSchema.nullable().optional().describe(SOURCE_KIND_DOC),
       })
       .nullable(),
     rating: ConditionRatingSchema.nullable().describe("The conditions rating (the same value as `snow.rating` on the resort document). A different system from the Snow Score's `score.rating`; the two may disagree."),
     score: ScoreLightSchema.nullable().optional().describe("Today's Snow Score (P7); null before the first scoring run, absent when the table is not served. Components at `/resorts/{slug}/score-components`."),
-    seasonStatus: SeasonStatusSchema,
+    seasonStatus: SeasonStatusSchema.describe("`season.status` of the resort document: `open`, `closed`, or `unknown` when PeakCam has only a projection or no date and no lift feed on file. For a resort with no opening date on file it rests on today's lift feed and can read `unknown` again on a day its lifts do not run."),
+    operatingStatus: ResortStatusSchema.optional().describe("`season.operatingStatus` of the resort document: is the resort running today."),
     camCount: z.number().int(),
     liveCamCount: z.number().int().describe("Cams whose last health check passed."),
   })
@@ -779,6 +873,7 @@ export const AskAnswerSchema = z
   .register(publicApiRegistry, { id: "AskAnswer", description: "A deterministic answer: the tool result the question routed to plus a quotable sentence. No language model is involved." });
 
 export type MeasurementSource = z.infer<typeof MeasurementSourceSchema>;
+export type SourceKindPublic = z.infer<typeof SourceKindSchema>;
 export type Station = z.infer<typeof StationSchema>;
 export type Measurement = z.infer<typeof MeasurementSchema>;
 export type TrendMeasurement = z.infer<typeof TrendMeasurementSchema>;
@@ -1051,8 +1146,9 @@ export const LeaderboardEntrySchema = z
     value: z.number().describe("The ranked number."),
     unit: z.enum(["in", "days"]),
     source: MeasurementSourceSchema,
+    sourceKind: SourceKindSchema.nullable().optional().describe(SOURCE_KIND_DOC),
     station: StationSchema.nullable(),
-    measuredAt: z.string().nullable().describe("ISO instant the value is dated to."),
+    measuredAt: z.string().nullable().describe("ISO instant the value is dated to. `deepest-base`: when PeakCam's sync last read the report (not the reading time). The three season boards: the station's newest day in the count, as a day (the clock part carries no meaning)."),
     detail: z.object({ label: z.string(), value: z.string() }).nullable().describe("A second number for context (base, season total, powder days)."),
   })
   .register(publicApiRegistry, { id: "LeaderboardEntry" });
@@ -1100,16 +1196,10 @@ export const FreshnessTierSchema = z.enum(FRESHNESS_TIERS).register(publicApiReg
     "`live`: ≤ 3 h old from a source that publishes at least hourly (operator feed, NWS / ECCC / BC ASWS observations). `recent`: ≤ 30 h old otherwise, including a daily station reading inside its cadence and a static profile fact. `estimated`: a model value ≤ 30 h old. `stale`: older than 30 h, any source. `unknown`: no value, source or observation time.",
 });
 
-export const ResortStatusSchema = z.enum(RESORT_STATUSES).register(publicApiRegistry, {
-  id: "ResortStatus",
-  description:
-    "Operating status, derived. `OPEN`: a fresh operator feed shows lifts open or scheduled, or a resort-confirmed opening date has passed with no closing date behind it. `CLOSED_TODAY`: inside the season but the operator feed shows every lift closed or on hold. `PRE_SEASON`: a confirmed or projected opening date is still ahead. `OFF_SEASON`: the closing date has passed. `UNKNOWN`: nothing usable on file; the calendar alone never opens a resort.",
-});
-
 export const ConditionFreshnessSchema = z
   .object({
     tier: FreshnessTierSchema,
-    ageHours: z.number().nullable().describe("Hours between the observation and `generatedAt`, one decimal; null for static facts and empty fields."),
+    ageHours: z.number().nullable().describe("Hours between `observedAt` and `generatedAt`, one decimal; null for static facts and empty fields. For the snow-report fields that is the time since PeakCam last read the source, not the age of the station's reading."),
   })
   .register(publicApiRegistry, { id: "ConditionFreshness" });
 
@@ -1118,7 +1208,12 @@ function conditionField<T extends z.ZodTypeAny>(value: T, id: string, descriptio
     .object({
       value: value.nullable().describe("Null when PeakCam has nothing for this field."),
       source: ConditionSourceSchema,
-      observedAt: z.string().nullable().describe("ISO-8601 instant the value was observed or published; null for static facts and empty fields."),
+      observedAt: z
+        .string()
+        .nullable()
+        .describe(
+          "ISO-8601 instant the value was observed or published. For the fields taken from the snow report (`baseDepthIn`, `newSnow24hIn`, `newSnow48hIn`, `sweIn`, `percentOfNormal`, `snowQuality`) it is when PeakCam last read the source (`meta.snowReport.fetchedAt`), not the sensor's reading time; that is `meta.snowReport.observedAt`. Null for static facts and empty fields.",
+        ),
       confidence: z.number().min(0).max(1).describe("0–1: SNOTEL 0.9, other stations 0.8, operator 0.7, profile 0.6, derived 0.6, model 0.5; halved when stale, 0 when unknown."),
       freshness: ConditionFreshnessSchema,
     })
@@ -1201,6 +1296,18 @@ export const ResortConditionsSchema = z
       newestObservationAt: z.string().nullable().describe("The newest `observedAt` across the populated fields."),
       freshness: z.record(ConditionFieldNameSchema, FreshnessTierSchema).describe("Freshness tier per field."),
       sources: z.array(ConditionSourceSchema).describe("Distinct sources used, best first."),
+      snowReport: z
+        .object({
+          source: MeasurementSourceSchema.nullable().describe("The report's feed, the same value as `snow.source` on the resort document."),
+          sourceKind: SourceKindSchema.nullable().optional().describe("The report's kind of evidence: `station` or `model` today. The fields in `data` use the conditions vocabulary (`snotel`, `model`, ...) for the same thing."),
+          fetchedAt: z.string().nullable().describe("ISO-8601 instant PeakCam last read the source. The snow-report fields in `data` carry this instant as their `observedAt`."),
+          observedAt: z.string().nullable().describe(OBSERVED_AT_DOC),
+        })
+        .nullable()
+        .optional()
+        .describe(
+          "Which reading the snow-report fields in `data` rest on. Their freshness tier and `ageHours` measure the time since `fetchedAt` (PeakCam's last read of the source); `observedAt` here is the station reading's own day, null for a model estimate. Null when the resort has no snow report.",
+        ),
     }),
     data: ConditionsContractSchema,
     measuredNow: z.array(MeasuredNowSchema).describe("The station layer's latest reading per station (P3), the same rows as `/resorts/{slug}.measuredNow`."),

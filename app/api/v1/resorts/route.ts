@@ -19,7 +19,7 @@ export async function GET(request?: Request): Promise<Response> {
   const sort = request ? new URL(request.url).searchParams.get("sort") : null;
   if (sort != null && sort !== "name" && sort !== "score") return publicError(400, "invalid_sort", "sort must be `name` or `score`.");
   const catalog = await loadPublicApiCatalog();
-  const body = serializeResortList(catalog.resorts, { now: catalog.now, openings: catalog.openings, scores: catalog.scores ?? null, sort: sort === "score" ? "score" : "name" });
+  const body = serializeResortList(catalog.resorts, { now: catalog.now, openings: catalog.openings, operators: catalog.operatorStatus ?? null, scores: catalog.scores ?? null, sort: sort === "score" ? "score" : "name" });
   return publicJson(body);
 }
 

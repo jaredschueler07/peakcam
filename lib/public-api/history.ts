@@ -13,6 +13,7 @@ import type { ResortWithData } from "@/lib/types";
 import { SITE_URL } from "@/lib/site";
 import { stationMeta } from "@/lib/stations";
 import { QUOTABLE_TIME_ZONE } from "@/lib/quotable";
+import { sourceKindOf } from "@/lib/provenance";
 import {
   MONTH_LABELS,
   baselineNote,
@@ -211,6 +212,7 @@ export function serializeLeaderboard(board: Leaderboard, filters: LeaderboardFil
         value: e.value,
         unit: e.unit,
         source: e.source,
+        sourceKind: sourceKindOf(e.source, e.stationId != null),
         station: e.stationId ? { id: e.stationId, name: meta?.name ?? null, elevationFt: meta?.elevationFt ?? null } : null,
         measuredAt: e.measuredAt,
         detail: e.detail,

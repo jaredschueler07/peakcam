@@ -5,23 +5,26 @@ import type { Cam } from "@/lib/types";
 import { camDisplayName } from "@/lib/cam-name";
 import { cameraPreviews } from "@/lib/cam-preview";
 
-// Small live-cam thumbnail for the map's popup card and bottom sheet — the
+// Small cam thumbnail for the map's popup card and bottom sheet — the
 // "conditions + map + webcam in one view" piece. Previewable cams honor
 // cameraPreviews ordering (`card_preview !== false`, `preview_rank`, health,
 // HTTPS, validated `youtube_id`), cache-busting direct image feeds once per mount.
+// `kind` says what the picture is, never how fresh: "still" is a frame the
+// operator publishes (its age is not known to PeakCam), "preview" a player's
+// poster or a frame PeakCam captured earlier. Neither is called live.
 export function pickPreviewCandidates(
   cams: Cam[],
   cacheBust: number = Date.now(),
-): { cam: Cam; src: string; kind: "live" | "preview" }[] {
+): { cam: Cam; src: string; kind: "still" | "preview" }[] {
   return cameraPreviews(cams).map((p) => {
     if (p.cam.embed_type === "image" && p.label === "Camera still") {
       const sep = p.src.includes("?") ? "&" : "?";
-      return { cam: p.cam, src: `${p.src}${sep}_t=${cacheBust}`, kind: "live" as const };
+      return { cam: p.cam, src: `${p.src}${sep}_t=${cacheBust}`, kind: "still" as const };
     }
     return {
       cam: p.cam,
       src: p.src,
-      kind: p.label === "Camera still" ? ("live" as const) : ("preview" as const),
+      kind: p.label === "Camera still" ? ("still" as const) : ("preview" as const),
     };
   });
 }
@@ -29,7 +32,7 @@ export function pickPreviewCandidates(
 export function pickPreview(
   cams: Cam[],
   cacheBust: number = Date.now(),
-): { cam: Cam; src: string; kind: "live" | "preview" } | null {
+): { cam: Cam; src: string; kind: "still" | "preview" } | null {
   return pickPreviewCandidates(cams, cacheBust)[0] ?? null;
 }
 
@@ -87,7 +90,7 @@ export default function MapCamPreview({
       type="button"
       onClick={onClick}
       className={`group/cam relative block w-full overflow-hidden rounded-[10px] border-[1.5px] border-ink text-left ${className}`}
-      aria-label={`${preview.kind === "live" ? "Live webcam" : "Webcam preview"}: ${camName} at ${resortName} — view resort`}
+      aria-label={`${preview.kind === "still" ? "Webcam still" : "Webcam preview"}: ${camName} at ${resortName} — view resort`}
     >
       {/* Plain <img>: cam hosts are arbitrary external domains (matches CamEmbed). */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -100,13 +103,11 @@ export default function MapCamPreview({
         loading="lazy"
         onError={() => markFailed(preview.src)}
       />
-      {/* Freshness badge — pulsing LIVE only for genuinely-fresh image
-          snapshots; static YouTube thumbnails say "Preview". */}
+      {/* What the picture is, not a freshness claim: an operator still's age
+          is unknown here, so it says "Still" with no pulsing dot; a player's
+          poster or an earlier capture says "Preview". */}
       <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full bg-ink/85 px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-cream-50">
-        {preview.kind === "live" && (
-          <span className="h-1.5 w-1.5 rounded-full bg-alpen motion-safe:animate-livePulse" aria-hidden />
-        )}
-        {preview.kind === "live" ? "Live" : "Preview"}
+        {preview.kind === "still" ? "Still" : "Preview"}
       </span>
       {/* Cam name strip */}
       <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-ink/75 to-transparent px-2 pb-1 pt-3 font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-cream-50">

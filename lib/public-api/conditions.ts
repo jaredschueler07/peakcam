@@ -18,9 +18,9 @@ import {
   buildConditions,
   freshnessMap,
   newestObservation,
+  operatorReportFromRow,
   type ConditionsContract,
   type FieldSource,
-  type OperatorReport,
 } from "@/lib/conditions-contract";
 import { resortLocalDay, resortTimeZone } from "@/lib/resort-timezone";
 import { conditionsStatusSentence } from "@/lib/quotable";
@@ -43,29 +43,8 @@ const num = (v: number | string | null | undefined): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
-/** A `latest_operator_status` row → the contract's operator report. */
-export function operatorReportFromRow(row: OperatorStatusRow | null | undefined): OperatorReport | null {
-  if (!row || !row.observed_at) return null;
-  return {
-    source: row.source,
-    sourceId: row.source_id,
-    observedAt: row.observed_at,
-    liftsOpen: num(row.lifts_open),
-    liftsHold: num(row.lifts_hold),
-    liftsScheduled: num(row.lifts_scheduled),
-    liftsClosed: num(row.lifts_closed),
-    liftsTotal: num(row.lifts_total),
-    trailsOpen: num(row.trails_open),
-    trailsTotal: num(row.trails_total),
-    baseDepthIn: num(row.base_depth_in),
-    surface: row.surface ?? null,
-    openingDate: row.opening_date ?? null,
-    verified: Boolean(row.verified),
-    readings: row.recent?.length
-      ? row.recent.filter((r) => r.observed_at).map((r) => ({ observedAt: r.observed_at, liftsOpen: num(r.lifts_open), liftsScheduled: num(r.lifts_scheduled), liftsTotal: num(r.lifts_total) }))
-      : null,
-  };
-}
+// Moved to lib/conditions-contract.ts so the resort document's season object can read the feed too (audit #10); re-exported for lib/hub-lifts.ts and the tests.
+export { operatorReportFromRow };
 
 const SOURCE_RANK: FieldSource[] = ["snotel", "station:snotel", "station:ghcn", "station:nws", "station:bc_asws", "station:eccc", "operator", "derived", "model", "profile", "none"];
 
@@ -79,7 +58,7 @@ function sourcesUsed(contract: ConditionsContract): FieldSource[] {
 }
 
 /** The contract for one resort, without the envelope (the page and the markdown alternate use this). */
-export function buildResortConditions(resort: ResortWithData, options: ConditionsSerializeOptions = {}): { contract: ConditionsContract; measuredNow: MeasuredNowPublic[]; timeZone: string; localDate: string; now: Date } {
+export function buildResortConditions(resort: ResortWithData, options: ConditionsSerializeOptions = {}): { contract: ConditionsContract; measuredNow: MeasuredNowPublic[]; timeZone: string; localDate: string; now: Date; snow: ReturnType<typeof serializeSnow> } {
   const now = options.now ?? new Date();
   const timeZone = resortTimeZone(resort);
   const localDate = resortLocalDay(resort, now);
@@ -113,7 +92,7 @@ export function buildResortConditions(resort: ResortWithData, options: Condition
     measured: measuredNow.map((m) => ({ role: m.role, source: m.source, observedAt: m.observedAt, snowDepthIn: m.snowDepthIn, tempF: m.tempF, windMph: m.windMph })),
     forecast: blended ? { next48hCm: blended.blend.next48hCm, issuedAt: blended.issuedAt } : null,
   });
-  return { contract, measuredNow, timeZone, localDate, now };
+  return { contract, measuredNow, timeZone, localDate, now, snow };
 }
 
 /** The slice the resort pages and the markdown alternates render: the contract, its sentence and the resort's day. */
@@ -130,7 +109,7 @@ export function resortConditionsView(resort: ResortWithData, options: Conditions
 }
 
 export function serializeConditions(resort: ResortWithData, options: ConditionsSerializeOptions = {}): ResortConditionsPublic {
-  const { contract, measuredNow, timeZone, localDate, now } = buildResortConditions(resort, options);
+  const { contract, measuredNow, timeZone, localDate, now, snow } = buildResortConditions(resort, options);
   return {
     schemaVersion: CONDITIONS_SCHEMA_VERSION,
     schemaUrl: schemaUrl("ResortConditions", options.baseUrl),
@@ -147,6 +126,9 @@ export function serializeConditions(resort: ResortWithData, options: ConditionsS
       newestObservationAt: newestObservation(contract),
       freshness: freshnessMap(contract),
       sources: sourcesUsed(contract),
+      // The snow-report fields carry the sync's write time as observedAt (their tiers measure "time since last
+      // checked"); this block says which reading they rest on. Additive; schemaVersion stays 1.0.0.
+      snowReport: snow ? { source: snow.source, sourceKind: snow.sourceKind ?? null, fetchedAt: snow.reportedAt, observedAt: snow.observedAt ?? null } : null,
     },
     data: contract,
     measuredNow,

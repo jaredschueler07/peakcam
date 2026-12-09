@@ -92,7 +92,13 @@ test("inches and sourceLabel", () => {
   assert.equal(inches(0.25), "0.3 in.");
   assert.equal(sourceLabel("snotel"), "SNOTEL");
   assert.equal(sourceLabel("open_meteo"), "model estimate");
-  assert.equal(sourceLabel("pipeline"), "model estimate");
+  // audit #5: only Open-Meteo is a "model estimate". The pipeline blend has its own
+  // label (the one lib/score.ts already uses) and an unrecognised source says so.
+  assert.equal(sourceLabel("pipeline"), "PeakCam blend");
+  assert.equal(sourceLabel("manual"), "resort-reported");
+  assert.equal(sourceLabel(null), "source unknown");
+  assert.equal(sourceLabel(undefined), "source unknown");
+  assert.equal(sourceLabel("something-new" as Parameters<typeof sourceLabel>[0]), "source unknown");
   assert.equal(sourceLabel("resort"), "resort-reported");
 });
 
@@ -223,30 +229,61 @@ test("resort sentence for a SNOTEL resort with station details", () => {
   });
   assert.equal(
     q.text,
-    "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station (Hoosier Pass, 11,400 ft) reports 1 in. of new snow in 24 h, 3 in. in 48 h, base 12 in., snowpack 85% of normal.",
+    "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station's latest daily reading (Hoosier Pass, 11,400 ft) shows 1 in. of new snow in 24 h, 3 in. in 48 h, base 12 in., snowpack 85% of normal.",
   );
   assert.equal(q.asOf, "2026-10-18T12:00:00.000Z");
   assert.equal(q.href, undefined);
 });
 
+// audit #4: "As of" is when PeakCam last read the station. The reading is the
+// station's once-a-day value and is named by its own day when the report
+// carries one (snow_report.observed_date, lib/provenance.ts).
+test("resort sentence names the reading by its own day and never credits the sync time to the sensor", () => {
+  const known = resortSentence(makeResort("Snowbird", { updated_at: "2026-12-09T00:16:00Z", observed_date: "2026-12-07", new_snow_24h: 0, new_snow_48h: 0, base_depth: 34, swe_in: 8, pct_of_normal: 107 }), NOW, {
+    station: { name: "Snowbird", elevationFt: 9170 },
+  });
+  assert.equal(
+    known.text,
+    "As of 5:16 p.m. MT Dec 8, the Snowbird SNOTEL station's latest daily reading (Dec 7; Snowbird, 9,170 ft) shows 0 in. of new snow in 24 h, 0 in. in 48 h, base 34 in., snowpack 107% of normal.",
+  );
+  assert.equal(known.asOf, "2026-12-09T00:16:00.000Z", "the data clock is still the report's updated_at");
+
+  // Day known, station not in the table: the day alone.
+  const noStation = resortSentence(makeResort("Snowbird", { updated_at: "2026-12-09T00:16:00Z", observed_date: "2026-12-07" }), NOW);
+  assert.match(noStation.text, /^As of 5:16 p\.m\. MT Dec 8, the Snowbird SNOTEL station's latest daily reading \(Dec 7\) shows 1 in\. of new snow in 24 h/);
+
+  // Day unknown: the station alone, as before.
+  const unknownDay = resortSentence(makeResort("Snowbird", { updated_at: "2026-12-09T00:16:00Z" }), NOW, { station: { name: "Snowbird", elevationFt: 9170 } });
+  assert.match(unknownDay.text, /latest daily reading \(Snowbird, 9,170 ft\) shows /);
+
+  for (const q of [known, noStation, unknownDay]) assert.doesNotMatch(q.text, /station (\([^)]*\) )?(reports|measures)|Measured/);
+
+  // A model row never gets a reading day, even if one is on the report.
+  const model = resortSentence(makeResort("Apex", { source: "open_meteo", observed_date: "2026-12-07" }), NOW);
+  assert.doesNotMatch(model.text, /Dec 7|daily reading/);
+  // Nor does a SNOTEL-labelled report on a resort with no station.
+  const orphan = resortSentence(makeResort("Orphan", { observed_date: "2026-12-07" }, { snotel_station_id: null }), NOW);
+  assert.doesNotMatch(orphan.text, /Dec 7/);
+});
+
 test("resort sentence omits the station parenthetical when the station is unknown", () => {
   const q = resortSentence(makeResort("Breckenridge", {}), NOW);
-  assert.match(q.text, /^As of 6:00 a\.m\. MT Oct 18, the Breckenridge SNOTEL station reports 1 in\. of new snow in 24 h/);
+  assert.match(q.text, /^As of 6:00 a\.m\. MT Oct 18, the Breckenridge SNOTEL station's latest daily reading shows 1 in\. of new snow in 24 h/);
   assert.doesNotMatch(q.text, /\(/);
 });
 
 test("resort sentence drops null fields instead of printing them", () => {
   const q = resortSentence(makeResort("Breckenridge", { new_snow_48h: null, base_depth: null, pct_of_normal: null }), NOW);
-  assert.equal(q.text, "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station reports 1 in. of new snow in 24 h.");
+  assert.equal(q.text, "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station's latest daily reading shows 1 in. of new snow in 24 h.");
 
   const only48 = resortSentence(makeResort("Breckenridge", { new_snow_24h: null, base_depth: null, pct_of_normal: null }), NOW);
-  assert.equal(only48.text, "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station reports 3 in. of new snow in 48 h.");
+  assert.equal(only48.text, "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station's latest daily reading shows 3 in. of new snow in 48 h.");
 
   const empty = resortSentence(
     makeResort("Breckenridge", { new_snow_24h: null, new_snow_48h: null, base_depth: null, pct_of_normal: null }),
     NOW,
   );
-  assert.equal(empty.text, "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station has no readings in its latest report.");
+  assert.equal(empty.text, "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station's latest daily reading has no values.");
 });
 
 test("resort sentence suppresses percent-of-normal below 2 in. SWE, outside 10–300, and for model rows", () => {
@@ -282,6 +319,73 @@ test("resort sentence for a model resort says so and never claims a station", ()
   assert.doesNotMatch(q.text, /SNOTEL/);
 });
 
+// review r4-2: with no report yet the sentence names an opening date only while it is ahead, and "ahead" was
+// judged on US Pacific's day. A resort that is handed over with its location is judged on its own day, the
+// one its status chip uses; the catalogue sentences, which carry no location, keep US Pacific.
+test("resort sentence with no report: an opening is ahead or passed on the resort's own calendar day", () => {
+  const VERMONT = { state: "VT", country: "US", lat: 43.6, lng: -72.8 };
+  const ALASKA = { state: "AK", country: "US", lat: 60.97, lng: -149.1 };
+  // 01:00 EST on Dec 10 (22:00 PST on Dec 9): a projection for Dec 9 has passed in Vermont.
+  const lateEvening = new Date("2026-12-10T06:00:00Z");
+  const projected = { opening: makeOpening("id-killington", "2026-12-09") };
+  assert.equal(resortSentence(makeResort("Killington", null, VERMONT), lateEvening, projected).text, "No snow report yet this season for Killington.");
+  assert.equal(resortSentence(makeResort("Killington", null), lateEvening, projected).text, "No snow report yet this season for Killington; projected opening Dec 9.", "no location: US Pacific, as before");
+  // 23:30 AKST on Nov 27 (00:30 PST on Nov 28): an opening confirmed for Nov 27 is still today in Alaska.
+  const lastHour = new Date("2026-11-28T08:30:00Z");
+  const confirmed = { opening: makeOpening("id-alyeska", null, "2026-11-27") };
+  assert.equal(resortSentence(makeResort("Alyeska", null, ALASKA), lastHour, confirmed).text, "No snow report yet this season for Alyeska; opening Nov 27.");
+  assert.equal(resortSentence(makeResort("Alyeska", null), lastHour, confirmed).text, "No snow report yet this season for Alyeska.", "no location: US Pacific, as before");
+});
+
+// review fix-2: that guard asked for a state AND a country AND a longitude, so a resort handed over with only
+// its state or only its country was judged on US Pacific's day, and `typeof NaN === "number"` let a row with
+// no usable location through to the longitude fallback (America/New_York). Any one of the three places the
+// resort now, and NaN is not a longitude.
+test("resort sentence with no report: a state, a country or a finite longitude is enough for the resort's own day; NaN is no location", () => {
+  // 01:00 EST and 03:00 in Santiago on Dec 10, 22:00 PST on Dec 9: a projection for Dec 9 has passed in
+  // Vermont and in Chile, and is still ahead on US Pacific's day.
+  const now = new Date("2026-12-10T06:00:00Z");
+  const projected = { opening: makeOpening("id-test", "2026-12-09") };
+  const sentence = (location: Partial<QuotableResort>) => resortSentence(makeResort("Test", null, location), now, projected).text;
+  const PASSED = "No snow report yet this season for Test.";
+  const AHEAD = "No snow report yet this season for Test; projected opening Dec 9.";
+  // The reviewer's three cases.
+  assert.equal(sentence({ state: "VT", lng: -72.8 }), PASSED, "a state without a country");
+  assert.equal(sentence({ country: "CL", lng: -70.13 }), PASSED, "a country without a state");
+  assert.equal(sentence({ state: "", country: "", lng: NaN }), AHEAD, "blank codes and a NaN longitude: no location, US Pacific");
+  // Any one of the three alone is enough.
+  assert.equal(sentence({ state: "VT" }), PASSED, "a state alone");
+  assert.equal(sentence({ country: "CL" }), PASSED, "a country alone");
+  assert.equal(sentence({ lng: -72.8 }), PASSED, "a finite longitude alone (eastern US)");
+  assert.equal(sentence({ state: "VT", lng: NaN }), PASSED, "the state still places it when the longitude is NaN");
+  // Nothing usable: US Pacific, as for the catalogue sentences.
+  for (const none of [{}, { lng: NaN }, { lat: 44, lng: Infinity }, { state: " ", country: "" }]) {
+    assert.equal(sentence(none), AHEAD, `no location ${JSON.stringify(none)}`);
+  }
+  // A code the tables do not know, with no longitude to place it, is US Pacific too: never the eastern default.
+  assert.equal(sentence({ state: "ZZ" }), AHEAD);
+  assert.equal(sentence({ state: "ZZ", country: "ZZ", lng: NaN }), AHEAD);
+});
+
+// review r1-7: the last branch of resortSentence() was "everything that is not SNOTEL or resort-reported is a
+// weather-model estimate". sourceLabel() already names a pipeline row "PeakCam blend" and anything else
+// "source unknown"; the sentence has to agree with it.
+test("resort sentence: a pipeline blend and an unrecognised source are named for what they are, never as a model", () => {
+  const numbers = { new_snow_24h: 2, new_snow_48h: 2, base_depth: 76, updated_at: "2026-10-18T13:28:42Z" };
+  const blend = resortSentence(makeResort("Lagunillas", { ...numbers, source: "pipeline" }), NOW);
+  assert.equal(blend.text, "As of 7:28 a.m. MT Oct 18, the PeakCam blend for Lagunillas puts 2 in. of new snow in 24 h, 2 in. in 48 h, base 76 in.");
+  const unknown = resortSentence(makeResort("Lagunillas", { ...numbers, source: "mystery" as SnowReport["source"] }), NOW);
+  assert.equal(unknown.text, "As of 7:28 a.m. MT Oct 18, the latest report for Lagunillas has 2 in. of new snow in 24 h, 2 in. in 48 h, base 76 in. (source unknown).");
+  const empty = { new_snow_24h: null, new_snow_48h: null, base_depth: null, pct_of_normal: null, updated_at: "2026-10-18T13:28:42Z" };
+  assert.equal(resortSentence(makeResort("Lagunillas", { ...empty, source: "pipeline" }), NOW).text, "As of 7:28 a.m. MT Oct 18, the PeakCam blend for Lagunillas has no readings in its latest run.");
+  assert.equal(resortSentence(makeResort("Lagunillas", { ...empty, source: "mystery" as SnowReport["source"] }), NOW).text, "As of 7:28 a.m. MT Oct 18, the latest report for Lagunillas has no readings (source unknown).");
+  for (const q of [blend, unknown]) assert.doesNotMatch(q.text, /weather-model|model estimate|SNOTEL|measured/);
+  // The words are sourceLabel()'s own, and the Open-Meteo sentence is the only one that says "weather-model".
+  assert.ok(blend.text.includes(sourceLabel("pipeline")) && unknown.text.includes(sourceLabel("mystery" as SnowReport["source"])));
+  assert.match(resortSentence(makeResort("Lagunillas", { ...numbers, source: "open_meteo" }), NOW).text, /^As of 7:28 a\.m\. MT Oct 18, a weather-model estimate for Lagunillas puts /);
+  assert.equal(resortSentence(makeResort("Lagunillas", { ...empty, source: "open_meteo" }), NOW).text, "As of 7:28 a.m. MT Oct 18, the weather-model estimate for Lagunillas has no readings in its latest run.");
+});
+
 test("resort sentence with no report names the opening date when one is ahead", () => {
   const projected = resortSentence(makeResort("Breckenridge", null), NOW, {
     opening: makeOpening("id-breckenridge", "2026-11-07"),
@@ -299,6 +403,27 @@ test("resort sentence with no report names the opening date when one is ahead", 
   assert.equal(past.text, "No snow report yet this season for Copper.");
   const none = resortSentence(makeResort("Copper", null), NOW);
   assert.equal(none.text, "No snow report yet this season for Copper.");
+});
+
+// audit #10: these readers looked at confirmed_open / projected_open themselves, so a resort whose lift feed had
+// already opened the season (resort_openings.feed_open) was still named as an upcoming opening.
+test("a resort the lift feed has already opened is not an upcoming opening, on the home sentence or its own", () => {
+  const resorts = [makeResort("Aspen Mountain", null), makeResort("Vail", null), makeResort("Keystone", null), makeResort("Copper", null)];
+  const early = { ...makeOpening("id-aspen-mountain", "2026-10-24"), feed_open: "2026-10-17" }; // projected ahead, lifts already ran
+  const beforeConfirmed = { ...makeOpening("id-vail", null, "2026-10-23"), feed_open: "2026-10-16" }; // confirmed ahead, lifts already ran
+  const sameDay = { ...makeOpening("id-keystone", null, "2026-10-18"), feed_open: "2026-10-18" }; // opens today as announced
+  const plain = makeOpening("id-copper", "2026-10-30");
+  // NOW is Oct 18 on the Pacific day.
+  assert.deepEqual(upcomingOpenings([early, beforeConfirmed, sameDay, plain], resorts, NOW).map((o) => [o.slug, o.date, o.confirmed]), [
+    ["keystone", "2026-10-18", true],
+    ["copper", "2026-10-30", false],
+  ]);
+  // Without the feed day both are listed, as before.
+  assert.deepEqual(upcomingOpenings([makeOpening("id-aspen-mountain", "2026-10-24"), makeOpening("id-vail", null, "2026-10-23")], resorts, NOW).map((o) => o.slug), ["vail", "aspen-mountain"]);
+
+  assert.equal(resortSentence(makeResort("Aspen Mountain", null), NOW, { opening: early }).text, "No snow report yet this season for Aspen Mountain.");
+  assert.equal(resortSentence(makeResort("Vail", null), NOW, { opening: beforeConfirmed }).text, "No snow report yet this season for Vail.");
+  assert.equal(resortSentence(makeResort("Keystone", null), NOW, { opening: sameDay }).text, "No snow report yet this season for Keystone; opening Oct 18.");
 });
 
 // ── Percent of normal (Sprint 9) ─────────────────────────────

@@ -10,6 +10,6 @@ export const revalidate = 900;
 
 export async function GET(): Promise<Response> {
   const catalog = await loadPublicApiCatalog();
-  const list = serializeResortList(catalog.resorts, { now: catalog.now, openings: catalog.openings });
+  const list = serializeResortList(catalog.resorts, { now: catalog.now, openings: catalog.openings, operators: catalog.operatorStatus ?? null });
   return new Response(indexMarkdown(list), { headers: markdownPageHeaders(`${SITE_URL}/`) });
 }

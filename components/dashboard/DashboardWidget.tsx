@@ -9,6 +9,8 @@ import { isOffSeason } from "@/lib/map-utils";
 import { CONDITIONS_LABEL, conditionsText } from "@/lib/rating-labels";
 import { isModelEstimate } from "@/lib/snow-source";
 import { ModelBadge } from "@/components/ui/ModelBadge";
+import { publishablePctOfNormal } from "@/lib/resort-copy";
+import { camLive, dashboardCamBadge } from "@/lib/cam-health";
 import type { Cam, ConditionRating, ResolvedWidget, Resort, SnowReport, WidgetConfig } from "@/lib/types";
 
 const conditionColors: Record<ConditionRating, { bg: string; text: string; border: string; label: string }> = {
@@ -144,6 +146,14 @@ function AutoCamFeed({
       : cam.embed_url ?? null;
 
   const showStill = Boolean(preview) && !imgFailed;
+  // "Live" and its pulsing dot need a passed health check and a still that did not fail (audit #9).
+  const badge = dashboardCamBadge({
+    playerMounted: shouldMountYoutube || shouldMountGenericIframe,
+    health: camLive(cam),
+    stillFailed: imgFailed,
+    stillShown: showStill,
+    refreshingStill: isLiveSnapshot,
+  });
   const stillSrc = preview
     ? isLiveSnapshot
       ? appendCacheBust(preview.src, tick)
@@ -197,14 +207,12 @@ function AutoCamFeed({
         </div>
       )}
 
-      <span className="absolute left-2 top-2 z-10 inline-flex items-center gap-1 rounded-full bg-ink/85 px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-cream-50 border border-cream-50/15">
-        <span className="h-1.5 w-1.5 rounded-full bg-alpen animate-livePulse" aria-hidden />
-        {shouldMountYoutube || shouldMountGenericIframe
-          ? "Live"
-          : isLiveSnapshot
-            ? "Auto"
-            : "Preview"}
-      </span>
+      {badge && (
+        <span className="absolute left-2 top-2 z-10 inline-flex items-center gap-1 rounded-full bg-ink/85 px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-cream-50 border border-cream-50/15">
+          {badge === "live" && <span className="h-1.5 w-1.5 rounded-full bg-alpen motion-safe:animate-[livePulse_2s_ease-in-out_infinite]" aria-hidden />}
+          {badge === "live" ? "Live" : badge === "still" ? "Still" : "Preview"}
+        </span>
+      )}
 
       {showLabel && (
         <div className="absolute inset-x-0 bottom-0 z-10 min-w-0 bg-gradient-to-t from-ink/85 via-ink/40 to-transparent px-2.5 pb-1.5 pt-5">
@@ -239,7 +247,8 @@ function ZeroCamFallback({
   const metrics: Array<{ label: string; value: string }> = [];
   if (snow?.new_snow_48h != null) metrics.push({ label: "48h", value: `${snow.new_snow_48h}"` });
   if (snow?.swe_in != null) metrics.push({ label: "SWE", value: `${snow.swe_in}"` });
-  if (snow?.pct_of_normal != null) metrics.push({ label: "Normal", value: `${Math.round(snow.pct_of_normal)}%` });
+  const pctNormal = publishablePctOfNormal(snow, Boolean(resort.snotel_station_id));
+  if (pctNormal != null) metrics.push({ label: "Normal", value: `${Math.round(pctNormal)}%` });
   if (resort.elevation_summit_ft) {
     metrics.push({ label: "Summit", value: `${resort.elevation_summit_ft.toLocaleString()}'` });
   } else if (typeof resort.lat === "number" && typeof resort.lng === "number") {

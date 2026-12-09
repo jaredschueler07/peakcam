@@ -16,6 +16,7 @@ import { isOffSeason, OFF_SEASON_COLOR } from "@/lib/map-utils";
 import { CONDITIONS_LABEL, conditionsTitle } from "@/lib/rating-labels";
 import { isModelEstimate } from "@/lib/snow-source";
 import { ModelBadge } from "@/components/ui/ModelBadge";
+import { publishablePctOfNormal } from "@/lib/resort-copy";
 import { trackResortCardClick } from "@/lib/posthog";
 
 const CamLightbox = dynamic(() => import("@/components/cam/CamLightbox").then(module => module.CamLightbox), { ssr: false });
@@ -95,7 +96,7 @@ export function SummitResortCard({ resort, favorited, onToggleFavorite, animate 
   const [offSeason] = useState(() => isOffSeason(resort.lat, new Date()));
   const isFresh = !offSeason && snow24h >= 8;
   const cond = resort.cond_rating ? conditionColors[resort.cond_rating] : null;
-  const pctNormal = snow?.pct_of_normal;
+  const pctNormal = publishablePctOfNormal(snow, Boolean(resort.snotel_station_id));
   const trend = snow?.trend_7d as SnowTrend | null;
   const outlook = snow?.outlook as SnowOutlook | null;
   const hasSnowForecast = hasFreshSnowForecast(snow, forecastTime ?? NaN) && !offSeason;

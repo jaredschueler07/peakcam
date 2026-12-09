@@ -71,7 +71,7 @@ const FAQ: Array<{ question: string; answer: string }> = [
   {
     question: "How do opening-day alerts work?",
     answer:
-      "Pick your resorts in the form below and tick “email me the morning a selected resort opens”. The morning a resort's confirmed opening date arrives, PeakCam sends one email with links to its live cams and snow report. It is free, needs no account, and the same one-click unsubscribe covers it; your fresh-snow powder alerts for those resorts keep working all season.",
+      "Pick your resorts in the form below and tick “email me the morning a selected resort opens”. The morning a resort's confirmed opening date arrives, PeakCam sends one email with links to its live cams and snow report; if the resort's lift feed shows a sustained day of lifts running before any confirmed date, the email goes out that same day instead. A projected date alone never sends one. It is free, needs no account, and the same one-click unsubscribe covers it; your fresh-snow powder alerts for those resorts keep working all season.",
   },
 ];
 
@@ -156,7 +156,8 @@ export default async function OpeningDatesPage() {
         </p>
 
         {/* Season-aware note: pre-season the whole table is projections and
-            says so; in season it points at who is already spinning. */}
+            says so; in season it says Open means the season has started, not
+            that lifts are running today (a resort can be closed midweek). */}
         <aside
           className={`mt-6 flex items-start gap-3 rounded-[18px] border-[1.5px] border-ink px-5 py-3 text-sm shadow-stamp ${
             preSeason ? "bg-fair text-ink" : "pc-on-ink bg-forest text-cream-50"
@@ -168,8 +169,9 @@ export default async function OpeningDatesPage() {
           <p className="min-w-0">
             {preSeason ? (
               <>
-                A date is a projection until the resort confirms it; confirmed dates are marked and are the only ones
-                that trigger an opening-day email. We re-check announcements weekly through November
+                A date is a projection until the resort confirms it, and confirmed dates are marked. An opening-day
+                email goes out the morning a confirmed date arrives, or the same day a resort&apos;s lift feed first
+                shows a sustained day of lifts running; never on a projection alone. We re-check announcements weekly through November
                 {next ? (
                   <>
                     {" "}
@@ -183,8 +185,8 @@ export default async function OpeningDatesPage() {
               </>
             ) : (
               <>
-                The season is on: resorts marked <strong className="font-bold">Open</strong> are spinning lifts today —
-                check the cams — and the rest are listed by their announced or projected date.
+                The season is on: resorts marked <strong className="font-bold">Open</strong> have started their season.
+                Check a resort&apos;s page for today&apos;s lifts; the rest are listed by their announced or projected date.
               </>
             )}
           </p>
@@ -200,8 +202,9 @@ export default async function OpeningDatesPage() {
 
         <p className="mt-4 text-xs text-bark">
           Projections come from OnTheSnow&apos;s projected-openings list and the resorts&apos; own stated targets;
-          confirmed dates link to the announcement. A projection can move with the weather — only a confirmed date
-          triggers an opening-day email.
+          confirmed dates link to the announcement. A projection can move with the weather, and a projection alone
+          never triggers an opening-day email: a confirmed date does, and so does the first sustained day of lifts
+          running on a resort&apos;s lift feed.
         </p>
 
         <OpeningDatesByState states={states} />

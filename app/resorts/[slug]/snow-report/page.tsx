@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import {
   getAllResortSlugs,
   getLatestOperatorStatusIndex,
+  getLatestSnowpackDays,
   getResortBySlug,
   getResortElevationFt,
   getResortOpenings,
@@ -13,13 +14,15 @@ import {
   getUserConditions,
 } from "@/lib/supabase";
 import { resortConditionsView } from "@/lib/public-api/conditions";
+import { projectionPassed } from "@/lib/conditions-contract";
 import { StatusChip } from "@/components/resort/StatusChip";
 import { FreshnessLabels } from "@/components/resort/FreshnessLabels";
 import { getWeatherForecast } from "@/lib/weather";
 import { getOpenMeteoForecast } from "@/lib/open-meteo";
 import { formatMountainTime, resortSentence, sourceLabel } from "@/lib/quotable";
 import { stationFor } from "@/lib/stations";
-import { publishablePctOfNormal, stateLabel } from "@/lib/resort-copy";
+import { reportObservedDate, withObservedDate } from "@/lib/provenance";
+import { pctOfNormalNullText, pctOfNormalStatus, stateLabel } from "@/lib/resort-copy";
 import { breadcrumbListLd, resortBreadcrumb, resortTabMarkdownPath, resortTabPath, resortTabUrl, snowReportTitle } from "@/lib/resort-pages";
 import { formatFeet } from "@/lib/resort-profile";
 import { SITE_URL } from "@/lib/site";
@@ -49,7 +52,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const pageUrl = resortTabUrl(slug, "snow-report");
   const station = stationFor(resort);
   const description = station
-    ? `${resort.name} snow report with base depth, new snow and snow water equivalent measured at the ${station.name} NRCS station, a 7-day history, the forecast and on-mountain reports, each dated to its reading.`
+    ? `${resort.name} snow report with base depth, new snow and snow water equivalent measured at the ${station.name} NRCS station, a 7-day history, the forecast and on-mountain reports, each dated.`
     : `${resort.name} snow report: base depth, new snow and a 7-day history as weather-model estimates (no NRCS station here), with the forecast and on-mountain reports, each dated.`;
   const title = snowReportTitle(resort.name, Boolean(station));
   return {
@@ -91,7 +94,9 @@ const TD = "px-3 py-2 text-[15px] text-ink";
 
 export default async function ResortSnowReportPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const resort = await getResortBySlug(slug);
+  // The station reading's own day rides on the report (lib/provenance.ts). The day read never rejects; without it the copy below drops the day.
+  const [loaded, snowpackDays] = await Promise.all([getResortBySlug(slug), getLatestSnowpackDays()]);
+  const resort = loaded && withObservedDate(loaded, snowpackDays);
   if (!resort) return notFound();
 
   const isUS = resort.country === "US";
@@ -130,8 +135,10 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
     ...(dateModified ? { dateModified } : {}),
   };
 
-  const pct = snow ? publishablePctOfNormal(snow, Boolean(resort.snotel_station_id)) : null;
-  const measuredAt = snow ? formatMountainTime(snow.updated_at) : "";
+  const pct = pctOfNormalStatus(snow, Boolean(resort.snotel_station_id));
+  // updated_at is when the sync last read the source, not when the station took the reading.
+  const checkedAt = snow ? formatMountainTime(snow.updated_at) : "";
+  const readingDay = snow ? reportObservedDate(snow, Boolean(resort.snotel_station_id)) : null;
   const source = snow ? sourceLabel(snow.source) : "";
   const rows: Array<{ label: string; value: string }> = snow
     ? [
@@ -139,7 +146,7 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
         { label: "New snow, 24 h", value: inches(snow.new_snow_24h) },
         { label: "New snow, 48 h", value: inches(snow.new_snow_48h) },
         { label: "Snow water equivalent", value: inches(snow.swe_in) },
-        { label: "Percent of normal", value: pct == null ? "—" : `${pct}%` },
+        { label: "Percent of normal", value: pct.pct == null ? pctOfNormalNullText(pct.status, "—") : `${pct.pct}%` },
       ]
     : [];
 
@@ -160,7 +167,7 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
           <FreshnessSentence segments={freshness.segments} />
           {conditions.contract.status.value && (
             <p className="mt-3 flex flex-wrap items-center gap-3">
-              <StatusChip status={conditions.contract.status.value} sentence={conditions.sentence} source={conditions.contract.status.source} liftDayState={conditions.contract.liftDay?.state} />
+              <StatusChip status={conditions.contract.status.value} sentence={conditions.sentence} source={conditions.contract.status.source} liftDayState={conditions.contract.liftDay?.state} projectionPassed={projectionPassed(conditions.contract, conditions.localDate)} />
               <span className="text-sm text-bark-dk">{conditions.sentence}</span>
             </p>
           )}
@@ -180,8 +187,14 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
             <>
               <p className="mt-2 text-sm text-bark">
                 Source: {source}
-                {station && snow.source === "snotel" ? ` (${station.name}${station.elevationFt != null ? `, ${formatFeet(station.elevationFt)}` : ""})` : ""}. Measured{" "}
-                <time dateTime={snow.updated_at}>{measuredAt}</time>.
+                {station && snow.source === "snotel" ? ` (${station.name}${station.elevationFt != null ? `, ${formatFeet(station.elevationFt)}` : ""})` : ""}.{" "}
+                {readingDay && (
+                  <>
+                    Daily reading for <time dateTime={readingDay}>{day(readingDay)}</time>;{" "}
+                  </>
+                )}
+                {snow.source === "open_meteo" ? "Estimate read" : readingDay ? "last checked" : "Last checked"}{" "}
+                <time dateTime={snow.updated_at}>{checkedAt}</time>.
               </p>
               <div className="mt-4 overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp-sm">
                 <table className="w-full border-collapse">
@@ -190,7 +203,7 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
                       <th scope="col" className={TH}>Measure</th>
                       <th scope="col" className={TH}>Value</th>
                       <th scope="col" className={TH}>Source</th>
-                      <th scope="col" className={TH}>Measured</th>
+                      <th scope="col" className={TH}>Last checked</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -199,7 +212,7 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
                         <th scope="row" className={`${TD} font-bold`}>{row.label}</th>
                         <td className={`${TD} font-mono`}>{row.value}</td>
                         <td className={`${TD} text-bark`}>{source}</td>
-                        <td className={`${TD} text-bark`}><time dateTime={snow.updated_at}>{measuredAt}</time></td>
+                        <td className={`${TD} text-bark`}><time dateTime={snow.updated_at}>{checkedAt}</time></td>
                       </tr>
                     ))}
                   </tbody>
@@ -216,7 +229,7 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
           <h2 id="history-heading" className="font-display text-2xl font-black tracking-[-0.01em] text-ink">
             Last {history.length || 7} days
           </h2>
-          <HistoryTable rows={history} />
+          <HistoryTable rows={history} hasStation={Boolean(station)} />
         </section>
 
         <section aria-labelledby="forecast-heading">
@@ -256,8 +269,8 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
                 {resort.name} has no NRCS telemetry station, so depth and new-snow figures are weather-model estimates (Open-Meteo), refreshed every six hours. They are a good storm signal, not a ground measurement.
               </>
             )}{" "}
-            <Link href="/methodology#snotel" className="font-bold text-ink underline-offset-2 hover:underline">
-              How PeakCam reads the sensors
+            <Link href={station ? "/methodology#snotel" : "/methodology#limits"} className="font-bold text-ink underline-offset-2 hover:underline">
+              {station ? "How PeakCam reads the sensors" : "How PeakCam covers resorts without a station"}
             </Link>
             .
           </p>
@@ -268,9 +281,10 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
   );
 }
 
-function HistoryTable({ rows }: { rows: SnowHistoryRow[] }) {
+function HistoryTable({ rows, hasStation }: { rows: SnowHistoryRow[]; hasStation: boolean }) {
   if (!rows.length) {
-    return <p className="mt-3 text-[15.5px] text-ink">No daily station history stored for this resort yet.</p>;
+    // A resort with no station has no station history to wait for: its rows are model estimates.
+    return <p className="mt-3 text-[15.5px] text-ink">{hasStation ? "No daily station history stored for this resort yet." : "No daily model estimates stored for this resort yet."}</p>;
   }
   const station = rows[0].station_id;
   return (

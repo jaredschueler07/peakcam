@@ -20,8 +20,12 @@ export function sourceLabel(source: SnowReportSource | null | undefined): string
     case "manual":
     case "resort":
       return "resort-reported";
-    default:
+    case "open_meteo":
       return "model estimate";
+    case "pipeline":
+      return "PeakCam blend";
+    default:
+      return "source unknown";
   }
 }
 

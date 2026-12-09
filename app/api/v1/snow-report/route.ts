@@ -19,7 +19,7 @@ export async function GET(request: Request): Promise<Response> {
   const state = url.searchParams.get("state");
   if (state != null && (state.length === 0 || state.length > 40)) return publicError(400, "invalid_state", "state must be 1–40 characters.");
   const catalog = await loadPublicApiCatalog();
-  const body = serializeSnowReportList(catalog.resorts, { sort: sortRaw, state }, { now: catalog.now, openings: catalog.openings, scores: catalog.scores ?? null });
+  const body = serializeSnowReportList(catalog.resorts, { sort: sortRaw, state }, { now: catalog.now, openings: catalog.openings, operators: catalog.operatorStatus ?? null, scores: catalog.scores ?? null });
   return publicJson(body);
 }
 

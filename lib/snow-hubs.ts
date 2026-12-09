@@ -10,6 +10,7 @@ import type { ResortWithData, SnowReportSource } from "./types";
 import { LEADERBOARD_KINDS } from "./leaderboards";
 import { listHubs, resolveHub, type Hub, type HubResortLike, type RegionGroup, type StateGroup } from "./hubs";
 import { formatMountainTime, inches, latestUpdatedAt, sourceLabel, type Quotable, type QuotableSegment } from "./quotable";
+import { publishablePctOfNormal } from "./resort-copy";
 import { stationMeta } from "./stations";
 import { SITE_URL } from "./site";
 import { PUBLIC_API_ATTRIBUTION } from "./public-api/headers";
@@ -77,7 +78,7 @@ export function measuredRow(r: ResortWithData, lifts: HubLiftsIndex = {}): Measu
     baseIn: num(snow?.base_depth),
     new24In: num(snow?.new_snow_24h),
     new48In: num(snow?.new_snow_48h),
-    pctOfNormal: snow?.source === "snotel" ? num(snow.pct_of_normal) : null,
+    pctOfNormal: publishablePctOfNormal(snow, Boolean(r.snotel_station_id)),
     source: snow?.source ?? null,
     stationId,
     stationName: stationId ? (stationMeta(stationId)?.name ?? null) : null,
@@ -184,7 +185,7 @@ export function snowHubTitle(hub: Hub, count: number): string {
 
 export function snowHubDescription(hub: Hub, page: Pick<SnowHubPage, "count" | "reported" | "rows">): string {
   const lead = page.rows.find((r) => r.baseIn != null && r.baseIn > 0);
-  const head = `Today's snow report for every ${hub.label} ski resort PeakCam tracks (${page.count}): base depth and new snow from NRCS SNOTEL stations where one exists, weather-model estimates elsewhere, each dated to its reading.`;
+  const head = `Today's snow report for every ${hub.label} ski resort PeakCam tracks (${page.count}): base depth and new snow from NRCS SNOTEL stations where one exists, weather-model estimates elsewhere, each dated to its latest check.`;
   return lead ? `${head} Deepest base right now: ${lead.name}, ${inches(lead.baseIn!)}.` : head;
 }
 
@@ -207,7 +208,7 @@ export function snowHubMarkdown(page: SnowHubPage, baseUrl: string = SITE_URL): 
     "",
     page.sentence.text,
     "",
-    "| # | Resort | Base | New 24 h | New 48 h | % of normal | Source | Dated | Live cams | Lifts open (operator feed) |",
+    "| # | Resort | Base | New 24 h | New 48 h | % of normal | Source | Dated | Cams | Lifts open (operator feed) |",
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   page.rows.forEach((r, i) => {

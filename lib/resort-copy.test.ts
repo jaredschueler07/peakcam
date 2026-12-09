@@ -5,6 +5,9 @@ import {
   buildResortFaq,
   buildResortMetaDescription,
   buildResortSchemaDescription,
+  pctOfNormalStatus,
+  ratingBasisLine,
+  reportRatingBasis,
 } from "./resort-copy";
 import type { ResortWithData, SnowReport, Cam } from "./types";
 
@@ -289,13 +292,13 @@ test("schema description uses the narrative half of conditions with one period",
   });
   assert.equal(
     buildResortSchemaDescription(resort),
-    "Testline Peak — 62″ base depth, Expect clear bluebird skies today. 2 live webcams available.",
+    "Testline Peak — 62″ base depth, Expect clear bluebird skies today. 2 webcams available.",
   );
   const tagOnly = buildResortSchemaDescription(
     makeResort({ snow_report: makeSnow({ conditions: "powder,fresh" }) }),
   );
   assert.doesNotMatch(tagOnly, /\|\||powder,fresh/);
-  assert.equal(tagOnly, "Testline Peak — 62″ base depth. 2 live webcams available.");
+  assert.equal(tagOnly, "Testline Peak — 62″ base depth. 2 webcams available.");
   assert.equal(
     buildResortSchemaDescription(makeResort({ snow_report: null })),
     "Live webcams and snow conditions at Testline Peak, Colorado.",
@@ -307,7 +310,7 @@ test("schema description labels a weather-model base depth and leaves a station 
     snotel_station_id: null,
     snow_report: makeSnow({ source: "open_meteo", conditions: "powder,fresh" }),
   });
-  assert.equal(buildResortSchemaDescription(model), "Testline Peak — 62″ base depth (model estimate). 2 live webcams available.");
+  assert.equal(buildResortSchemaDescription(model), "Testline Peak — 62″ base depth (model estimate). 2 webcams available.");
   assert.doesNotMatch(buildResortSchemaDescription(makeResort()), /model estimate/);
 });
 
@@ -399,4 +402,64 @@ test("the right-now answer ends on the provenance of the report it quotes", () =
     "A weather model puts Testline Peak's base depth at 62 inches. It estimates 7 inches of new snow in the last 24 hours. The figures are weather-model estimates, updated every six hours.",
   );
   assert.doesNotMatch(fallback, /NRCS|station|reading|measured|sensor|fell/i);
+});
+
+// ── Rating basis (audit #6) ──────────────────────────────────
+
+test("reportRatingBasis reads the stored percent of normal, even one the page withholds", () => {
+  // A model report: nothing to check a 36 in base against.
+  const model = makeSnow({ source: "open_meteo", base_depth: 36, new_snow_24h: 0, new_snow_48h: 0, swe_in: null, pct_of_normal: null });
+  assert.equal(reportRatingBasis(model, "fair"), "base_no_normal");
+  // SWE 1.5 in: the 60% is withheld from display, but it is what vetoed the Fair.
+  const withheld = makeSnow({ base_depth: 22, new_snow_24h: 0, new_snow_48h: 0, swe_in: 1.5, pct_of_normal: 60 });
+  assert.equal(reportRatingBasis(withheld, "poor"), "base_below_normal_line");
+  assert.equal(reportRatingBasis(makeSnow(), "great"), "new_snow");
+  assert.equal(reportRatingBasis(makeSnow(), "fair"), "adjusted");
+  assert.equal(reportRatingBasis(null, "fair"), null);
+  assert.equal(reportRatingBasis(makeSnow(), null), null);
+});
+
+test("ratingBasisLine speaks only for a Fair with no percent of normal or a Poor on a deep base", () => {
+  const quiet = { new_snow_24h: 0, new_snow_48h: 0 };
+  const noNormal = makeResort({ cond_rating: "fair", snotel_station_id: null, snow_report: makeSnow({ ...quiet, source: "open_meteo", base_depth: 36, swe_in: null, pct_of_normal: null }) });
+  assert.equal(ratingBasisLine(noNormal), "Conditions rating: Fair on base depth alone, with no percent of normal to check it against.");
+  const vetoed = makeResort({ cond_rating: "poor", snow_report: makeSnow({ ...quiet, base_depth: 30, pct_of_normal: 52 }) });
+  assert.equal(ratingBasisLine(vetoed), "Conditions rating: Poor despite the base, because the station is under 70% of normal.");
+  // Every other basis prints nothing: the tiles already say why.
+  assert.equal(ratingBasisLine(makeResort({ cond_rating: "great" })), null); // new_snow
+  assert.equal(ratingBasisLine(makeResort({ cond_rating: "fair", snow_report: makeSnow({ ...quiet, base_depth: 30, pct_of_normal: 95 }) })), null); // base_above_normal_line
+  assert.equal(ratingBasisLine(makeResort({ cond_rating: "poor", snow_report: makeSnow({ ...quiet, base_depth: 8 }) })), null); // thin_base
+  // The line follows the rating the page shows; if that is not what the numbers give, it stays silent.
+  assert.equal(ratingBasisLine(makeResort({ cond_rating: "good", snotel_station_id: null, snow_report: makeSnow({ ...quiet, source: "open_meteo", base_depth: 36, swe_in: null, pct_of_normal: null }) })), null); // adjusted
+  assert.equal(ratingBasisLine(makeResort({ snow_report: null })), null);
+});
+
+// review r2-1: the line read the stored percentage and said "because the station is under 70% of normal"
+// directly under a tile that withholds that percentage ("— Under 2 in. of SWE"), and on a row with no station.
+test("ratingBasisLine never contradicts the percent-of-normal tile above it", () => {
+  const quiet = { new_snow_24h: 0, new_snow_48h: 0 };
+  const WITHHELD = "Conditions rating: Poor despite the base. The station's percent of normal is withheld above, but the rating still checks it, and it is under 70%.";
+  // 22 in base on 1.5 in of SWE at a stored 60%: the tile reads "— Under 2 in. of SWE".
+  const lowSwe = makeResort({ cond_rating: "poor", snow_report: makeSnow({ ...quiet, base_depth: 22, swe_in: 1.5, pct_of_normal: 60 }) });
+  assert.equal(pctOfNormalStatus(lowSwe.snow_report, true).status, "withheld_low_swe");
+  assert.equal(ratingBasisLine(lowSwe), WITHHELD);
+  // A stored 7% on 3 in of SWE: the tile reads "— Outside 10–300%".
+  const outOfBand = makeResort({ cond_rating: "poor", snow_report: makeSnow({ ...quiet, base_depth: 22, swe_in: 3, pct_of_normal: 7 }) });
+  assert.equal(pctOfNormalStatus(outOfBand.snow_report, true).status, "withheld_out_of_band");
+  assert.equal(ratingBasisLine(outOfBand), WITHHELD);
+  // A published percentage keeps the plain sentence: the tile shows the number it names.
+  const published = makeResort({ cond_rating: "poor", snow_report: makeSnow({ ...quiet, base_depth: 22, swe_in: 3, pct_of_normal: 60 }) });
+  assert.equal(ratingBasisLine(published), "Conditions rating: Poor despite the base, because the station is under 70% of normal.");
+  // No station behind the row (a stray percentage on a model row, or a SNOTEL-labelled row on a resort with no
+  // station id): the strip has no percent-of-normal tile and there is no station to speak of. Silent.
+  const strayModel = makeResort({ cond_rating: "poor", snotel_station_id: null, snow_report: makeSnow({ ...quiet, source: "open_meteo", base_depth: 22, swe_in: null, pct_of_normal: 60 }) });
+  assert.equal(pctOfNormalStatus(strayModel.snow_report, false).status, "no_station");
+  assert.equal(ratingBasisLine(strayModel), null);
+  assert.equal(ratingBasisLine(makeResort({ cond_rating: "poor", snotel_station_id: null, snow_report: makeSnow({ ...quiet, base_depth: 22, swe_in: 3, pct_of_normal: 60 }) })), null);
+  // A stored percentage beside a missing SWE reading (the tile reads "— No SWE reading") is not shown either.
+  const noSwe = makeResort({ cond_rating: "poor", snow_report: makeSnow({ ...quiet, base_depth: 22, swe_in: null, pct_of_normal: 60 }) });
+  assert.equal(pctOfNormalStatus(noSwe.snow_report, true).status, "no_swe");
+  assert.equal(ratingBasisLine(noSwe), WITHHELD.replace("is withheld above", "is not shown above"));
+  // The Fair-with-nothing-to-check line is untouched, with or without a station.
+  assert.equal(ratingBasisLine(makeResort({ cond_rating: "fair", snow_report: makeSnow({ ...quiet, base_depth: 36, swe_in: 6, pct_of_normal: null }) })), "Conditions rating: Fair on base depth alone, with no percent of normal to check it against.");
 });

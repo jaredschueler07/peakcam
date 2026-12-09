@@ -5,6 +5,7 @@ import { Camera, Play } from "lucide-react";
 import type { Cam } from "@/lib/types";
 import { camDisplayName, camElevationFt } from "@/lib/cam-name";
 import { cameraPreview } from "@/lib/cam-preview";
+import { camLive } from "@/lib/cam-health";
 import { trackCamClick } from "@/lib/posthog";
 import { CamEmbed } from "@/components/cam/CamEmbed";
 
@@ -36,6 +37,9 @@ export function HubFeaturedCam({ cam, resortSlug, resortName, resortUrl }: Props
   const elevation = camElevationFt(cam.elevation);
   const preview = cameraPreview(cam);
   const showPoster = Boolean(preview && !posterFailed);
+  // "Live", in the button, its label and the opened badge, is the last health
+  // check's verdict, and a poster that failed to load is newer evidence than it.
+  const live = camLive(cam) === true && !posterFailed;
 
   const handleLoad = () => {
     setLoaded(true);
@@ -47,25 +51,30 @@ export function HubFeaturedCam({ cam, resortSlug, resortName, resortUrl }: Props
       {loaded ? (
         <>
           <CamEmbed cam={cam} resortSlug={resortSlug} variant="tile" resortUrl={resortUrl} surface={SURFACE} />
-          <div
-            className="pointer-events-none absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-alpen px-2.5 py-0.5
-                       text-[11px] font-bold uppercase tracking-[0.14em] text-cream-50 shadow-stamp-sm"
-          >
-            <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-cream-50 animate-pulse-live" />
-            Live
-          </div>
+          {/* "Live" is the last health check's verdict, not the fact that the player mounted. */}
+          {live && (
+            <div
+              className="pointer-events-none absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-alpen px-2.5 py-0.5
+                         text-[11px] font-bold uppercase tracking-[0.14em] text-cream-50 shadow-stamp-sm"
+            >
+              <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-cream-50 animate-pulse-live" />
+              Live
+            </div>
+          )}
         </>
       ) : (
         <button
           type="button"
           onClick={handleLoad}
-          aria-label={`Load the live ${name} cam at ${resortName}`}
+          aria-label={`Load the ${live ? "live " : ""}${name} cam at ${resortName}`}
           className="pc-grain group absolute inset-0 flex w-full flex-col items-center justify-center gap-3 bg-cream px-4 text-center overflow-hidden"
         >
           {showPoster && preview && (
             <>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
+                // Server-rendered: an error that fired before hydration is never replayed, so check the settled element too.
+                ref={(img) => { if (img && img.complete && img.naturalWidth === 0) setPosterFailed(true); }}
                 src={preview.src}
                 alt=""
                 loading="lazy"
@@ -97,7 +106,7 @@ export function HubFeaturedCam({ cam, resortSlug, resortName, resortUrl }: Props
                        group-hover:-translate-x-[1px] group-hover:-translate-y-[1px] group-hover:shadow-stamp-hover"
           >
             <Play size={16} aria-hidden />
-            Load live feed
+            {live ? "Load live feed" : "Load feed"}
           </span>
         </button>
       )}

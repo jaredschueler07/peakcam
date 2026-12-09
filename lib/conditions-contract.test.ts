@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ResortOpening } from "./openings";
-import { statusChipDisplay } from "./conditions-contract";
+import { openingStatus } from "./openings";
+import { deriveSeasonState, projectionPassed, projectionPassedNote, statusChipDisplay } from "./conditions-contract";
 import {
   BASE_CONFIDENCE,
   CONDITION_FIELD_NAMES,
@@ -251,7 +252,8 @@ test("recommendToday needs OPEN on a usable source and a current base, and withh
   const snow = field(6, "snotel", hoursAgo(5), NOW);
   const yes = recommendToday({ status: open, baseDepthIn: baseDepth, operatorBaseDepthIn: noneField(), newSnow24hIn: snow, rating: "great" });
   assert.equal(yes.value, true);
-  assert.match(yes.reasons[0], /base 42 in \(snotel, recent, 5 h old\)/);
+  // The snow report's age is the time since PeakCam last read the source (audit #4): "checked", never "old".
+  assert.equal(yes.reasons[0], "base 42 in (snotel, recent, checked 5 h ago)");
   assert.match(yes.reasons[1], /6 in of new snow/);
   const closed = recommendToday({ status: field<"CLOSED_TODAY">("CLOSED_TODAY", "operator", hoursAgo(1), NOW), baseDepthIn: baseDepth, operatorBaseDepthIn: noneField(), newSnow24hIn: snow, rating: "great" });
   assert.deepEqual(closed, { value: false, reasons: ["status is CLOSED_TODAY"] });
@@ -264,7 +266,8 @@ test("recommendToday needs OPEN on a usable source and a current base, and withh
   assert.equal(poor.reasons.at(-1), "PeakCam conditions rating is poor");
   const operatorBase = recommendToday({ status: open, baseDepthIn: noneField(), operatorBaseDepthIn: field(30, "operator", hoursAgo(1), NOW), newSnow24hIn: noneField(), rating: null });
   assert.equal(operatorBase.value, true);
-  assert.match(operatorBase.reasons[0], /operator, live/);
+  // An operator base keeps the feed's own age.
+  assert.equal(operatorBase.reasons[0], "base 30 in (operator, live, 1 h old)");
   const staleOperatorBase = recommendToday({ status: open, baseDepthIn: noneField(), operatorBaseDepthIn: field(30, "operator", hoursAgo(80), NOW), newSnow24hIn: noneField(), rating: null });
   assert.deepEqual(staleOperatorBase, { value: false, reasons: ["base depth is stale"] });
   const zeroBase = recommendToday({ status: open, baseDepthIn: field(0, "snotel", hoursAgo(5), NOW), operatorBaseDepthIn: noneField(), newSnow24hIn: noneField(), rating: null });
@@ -488,6 +491,25 @@ test("statusChipDisplay: an OPEN status on a scheduled lift day reads Opens toda
   assert.deepEqual(statusChipDisplay("PRE_SEASON", "scheduled"), { label: "Pre-season", variant: "status" });
 });
 
+test("statusChipDisplay: UNKNOWN on a passed projection reads Opening unconfirmed; the flag changes no other label", () => {
+  assert.deepEqual(statusChipDisplay("UNKNOWN", null, true), { label: "Opening unconfirmed", variant: "status" });
+  assert.deepEqual(statusChipDisplay("UNKNOWN", null, false), { label: "Status unknown", variant: "status" });
+  assert.deepEqual(statusChipDisplay("UNKNOWN"), { label: "Status unknown", variant: "status" });
+  assert.deepEqual(statusChipDisplay("OPEN", "operated", true), { label: "Open", variant: "status" });
+  assert.deepEqual(statusChipDisplay("OPEN", "scheduled", true), { label: "Opens today", variant: "opens-today" });
+  assert.deepEqual(statusChipDisplay("PRE_SEASON", null, true), { label: "Pre-season", variant: "status" });
+  // The contract-level test: a projection of 2026-11-28 with nothing else on file, read on 2026-12-20.
+  const c = buildConditions(input({ opening: opening({ projected_open: "2026-11-28" }), operator: null }));
+  assert.equal(c.status.value, "UNKNOWN");
+  assert.equal(projectionPassed(c, "2026-12-20"), true);
+  assert.equal(projectionPassedNote(c, "2026-12-20"), "Projected Nov 28 · not confirmed");
+  assert.equal(projectionPassed(c, "2026-11-28"), false, "not passed on the projected day itself");
+  // Nothing on file is still plain unknown.
+  const none = buildConditions(input({ opening: null, operator: null }));
+  assert.equal(projectionPassed(none, "2026-12-20"), false);
+  assert.equal(projectionPassedNote(none, "2026-12-20"), null);
+});
+
 // ── Root causes found on 2026-11-24 (big-resort conditions check) ──
 
 test("temperature: a fresh hourly station wins over a stale summit reading (Lake Louise: a GHCN summit 206 h old vs ECCC this hour)", () => {
@@ -587,4 +609,105 @@ test("day status: a closed core-hours reading after a feed opening is CLOSED_TOD
   const closed = [rd("10:35", 0, 0, 15, D)];
   const s = dayStatus(closed, mt("10:40", D), opening({ projected_open: "2026-11-25", feed_open: "2026-11-25" }));
   assert.equal(s.status, "CLOSED_TODAY");
+});
+
+// ── Season state (audit #10): one derivation for "has the season started" and "is it running today" ──
+
+test("deriveSeasonState reads the season off deriveStatus: a feed can open what the dates leave unknown, never the other way", () => {
+  const D = "2026-12-08"; // a Tuesday
+  const at = mt("11:00", D);
+  const ran = [rd("09:05", 4, 0, 12, D), rd("10:35", 5, 0, 12, D)];
+  const shut = [rd("10:35", 0, 0, 12, D)];
+  const feed = (readings: ReturnType<typeof rd>[]) => {
+    const newest = readings[readings.length - 1];
+    return operator({ observedAt: newest.observedAt, liftsOpen: newest.liftsOpen, liftsScheduled: newest.liftsScheduled, liftsTotal: newest.liftsTotal, readings });
+  };
+  const state = (open: ResortOpening | null, op: OperatorReport | null, over: { hemisphere?: "north" | "south"; localDate?: string; now?: Date } = {}) =>
+    deriveSeasonState({ hemisphere: over.hemisphere ?? "north", localDate: over.localDate ?? D, now: over.now ?? at, timeZone: DAY_ZONE, opening: open, operator: op });
+  const row = (s: ReturnType<typeof state>) => [s.season, s.basis, s.operatingStatus, s.openedOn, s.projectionPassed];
+
+  // No opening on file (56 of the 92 feed resorts): today's feed alone decides, in both directions.
+  assert.deepEqual(row(state(null, feed(ran))), ["open", "operator_feed", "OPEN", null, false]);
+  assert.deepEqual(row(state(null, feed(shut))), ["unknown", "none", "UNKNOWN", null, false]);
+  assert.deepEqual(row(state(null, null)), ["unknown", "none", "UNKNOWN", null, false]);
+  // A stored feed opening starts the season; the day is served as openedOn (the 8 production rows of 2026-12-08).
+  assert.deepEqual(row(state(opening({ projected_open: "2026-11-26", feed_open: "2026-11-26" }), null)), ["open", "feed_open", "OPEN", "2026-11-26", false]);
+  assert.deepEqual(row(state(opening({ confirmed_open: "2026-11-27", feed_open: "2026-11-25" }), null)), ["open", "feed_open", "OPEN", "2026-11-25", false]);
+  assert.deepEqual(row(state(opening({ confirmed_open: "2026-11-21", feed_open: "2026-11-21" }), null)), ["open", "confirmed_date", "OPEN", "2026-11-21", false]);
+  // China Peak and Bogus Basin on 2026-12-08: confirmed open Nov 21, every lift closed in core hours on a Tuesday.
+  assert.deepEqual(row(state(opening({ confirmed_open: "2026-11-21" }), feed(shut))), ["open", "confirmed_date", "CLOSED_TODAY", "2026-11-21", false]);
+  assert.deepEqual(row(state(opening({ confirmed_open: "2026-11-21" }), feed(ran))), ["open", "confirmed_date", "OPEN", "2026-11-21", false]);
+  // A confirmed date ahead is closed; a plausible early lift day (5 of 12) opens it on the feed's word, with no opening day claimed.
+  assert.deepEqual(row(state(opening({ confirmed_open: "2026-12-18" }), null)), ["closed", "confirmed_date", "PRE_SEASON", null, false]);
+  assert.deepEqual(row(state(opening({ confirmed_open: "2026-12-18" }), feed(ran))), ["open", "operator_feed", "OPEN", null, false]);
+  // A projection never opens or closes a season: ahead it is pre-season, passed it is flagged, and both stay unknown.
+  assert.deepEqual(row(state(opening({ projected_open: "2026-12-18" }), null)), ["unknown", "projected_date", "PRE_SEASON", null, false]);
+  assert.deepEqual(row(state(opening({ projected_open: "2026-11-26" }), null)), ["unknown", "projected_date", "UNKNOWN", null, true]);
+  assert.deepEqual(row(state(opening({ projected_open: "2026-11-26" }), feed(shut))), ["unknown", "projected_date", "UNKNOWN", null, true]);
+  // The feed shows lifts running after a projection passed: open on the feed, and the projection is no longer the story.
+  assert.deepEqual(row(state(opening({ projected_open: "2026-11-26" }), feed(ran))), ["open", "operator_feed", "OPEN", null, false]);
+  // Closing dates: the Andes in season, after it, and a Northern row with only a past closing date.
+  assert.deepEqual(row(state(opening({ season: "2026", closing_date: "2026-10-05" }), null, { hemisphere: "south", localDate: "2026-08-20", now: new Date("2026-08-20T15:00:00Z") })), ["open", "closing_date", "OPEN", null, false]);
+  assert.deepEqual(row(state(opening({ season: "2026", closing_date: "2026-10-05" }), null, { hemisphere: "south" })), ["closed", "closing_date", "OFF_SEASON", null, false]);
+  assert.deepEqual(row(state(opening(), null)), ["unknown", "none", "UNKNOWN", null, false]);
+
+  // Beaver Creek, 2026-11-23: 25 of 25 "open" two days before the date is not believed, so the season does not open.
+  const bc = [rd("14:05", 24, 0, 25, "2026-11-23"), rd("15:05", 25, 0, 25, "2026-11-23")];
+  const glitch = state(opening({ projected_open: "2026-11-25" }), feed(bc), { localDate: "2026-11-23", now: mt("15:10", "2026-11-23") });
+  assert.deepEqual(row(glitch), ["unknown", "projected_date", "PRE_SEASON", null, false]);
+
+  // The wrapper never contradicts the function it wraps.
+  for (const s of [state(null, feed(ran)), state(opening({ confirmed_open: "2026-11-21" }), feed(shut)), glitch]) {
+    assert.equal(s.operatingStatus, s.result.status);
+    assert.equal(s.season === "open", s.result.status === "OPEN" || s.result.status === "CLOSED_TODAY");
+  }
+});
+
+// review r4-4: `operator_feed` was documented as "today's lift feed alone (no opening date on file, or one
+// still ahead)". The rule is wider: it is the basis whenever the feed says the resort is running and the dates
+// on file do not say the season has started, which includes a projection that has passed and a closing date
+// already behind. (The published wording is pinned in lib/public-api/serialize.test.ts.)
+test("statusBasis operator_feed covers every date shape that does not say the season has started", () => {
+  const D = "2026-12-08";
+  const ran = [rd("09:05", 4, 0, 12, D), rd("10:35", 5, 0, 12, D)];
+  const newest = ran[ran.length - 1];
+  const feed = operator({ observedAt: newest.observedAt, liftsOpen: newest.liftsOpen, liftsScheduled: newest.liftsScheduled, liftsTotal: newest.liftsTotal, readings: ran });
+  const basis = (open: ResortOpening | null) => {
+    const s = deriveSeasonState({ hemisphere: "north", localDate: D, now: mt("11:00", D), timeZone: DAY_ZONE, opening: open, operator: feed });
+    return [s.season, s.basis, s.openedOn];
+  };
+  const cases: Array<[string, ResortOpening | null]> = [
+    ["no date on file", null],
+    ["a row with no dates", opening()],
+    ["a confirmed opening date still ahead", opening({ confirmed_open: "2026-12-18" })],
+    ["a projection still ahead", opening({ projected_open: "2026-12-10" })],
+    ["a projection that has passed without confirmation", opening({ projected_open: "2026-11-20" })],
+    ["a closing date already behind", opening({ closing_date: "2026-04-12" })],
+  ];
+  for (const [label, row] of cases) assert.deepEqual(basis(row), ["open", "operator_feed", null], label);
+  // Once the dates do say the season is on, the basis is theirs, feed or no feed.
+  assert.deepEqual(basis(opening({ confirmed_open: "2026-11-21" })), ["open", "confirmed_date", "2026-11-21"]);
+  assert.deepEqual(basis(opening({ projected_open: "2026-11-26", feed_open: "2026-11-26" })), ["open", "feed_open", "2026-11-26"]);
+});
+
+test("deriveSeasonState without a feed is the old date-only mapping, case by case", () => {
+  // What serializeSeason did before audit #10: open → open, confirmed and closed → closed, projected and tba → unknown.
+  const expected: Record<string, "open" | "closed" | "unknown"> = { open: "open", confirmed: "closed", closed: "closed", projected: "unknown", tba: "unknown" };
+  const rows: Array<ResortOpening | null> = [
+    null,
+    opening(),
+    opening({ confirmed_open: "2026-11-20" }),
+    opening({ confirmed_open: "2026-12-20" }),
+    opening({ confirmed_open: "2026-12-21" }),
+    opening({ projected_open: "2026-11-20" }),
+    opening({ projected_open: "2026-12-28" }),
+    opening({ projected_open: "2026-11-20", feed_open: "2026-11-19" }),
+    opening({ confirmed_open: "2026-11-20", closing_date: "2026-12-01" }),
+    opening({ closing_date: "2026-10-05" }),
+    opening({ closing_date: "2027-04-12" }),
+  ];
+  for (const r of rows) {
+    const s = deriveSeasonState({ ...base, opening: r, operator: null });
+    assert.equal(s.season, expected[openingStatus(r, base.localDate)], JSON.stringify(r));
+  }
 });

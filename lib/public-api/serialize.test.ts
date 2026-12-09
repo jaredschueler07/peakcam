@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { Cam, ResortWithData, SnowReport } from "@/lib/types";
+import type { Cam, OperatorStatusRow, ResortWithData, SnowReport } from "@/lib/types";
 import type { ResortOpening } from "@/lib/openings";
+import { PCT_OF_NORMAL_STATUSES, SNOW_PCT_OF_NORMAL_STATUSES, pctOfNormalStatus } from "@/lib/resort-copy";
 import {
   CamListSchema,
   TimelapseListSchema,
@@ -190,6 +191,130 @@ test("a model-estimate resort says open_meteo on every field and names no statio
   assert.equal(snow.trend7d.station, undefined);
 });
 
+// audit #4: measuredAt / reportedAt are the sync's write time. The reading's
+// own day rides on the report as observed_date (lib/provenance.ts) and is
+// served as observedAt; fetchedAt names the write time for what it is.
+test("observedAt is the station reading's day and fetchedAt the sync instant, on every field, the trend, the report, the light row and powder", () => {
+  const AT = "2026-12-20T12:00:00.000Z";
+  const DAY = "2026-12-19T23:59:59.000Z";
+  const r = resort({ snow_report: report({ observed_date: "2026-12-19" }) });
+  const doc = serializeResort(r, { now: NOW });
+  const snow = doc.snow!;
+  for (const key of ["baseDepth", "newSnow24h", "newSnow48h", "swe", "pctOfNormal"] as const) {
+    assert.equal(snow[key].measuredAt, AT, `${key}.measuredAt keeps its value`);
+    assert.equal(snow[key].fetchedAt, AT, `${key}.fetchedAt`);
+    assert.equal(snow[key].observedAt, DAY, `${key}.observedAt`);
+  }
+  assert.deepEqual([snow.trend7d.measuredAt, snow.trend7d.fetchedAt, snow.trend7d.observedAt], [AT, AT, DAY]);
+  assert.equal(snow.reportedAt, AT);
+  assert.equal(snow.observedAt, DAY);
+  const light = serializeResortLight(r, { now: NOW }).snow!;
+  assert.deepEqual([light.measuredAt, light.fetchedAt, light.observedAt], [AT, AT, DAY]);
+  const powder = rankPowder([r], {}, { now: NOW }).results[0];
+  assert.deepEqual([powder.newSnow24h.fetchedAt, powder.newSnow24h.observedAt, powder.baseDepth.observedAt], [AT, DAY, DAY]);
+  ResortSchema.parse(doc);
+  ResortLightSchema.parse(serializeResortLight(r, { now: NOW }));
+});
+
+test("a model estimate observes nothing, and a station report whose day is not known says null: the keys are always present", () => {
+  const AT = "2026-12-20T12:00:00.000Z";
+  // Even a stray day on a model row is not served: nothing was measured.
+  const model = resort({ snotel_station_id: null, snow_report: report({ source: "open_meteo", pct_of_normal: null, observed_date: "2026-12-19" }) });
+  const unknown = resort();
+  for (const r of [model, unknown]) {
+    const snow = serializeResort(r, { now: NOW }).snow!;
+    for (const key of ["baseDepth", "newSnow24h", "newSnow48h", "swe", "pctOfNormal"] as const) {
+      assert.equal(snow[key].observedAt, null, key);
+      assert.equal(snow[key].fetchedAt, AT, key);
+      assert.ok("observedAt" in snow[key] && "fetchedAt" in snow[key], key);
+    }
+    assert.equal(snow.trend7d.observedAt, null);
+    assert.equal(snow.observedAt, null);
+    assert.ok("observedAt" in snow);
+    const light = serializeResortLight(r, { now: NOW }).snow!;
+    assert.equal(light.observedAt, null);
+    assert.equal(light.fetchedAt, AT);
+  }
+});
+
+test("the published schemas document measuredAt as the fetch time and keep the additive time fields out of `required`", () => {
+  const doc = buildOpenApiDocument() as { info: { version: string }; components: { schemas: Record<string, { required?: string[]; properties: Record<string, { description?: string; properties?: Record<string, { description?: string }>; anyOf?: Array<{ required?: string[]; properties?: Record<string, { description?: string }> }> }> }> } };
+  assert.equal(doc.info.version, "1.2.0");
+  for (const id of ["Measurement", "TrendMeasurement"]) {
+    const schema = doc.components.schemas[id];
+    assert.ok(schema.required?.includes("measuredAt"), `${id} still requires measuredAt`);
+    for (const added of ["fetchedAt", "observedAt"]) {
+      assert.ok(added in schema.properties, `${id}.${added} is documented`);
+      assert.ok(!schema.required?.includes(added), `${id}.${added} is not required: an edge-cached body may predate it`);
+    }
+    assert.match(schema.properties.measuredAt.description ?? "", /Not the sensor's reading time/);
+    assert.match(schema.properties.observedAt.description ?? "", /Null for model estimates/);
+  }
+  const snow = doc.components.schemas.Snow;
+  assert.ok("observedAt" in snow.properties && !snow.required?.includes("observedAt"));
+  assert.match(snow.properties.reportedAt.description ?? "", /written by the sync/);
+  // The list row's snow object is nested (`snow: {...} | null`), so its additive fields are checked on that
+  // object's own `required`. (This used to read ResortLight.required, the row's top level, which can never
+  // name a field of `snow`: the assertion could not fail.)
+  const lightSnow = doc.components.schemas.ResortLight.properties.snow.anyOf?.find((variant) => variant.properties);
+  assert.ok(lightSnow?.properties && lightSnow.required, "ResortLight.snow is an object schema with its own required list");
+  assert.ok(lightSnow.required.includes("measuredAt"), "ResortLight.snow still requires measuredAt");
+  for (const added of ["fetchedAt", "observedAt", "sourceKind"]) {
+    assert.ok(added in lightSnow.properties, `ResortLight.snow.${added} is documented`);
+    assert.ok(!lightSnow.required.includes(added), `ResortLight.snow.${added} is not required: an edge-cached body may predate it`);
+  }
+});
+
+// audit #5: `source` names the feed and differs by object (open_meteo on the
+// snow report, model on a score component). `sourceKind` is the one word a
+// client can compare across them.
+test("sourceKind is the shared word: station for a SNOTEL report, model for Open-Meteo, on every field, the trend, the report, the light row and powder", () => {
+  const cases: Array<[ResortWithData, string, string]> = [
+    [resort(), "snotel", "station"],
+    [resort({ snotel_station_id: null, snow_report: report({ source: "open_meteo", pct_of_normal: null }) }), "open_meteo", "model"],
+    [resort({ snow_report: report({ source: "resort" }) }), "resort", "operator"],
+    [resort({ snow_report: report({ source: "pipeline" }) }), "pipeline", "derived"],
+    // A SNOTEL-labelled report on a resort with no station is not a station reading (the same split the score and the contract make).
+    [resort({ snotel_station_id: null }), "snotel", "derived"],
+  ];
+  for (const [r, source, kind] of cases) {
+    const snow = serializeResort(r, { now: NOW }).snow!;
+    for (const key of ["baseDepth", "newSnow24h", "newSnow48h", "swe", "pctOfNormal"] as const) {
+      assert.equal(snow[key].source, source, `${source} ${key}.source is not remapped`);
+      assert.equal(snow[key].sourceKind, kind, `${source} ${key}.sourceKind`);
+    }
+    assert.equal(snow.trend7d.sourceKind, kind);
+    assert.deepEqual([snow.source, snow.sourceKind], [source, kind]);
+    assert.equal(serializeResortLight(r, { now: NOW }).snow!.sourceKind, kind);
+    assert.equal(rankPowder([r], {}, { now: NOW }).results[0].newSnow24h.sourceKind, kind);
+    ResortSchema.parse(serializeResort(r, { now: NOW }));
+  }
+  // A source the API does not document is served as null on both.
+  const odd = serializeResort(resort({ snow_report: report({ source: "mystery" as SnowReport["source"] }) }), { now: NOW }).snow!;
+  assert.deepEqual([odd.source, odd.sourceKind, odd.baseDepth.sourceKind], [null, null, null]);
+});
+
+test("the published schemas register SourceKind once and keep sourceKind out of `required`", () => {
+  const doc = buildOpenApiDocument() as { components: { schemas: Record<string, { enum?: string[]; required?: string[]; properties?: Record<string, unknown> }> } };
+  assert.deepEqual(doc.components.schemas.SourceKind.enum, ["station", "model", "operator", "derived", "profile"]);
+  for (const id of ["Measurement", "TrendMeasurement", "Snow", "ScoreComponent", "LeaderboardEntry"]) {
+    const schema = doc.components.schemas[id];
+    assert.ok(schema.properties && "sourceKind" in schema.properties, `${id}.sourceKind is documented`);
+    assert.ok(!schema.required?.includes("sourceKind"), `${id}.sourceKind is not required`);
+  }
+  // The feed enums are unchanged: nothing was renamed or remapped.
+  assert.deepEqual(doc.components.schemas.MeasurementSource.enum, ["snotel", "open_meteo", "pipeline", "manual", "resort"]);
+  assert.deepEqual(doc.components.schemas.ScoreSource.enum, ["snotel", "model", "operator", "profile", "derived", "none"]);
+});
+
+test("stations[].source is documented with the network ids the API really serves", () => {
+  const doc = buildOpenApiDocument() as { components: { schemas: Record<string, { enum?: string[]; properties?: Record<string, { description?: string }> }> } };
+  const description = doc.components.schemas.ObservationStation.properties?.source.description ?? "";
+  // The same words as measuredNow[].source (StationSource), not provider names the column never holds.
+  for (const id of doc.components.schemas.StationSource.enum ?? []) assert.ok(description.includes(`\`${id}\``), `names ${id}`);
+  assert.doesNotMatch(description, /nrcs|udot/);
+});
+
 test("an unknown station id still gets an id with null name/elevation", () => {
   const snow = serializeResort(resort({ snotel_station_id: "999:ZZ:SNTL" }), { now: NOW }).snow!;
   assert.deepEqual(snow.baseDepth.station, { id: "999:ZZ:SNTL", name: null, elevationFt: null });
@@ -232,6 +357,149 @@ test("pctOfNormal is clamped to the 10–300 band and suppressed under 2 in of S
   const early = serializeResort(resort({ snow_report: report({ pct_of_normal: 450, swe_in: 0.4 }) }), { now: NOW }).snow!;
   assert.equal(early.pctOfNormal.value, null);
   assert.equal(early.pctOfNormal.source, "snotel", "provenance survives suppression");
+});
+
+test("snow.pctOfNormalStatus says why the percentage is or is not there (audit #6b)", () => {
+  const snowOf = (r: ResortWithData) => serializeResort(r, { now: NOW }).snow!;
+  // The default fixture: a station at 118% on 9.5 in of SWE.
+  const published = snowOf(resort());
+  assert.equal(published.pctOfNormal.value, 118);
+  assert.equal(published.pctOfNormalStatus, "published");
+  // A weather-model report.
+  const model = snowOf(resort({ snotel_station_id: null, snow_report: report({ source: "open_meteo", swe_in: null, pct_of_normal: null }) }));
+  assert.equal(model.pctOfNormal.value, null);
+  assert.equal(model.pctOfNormalStatus, "no_station");
+  // Copper Mountain on the capture day: a stored 41% on 1.8 in of SWE, withheld.
+  const early = snowOf(resort({ snow_report: report({ swe_in: 1.8, pct_of_normal: 41 }) }));
+  assert.equal(early.pctOfNormal.value, null);
+  assert.equal(early.pctOfNormalStatus, "withheld_low_swe");
+  assert.equal(early.pctOfNormal.source, "snotel", "provenance survives withholding");
+  // A station too new for a 1991–2020 median: SWE, but no percentage was ever stored.
+  const noNormal = snowOf(resort({ snow_report: report({ pct_of_normal: null }) }));
+  assert.equal(noNormal.pctOfNormal.value, null);
+  assert.equal(noNormal.pctOfNormalStatus, "no_normal");
+  // A SCAN site that reports depth but no SWE.
+  assert.equal(snowOf(resort({ snow_report: report({ swe_in: null, pct_of_normal: null }) })).pctOfNormalStatus, "no_swe");
+  assert.equal(snowOf(resort({ snow_report: report({ pct_of_normal: 450 }) })).pctOfNormalStatus, "withheld_out_of_band");
+  for (const doc of [published, model, early, noNormal]) assert.equal(doc.pctOfNormal.value != null, doc.pctOfNormalStatus === "published");
+});
+
+test("a stray percentage on a report that is not a station reading is not published", () => {
+  // The value and its status come from one helper, so they cannot disagree: a
+  // model report on a resort that has a station is `no_station`, value null.
+  const stray = serializeResort(resort({ snow_report: report({ source: "open_meteo" }) }), { now: NOW }).snow!;
+  assert.equal(stray.pctOfNormal.value, null);
+  assert.equal(stray.pctOfNormalStatus, "no_station");
+});
+
+test("every status serializeSnow can return is in the published enum, and a resort with no report has no snow object", () => {
+  const published = new Set<string>(SNOW_PCT_OF_NORMAL_STATUSES);
+  const rows: Array<[Partial<ResortWithData>, string]> = [
+    [{}, "published"],
+    [{ snotel_station_id: null, snow_report: report({ source: "open_meteo", swe_in: null, pct_of_normal: null }) }, "no_station"],
+    [{ snow_report: report({ swe_in: null, pct_of_normal: null }) }, "no_swe"],
+    [{ snow_report: report({ swe_in: 6.5, pct_of_normal: null }) }, "no_normal"],
+    [{ snow_report: report({ swe_in: 1.5, pct_of_normal: 60 }) }, "withheld_low_swe"],
+    [{ snow_report: report({ swe_in: 6, pct_of_normal: 450 }) }, "withheld_out_of_band"],
+  ];
+  for (const [over, status] of rows) {
+    const doc = serializeResort(resort(over), { now: NOW });
+    assert.equal(doc.snow!.pctOfNormalStatus, status);
+    assert.ok(published.has(doc.snow!.pctOfNormalStatus!), `${status} is a published value`);
+    ResortSchema.parse(doc);
+  }
+  assert.deepEqual(rows.map(([, status]) => status), [...SNOW_PCT_OF_NORMAL_STATUSES], "one fixture per published value");
+  // The seventh internal state: the API has no object to put it on.
+  const bare = serializeResort(resort({ snow_report: null }), { now: NOW });
+  assert.equal(bare.snow, null);
+  ResortSchema.parse(bare);
+  assert.equal(pctOfNormalStatus(null, true).status, "no_report");
+  assert.deepEqual(PCT_OF_NORMAL_STATUSES.filter((status) => status !== "no_report"), [...SNOW_PCT_OF_NORMAL_STATUSES]);
+});
+
+test("the Snow schema publishes pctOfNormalStatus as an optional field and lists every null reason", () => {
+  const doc = buildOpenApiDocument() as { components: { schemas: Record<string, { properties?: Record<string, { description?: string }>; required?: string[]; enum?: string[] }> } };
+  const { Snow, PctOfNormalStatus } = doc.components.schemas;
+  // review r2-2: six values, not seven. `no_report` belongs to the page helper; with no report the API serves
+  // `snow: null`, so that value could never appear in a response and would have sat in an additive-only enum for good.
+  assert.deepEqual(PctOfNormalStatus.enum, ["published", "no_station", "no_swe", "no_normal", "withheld_low_swe", "withheld_out_of_band"]);
+  assert.doesNotMatch(JSON.stringify(doc), /no_report/, "the published document does not mention a status it cannot serve");
+  assert.match(Snow.properties!.pctOfNormalStatus.description!, /With no snow report on file `snow` itself is null/);
+  // review r2-4: `no_station` covers every report that is not an assigned station's reading, not only a model run.
+  assert.match(Snow.properties!.pctOfNormalStatus.description!, /`no_station`: the report is not a reading from an assigned NRCS station \(a weather-model estimate, for example\), so there is no station record to compare with;/);
+  assert.doesNotMatch(JSON.stringify(doc), /`no_station`: the report is a weather-model estimate/);
+  assert.ok(Snow.properties!.pctOfNormalStatus, "Snow.pctOfNormalStatus");
+  assert.ok(!Snow.required!.includes("pctOfNormalStatus"), "additive: older documents without the field still validate");
+  for (const value of PctOfNormalStatus.enum!) assert.ok(Snow.properties!.pctOfNormalStatus.description!.includes(`\`${value}\``), `${value} is not described`);
+  // The value's own description names every reason and points at the status field.
+  assert.equal(
+    Snow.properties!.pctOfNormal.description,
+    "SWE as a percentage of the station's 1991–2020 median for this day of the water year. Null when there is no station, the station reports no SWE or has no median for the date, SWE is under 2 in, or the figure is outside 10–300 %; `pctOfNormalStatus` says which.",
+  );
+  const before = serializeResort(resort(), { now: NOW });
+  delete (before.snow as { pctOfNormalStatus?: unknown }).pctOfNormalStatus;
+  ResortSchema.parse(before);
+});
+
+// ── Rating basis (audit #6) ──────────────────────────────────
+
+test("snow.ratingBasis names the clause behind the rating, from the stored numbers", () => {
+  // A weather-model resort on a 36 in base with no new snow: Fair, with no percent of normal to check.
+  const model = serializeResort(
+    resort({ snotel_station_id: null, cond_rating: "fair", snow_report: report({ source: "open_meteo", base_depth: 36, new_snow_24h: 0, new_snow_48h: 0, swe_in: null, pct_of_normal: null, auto_cond_rating: "fair" }) }),
+    { now: NOW },
+  );
+  assert.equal(model.snow!.rating, "fair");
+  assert.equal(model.snow!.ratingBasis, "base_no_normal");
+  ResortSchema.parse(model);
+
+  // The rating reads the stored 60 % although SWE 1.5 in keeps it out of pctOfNormal: Poor on a 22 in base.
+  const vetoed = serializeResort(
+    resort({ cond_rating: "poor", snow_report: report({ base_depth: 22, new_snow_24h: 0, new_snow_48h: 0, swe_in: 1.5, pct_of_normal: 60, auto_cond_rating: "poor" }) }),
+    { now: NOW },
+  ).snow!;
+  assert.equal(vetoed.pctOfNormal.value, null);
+  assert.equal(vetoed.ratingBasis, "base_below_normal_line");
+
+  // The default fixture: 6 in of new snow, rated great.
+  assert.equal(serializeResort(resort(), { now: NOW }).snow!.ratingBasis, "new_snow");
+  // A stored rating the numbers do not give (reports moved it, or a model value was rounded after rating).
+  assert.equal(serializeResort(resort({ snow_report: report({ auto_cond_rating: "good" }) }), { now: NOW }).snow!.ratingBasis, "adjusted");
+});
+
+test("snow.ratingBasis explains the same rating the document publishes, and is null without one", () => {
+  // No auto rating on the report: `rating` falls back to resorts.cond_rating, and so does the basis.
+  const fallback = serializeResort(
+    resort({ cond_rating: "fair", snow_report: report({ base_depth: 30, new_snow_24h: 0, new_snow_48h: 0, pct_of_normal: 95, auto_cond_rating: null }) }),
+    { now: NOW },
+  ).snow!;
+  assert.equal(fallback.rating, "fair");
+  assert.equal(fallback.ratingBasis, "base_above_normal_line");
+
+  const unrated = serializeResort(
+    resort({ cond_rating: null as unknown as ResortWithData["cond_rating"], snow_report: report({ auto_cond_rating: null }) }),
+    { now: NOW },
+  ).snow!;
+  assert.equal(unrated.rating, null);
+  assert.equal(unrated.ratingBasis, null);
+  assert.equal(serializeResort(resort({ snow_report: null }), { now: NOW }).snow, null);
+});
+
+test("the Snow schema publishes ratingBasis as an optional field with the RatingBasis enum", () => {
+  const doc = buildOpenApiDocument() as { components: { schemas: Record<string, { properties?: Record<string, unknown>; required?: string[]; enum?: string[]; description?: string }> } };
+  const { Snow, RatingBasis } = doc.components.schemas;
+  const field = Snow.properties!.ratingBasis as { description?: string };
+  assert.ok(field, "Snow.ratingBasis");
+  assert.ok(!Snow.required!.includes("ratingBasis"), "additive: older documents without the field still validate");
+  assert.deepEqual(RatingBasis.enum, ["new_snow", "new_snow_on_base", "new_snow_on_thin_base", "base_above_normal_line", "base_no_normal", "base_below_normal_line", "thin_base", "adjusted"]);
+  // The field's description is where the published document explains each value.
+  for (const value of RatingBasis.enum!) assert.ok(field.description!.includes(`\`${value}\``), `${value} is not described`);
+  assert.match(field.description!, /`base_no_normal`: fair, a base of 20 in or more with no percent of normal to check\./);
+  assert.match(field.description!, /`base_below_normal_line`: poor, a base of 20 in or more at a station below 70 % of normal\./);
+  // A document from before the field existed must still parse.
+  const before = serializeResort(resort(), { now: NOW });
+  delete (before.snow as { ratingBasis?: unknown }).ratingBasis;
+  ResortSchema.parse(before);
 });
 
 // ── Cams ─────────────────────────────────────────────────────
@@ -329,6 +597,84 @@ test("the day is read in the resort's own calendar day, so a resort does not rea
   assert.equal(ca.status, "closed");
 });
 
+// audit #10: the season object used to read resort_openings alone, so a resort
+// whose lift feed showed lifts open (and whose score said "open") read
+// "unknown" here. It now follows deriveStatus, the function behind
+// /conditions, and says what the answer rests on.
+function feedRow(over: Partial<OperatorStatusRow> = {}): OperatorStatusRow {
+  return {
+    resort_id: "r", id: "os", source: "liftie", source_id: "x", observed_at: "2026-12-20T17:00:00Z", fetched_at: "2026-12-20T17:05:00Z",
+    lifts_open: 7, lifts_hold: 0, lifts_scheduled: 0, lifts_closed: 4, lifts_total: 11, trails_open: null, trails_total: null, base_depth_in: null, surface: null, opening_date: null,
+    source_url: "https://example.com/lifts", verified: false,
+    ...over,
+  };
+}
+
+test("season follows the operator feed: lifts open with no date on file reads open on the feed, and unknown again without it", () => {
+  const r = resort();
+  const fed = serializeSeason(r, { now: NOW, opening: null, operator: feedRow() });
+  assert.deepEqual([fed.status, fed.operatingStatus, fed.statusBasis, fed.openedOn, fed.projectionPassed], ["open", "OPEN", "operator_feed", null, false]);
+  assert.equal(fed.openDate, null, "the feed does not invent an opening date");
+  // The same resort on a day the feed shows nothing open: with no date on file the status is unknown again.
+  const quiet = serializeSeason(r, { now: NOW, opening: null, operator: feedRow({ lifts_open: 0, lifts_closed: 11 }) });
+  assert.deepEqual([quiet.status, quiet.operatingStatus, quiet.statusBasis], ["unknown", "UNKNOWN", "none"]);
+  // A feed older than 30 h decides nothing.
+  const stale = serializeSeason(r, { now: NOW, opening: null, operator: feedRow({ observed_at: "2026-12-18T17:00:00Z" }) });
+  assert.deepEqual([stale.status, stale.operatingStatus, stale.statusBasis], ["unknown", "UNKNOWN", "none"]);
+});
+
+test("season says what it rests on: a stored feed opening, a confirmed date, a closed day inside the season, a projection ahead or passed", () => {
+  const r = resort();
+  const feedOpened = serializeSeason(r, { now: NOW, opening: opening({ projected_open: "2026-11-26", feed_open: "2026-11-26" }) });
+  assert.deepEqual([feedOpened.status, feedOpened.operatingStatus, feedOpened.statusBasis, feedOpened.openedOn], ["open", "OPEN", "feed_open", "2026-11-26"]);
+  assert.equal(feedOpened.openDateKind, "projected", "openDate and its kind are unchanged; statusBasis explains the open status");
+
+  const confirmed = serializeSeason(r, { now: NOW, opening: opening({ confirmed_open: "2026-11-13" }) });
+  assert.deepEqual([confirmed.status, confirmed.operatingStatus, confirmed.statusBasis, confirmed.openedOn], ["open", "OPEN", "confirmed_date", "2026-11-13"]);
+
+  // 11:00 Mountain, 0 of 11 lifts: the season is on, the resort is closed today.
+  const closedToday = serializeSeason(r, { now: NOW, opening: opening({ confirmed_open: "2026-11-13" }), operator: feedRow({ lifts_open: 0, lifts_closed: 11 }) });
+  assert.deepEqual([closedToday.status, closedToday.operatingStatus, closedToday.statusBasis], ["open", "CLOSED_TODAY", "confirmed_date"]);
+
+  const ahead = serializeSeason(r, { now: NOW, opening: opening({ projected_open: "2026-12-28" }) });
+  assert.deepEqual([ahead.status, ahead.operatingStatus, ahead.statusBasis, ahead.projectionPassed], ["unknown", "PRE_SEASON", "projected_date", false]);
+  const passed = serializeSeason(r, { now: NOW, opening: opening({ projected_open: "2026-11-20" }) });
+  assert.deepEqual([passed.status, passed.operatingStatus, passed.statusBasis, passed.projectionPassed], ["unknown", "UNKNOWN", "projected_date", true]);
+  const preSeason = serializeSeason(r, { now: NOW, opening: opening({ confirmed_open: "2026-12-25" }) });
+  assert.deepEqual([preSeason.status, preSeason.operatingStatus, preSeason.statusBasis], ["closed", "PRE_SEASON", "confirmed_date"]);
+
+  // Every variant still parses, and the document carries the same object.
+  for (const options of [{ opening: null, operator: feedRow() }, { opening: opening({ projected_open: "2026-11-26", feed_open: "2026-11-26" }) }, { opening: opening({ projected_open: "2026-11-20" }) }]) {
+    const doc = ResortSchema.parse(serializeResort(r, { now: NOW, ...options }));
+    assert.deepEqual(doc.season, serializeSeason(r, { now: NOW, ...options }));
+    for (const key of ["operatingStatus", "statusBasis", "openedOn", "projectionPassed"]) assert.ok(key in doc.season, `season.${key} is always emitted`);
+  }
+});
+
+test("the published Season schema documents the new fields, keeps them out of `required`, and says an undated resort can read unknown again", () => {
+  const doc = buildOpenApiDocument() as { components: { schemas: Record<string, { required?: string[]; properties: Record<string, { description?: string; enum?: string[]; $ref?: string }> }> } };
+  const season = doc.components.schemas.Season;
+  for (const added of ["operatingStatus", "statusBasis", "openedOn", "projectionPassed"]) {
+    assert.ok(added in season.properties, `Season.${added} is documented`);
+    assert.ok(!season.required?.includes(added), `Season.${added} is not required: an edge-cached body may predate it`);
+  }
+  assert.ok(season.required?.includes("status"));
+  assert.deepEqual(season.properties.status.enum, ["open", "closed", "unknown"], "the three-value enum is unchanged");
+  assert.deepEqual(season.properties.statusBasis.enum, ["operator_feed", "feed_open", "confirmed_date", "closing_date", "projected_date", "none"]);
+  // review r4-4: `operator_feed` is the basis whenever the dates do not say the season has started, not only for
+  // "no opening date on file, or one still ahead" (lib/conditions-contract.test.ts runs the six date shapes).
+  assert.equal(
+    (season.properties.statusBasis.description ?? "").match(/`operator_feed`:[^.]*\./)?.[0],
+    "`operator_feed`: today's lift feed alone, where the dates on file do not say the season has started (no date on file, an opening date still ahead, a projection that has passed without confirmation, or a closing date already behind).",
+  );
+  assert.match(season.properties.status.description ?? "", /no opening date on file.*can read `unknown` again on a day its lifts do not run/);
+  assert.match(JSON.stringify(season.properties.operatingStatus), /ResortStatus/);
+  const light = doc.components.schemas.ResortLight;
+  assert.ok("operatingStatus" in light.properties && !light.required?.includes("operatingStatus"));
+  assert.ok(light.required?.includes("seasonStatus"));
+  assert.match(doc.components.schemas.ScoreComponents.properties.operatingStatus.description ?? "", /as of the scoring run/);
+});
+
 // ── List ─────────────────────────────────────────────────────
 
 test("the light list is alphabetical, counts cams and threads the opening rows by id", () => {
@@ -349,9 +695,39 @@ test("the light list is alphabetical, counts cams and threads the opening rows b
     unit: "in",
     source: "snotel",
     measuredAt: "2026-12-20T12:00:00.000Z",
+    fetchedAt: "2026-12-20T12:00:00.000Z",
+    observedAt: null,
+    sourceKind: "station",
   });
   assert.equal(list.resorts[1].snow, null);
   assert.equal(list.generatedAt, NOW.toISOString());
+  // audit #10: each row carries today's operating status beside the season status.
+  assert.deepEqual(list.resorts.map((r) => r.operatingStatus), ["OPEN", "UNKNOWN"]);
+});
+
+test("list rows read the operator feed by resort id, so the list and the resort document give one status", () => {
+  const a = resort({ id: "a", name: "Alta", slug: "alta" });
+  const b = resort({ id: "b", name: "Breckenridge", slug: "breckenridge" });
+  const c = resort({ id: "c", name: "Copper", slug: "copper" });
+  const openings = new Map([["b", opening({ resort_id: "b", confirmed_open: "2026-11-13" })]]);
+  const operators = { a: feedRow({ resort_id: "a" }), b: feedRow({ resort_id: "b", lifts_open: 0, lifts_closed: 11 }) };
+  const list = ResortListSchema.parse(serializeResortList([c, b, a], { now: NOW, openings, operators }));
+  assert.deepEqual(
+    list.resorts.map((r) => [r.slug, r.seasonStatus, r.operatingStatus]),
+    [
+      ["alta", "open", "OPEN"],
+      ["breckenridge", "open", "CLOSED_TODAY"],
+      ["copper", "unknown", "UNKNOWN"],
+    ],
+  );
+  for (const r of [a, b, c]) {
+    const doc = serializeResort(r, { now: NOW, opening: openings.get(r.id) ?? null, operator: operators[r.id as "a" | "b"] ?? null });
+    const row = list.resorts.find((x) => x.slug === r.slug)!;
+    assert.equal(row.seasonStatus, doc.season.status);
+    assert.equal(row.operatingStatus, doc.season.operatingStatus);
+  }
+  // Without the operator rows the list is the date-only answer, as before.
+  assert.deepEqual(serializeResortList([c, b, a], { now: NOW, openings }).resorts.map((r) => r.seasonStatus), ["unknown", "open", "unknown"]);
 });
 
 // ── Powder ───────────────────────────────────────────────────

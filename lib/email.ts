@@ -378,7 +378,7 @@ export async function sendOpeningDayEmail(
         <td style="padding: 12px 0; border-bottom: 1px solid #1e293b; text-align: right;">
           <a href="${SITE_URL}/resorts/${r.slug}"
              style="color: #a78bfa; font-weight: 600; font-size: 13px; text-decoration: none;">
-            ${r.camCount > 0 ? `Watch ${r.camCount} live cam${r.camCount === 1 ? "" : "s"} →` : "Watch the cams →"}
+            ${r.camCount > 0 ? `Watch ${r.camCount} cam${r.camCount === 1 ? "" : "s"} →` : "Watch the cams →"}
           </a>
         </td>
       </tr>`

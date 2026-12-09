@@ -16,9 +16,15 @@ export function OpeningSummaryChips<R extends OpeningResort>({ summary }: { summ
 
   return (
     <ul className="flex flex-wrap gap-2" aria-label="Opening-date summary">
+      {/* `summary.confirmed` counts open resorts too, and some of those opened on the lift feed with no
+          confirmed date, so the one "N confirmed" chip overstated the confirmed dates: say each part. */}
       <li className={`${chip} border-ink bg-forest text-cream-50`}>
-        <span className="font-mono text-base leading-none">{summary.confirmed}</span>
-        confirmed
+        <span className="font-mono text-base leading-none">{summary.open}</span>
+        open
+      </li>
+      <li className={`${chip} border-ink bg-cream-50 text-ink`}>
+        <span className="font-mono text-base leading-none">{summary.confirmed - summary.open}</span>
+        confirmed ahead
       </li>
       {next && (
         <li className={`${chip} border-ink bg-cream-50 text-ink`}>
@@ -37,6 +43,11 @@ export function OpeningSummaryChips<R extends OpeningResort>({ summary }: { summ
       <li className={`${chip} border-ink bg-fair text-ink`}>
         <span className="font-mono text-base leading-none">{summary.projected}</span>
         projected
+        {summary.projectedPassed > 0 && (
+          <span className="font-mono text-xs font-normal">
+            {summary.projectedPassed} past {summary.projectedPassed === 1 ? "its" : "their"} date
+          </span>
+        )}
       </li>
       <li className={`${chip} border-bark bg-cream-dk text-ink`}>
         <span className="font-mono text-base leading-none">{summary.tba}</span>

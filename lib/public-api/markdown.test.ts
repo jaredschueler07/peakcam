@@ -123,6 +123,36 @@ test("seasonSummary covers confirmed, projected, closing and empty rows", () => 
   assert.equal(seasonSummary({ ...resort.season, status: "unknown", openDate: null, openDateKind: null }), "unknown (no date on file; as of 2026-12-20)");
 });
 
+// audit #10: the season line says what an open status rests on when it is not a date.
+test("seasonSummary names the lift feed behind an open status, a closed day inside the season and a projection that has passed", () => {
+  const projected = { ...resort.season, openDateKind: "projected" as const, openDate: "2026-11-26" };
+  assert.equal(
+    seasonSummary({ ...projected, status: "open", operatingStatus: "OPEN", statusBasis: "feed_open", openedOn: "2026-11-26", projectionPassed: false }),
+    "open (lift feed first showed lifts running 2026-11-26; projected opening 2026-11-26; as of 2026-12-20)",
+  );
+  assert.equal(
+    seasonSummary({ ...resort.season, status: "open", openDate: null, openDateKind: null, operatingStatus: "OPEN", statusBasis: "operator_feed", openedOn: null, projectionPassed: false }),
+    "open (per the operator lift feed; no date on file; as of 2026-12-20)",
+  );
+  assert.equal(
+    seasonSummary({ ...projected, status: "unknown", operatingStatus: "UNKNOWN", statusBasis: "projected_date", openedOn: null, projectionPassed: true }),
+    "unknown (projected opening 2026-11-26 has passed without confirmation; as of 2026-12-20)",
+  );
+  assert.equal(
+    seasonSummary({ ...resort.season, operatingStatus: "CLOSED_TODAY", statusBasis: "confirmed_date", openedOn: "2026-11-13", projectionPassed: false }),
+    "open (confirmed opening 2026-11-13; closed today per the operator lift feed; as of 2026-12-20)",
+  );
+  // A status the dates explain reads as it always did, and so does a document served before the fields existed.
+  assert.equal(
+    seasonSummary({ ...resort.season, operatingStatus: "OPEN", statusBasis: "confirmed_date", openedOn: "2026-11-13", projectionPassed: false }),
+    seasonSummary(resort.season),
+  );
+  assert.equal(
+    seasonSummary({ ...projected, status: "unknown", operatingStatus: "PRE_SEASON", statusBasis: "projected_date", openedOn: null, projectionPassed: false }),
+    "unknown (projected opening 2026-11-26; as of 2026-12-20)",
+  );
+});
+
 test("snowSection and camLine carry provenance", () => {
   const lines = snowSection(resort.snow);
   assert.equal(lines[0], "Latest report: SNOTEL-measured (USDA NRCS), station Copper Mountain at 10,550 ft, 2026-12-20 12:00 UTC.");
@@ -138,6 +168,19 @@ test("snowSection and camLine carry provenance", () => {
     "- **Summit** (11,000 ft) · live as of 2026-12-20 11:00 UTC · image · still: https://cams.example.com/summit.jpg · source: https://cams.example.com/summit.jpg",
   );
   assert.equal(camLine(resort.cams[1]), "- **Base** (11,000 ft) · down as of 2026-12-20 11:00 UTC · youtube");
+});
+
+test("snowSection says why a percent of normal is missing (audit #6b)", () => {
+  const without = (status: NonNullable<ResortPublic["snow"]>["pctOfNormalStatus"]) =>
+    snowSection({ ...resort.snow!, pctOfNormal: m(null, "percent"), pctOfNormalStatus: status });
+  assert.ok(without("no_station").includes("| SWE % of normal | n/a (no station) |"));
+  assert.ok(without("no_swe").includes("| SWE % of normal | n/a (no SWE reading) |"));
+  assert.ok(without("no_normal").includes("| SWE % of normal | n/a (no normal for this date) |"));
+  assert.ok(without("withheld_low_swe").includes("| SWE % of normal | n/a (under 2 in. of SWE) |"));
+  assert.ok(without("withheld_out_of_band").includes("| SWE % of normal | n/a (outside 10–300%) |"));
+  // No status on the document (one serialized before the field existed): the bare n/a, as before.
+  assert.ok(without(undefined).includes("| SWE % of normal | n/a |"));
+  assert.ok(snowSection({ ...resort.snow!, pctOfNormalStatus: "published" }).includes("| SWE % of normal | 118 % |"));
 });
 
 test("resortMarkdown renders the full document and the count-only variant", () => {

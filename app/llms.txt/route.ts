@@ -38,7 +38,7 @@ export async function GET(): Promise<Response> {
   const hubLines = [...stateHubs, ...regionHubs]
     .map((group) => {
       const cams = group.resorts.reduce((sum, r) => sum + r.cams.filter((c) => c.is_active).length, 0);
-      const detail = `${group.count} resort${group.count === 1 ? "" : "s"}${cams > 0 ? `, ${cams} live webcam${cams === 1 ? "" : "s"}` : ""}`;
+      const detail = `${group.count} resort${group.count === 1 ? "" : "s"}${cams > 0 ? `, ${cams} webcam${cams === 1 ? "" : "s"}` : ""}`;
       return `- [${group.hub.label} ski webcams](${SITE_URL}${hubPath(group.hub)}): ${detail}`;
     })
     .join("\n");
@@ -74,7 +74,7 @@ often quote their upper mountain). Full details: ${SITE_URL}/methodology
 ## Key pages
 
 - [Snow Report](${SITE_URL}/snow-report): every resort's base depth, fresh snow, and conditions in one sortable table — the fastest answer to "where is the snow right now"
-- [Snowpack percent of normal](${SITE_URL}/snow-report/percent-of-normal): SNOTEL-fed resorts ranked by snow water equivalent against the station's 1991–2020 median, dated to the reading; listed only above 2 in. of SWE and inside the 10–300% band
+- [Snowpack percent of normal](${SITE_URL}/snow-report/percent-of-normal): SNOTEL-fed resorts ranked by snow water equivalent against the station's 1991–2020 median, dated to PeakCam's latest check of each station; listed only above 2 in. of SWE and inside the 10–300% band
 - [Resort Map](${SITE_URL}/map): interactive map of all resorts with current snow data and weather radar
 - [Compare](${SITE_URL}/compare): side-by-side conditions for any set of resorts
 - [About](${SITE_URL}/about): what PeakCam is and where the data comes from
@@ -84,7 +84,7 @@ often quote their upper mountain). Full details: ${SITE_URL}/methodology
 
 Hub pages for every state, province, country and mountain region PeakCam covers: a current
 summary (resorts tracked, deepest base, most new snow in 24h, best conditions rating, last data sync),
-every resort ranked by base depth with its cam count, featured live cams, a data-derived
+every resort ranked by base depth with its cam count, featured cams, a data-derived
 overview and an FAQ. Index: ${SITE_URL}${HUB_BASE_PATH}
 
 ${hubLines}

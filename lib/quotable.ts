@@ -11,18 +11,25 @@
 // Rules:
 // - The timestamp is the newest `updated_at` across the reports the sentence
 //   actually used — never the render time. A sentence rendered from stale
-//   data must say so by carrying the stale time.
+//   data must say so by carrying the stale time. `updated_at` is when
+//   PeakCam's sync last read the source, so no sentence credits that time
+//   to the sensor: a station reading is named by its own day when the
+//   report carries one (lib/provenance.ts), and its age is "checked N h ago".
 // - Mountain time with the zone named, because that is where most of the
 //   catalogue's stations are and because an unlabelled time is unquotable.
 // - Every number is labelled with where it came from: "SNOTEL" for a
-//   telemetry station, "model estimate" for Open-Meteo / pipeline rows.
+//   telemetry station, "model estimate" for Open-Meteo rows only, "PeakCam
+//   blend" for pipeline rows; an unrecognised source is "source unknown",
+//   never dressed up as a model.
 // - Missing fields drop out of the sentence; they are never papered over.
 // ─────────────────────────────────────────────────────────────
 
 import type { ResortWithData, SnowReport } from "./types";
-import { formatOpeningDate, toPacificDay, type ResortOpening } from "./openings";
+import { formatOpeningDate, toPacificDay, upcomingOpeningDay, type ResortOpening } from "./openings";
 import { publishablePctOfNormal } from "./resort-copy";
 import { sourceLabel } from "./snow-source";
+import { reportObservedDate } from "./provenance";
+import { resortLocalDay } from "./resort-timezone";
 
 /** The zone every sentence is dated in. */
 export const QUOTABLE_TIME_ZONE = "America/Denver";
@@ -54,7 +61,9 @@ export interface StationInfo {
 }
 
 /** The slice of a resort the home sentence needs — `ResortWithData` satisfies it. */
-export type QuotableResort = Pick<ResortWithData, "id" | "name" | "slug" | "snotel_station_id" | "snow_report">;
+export type QuotableResort = Pick<ResortWithData, "id" | "name" | "slug" | "snotel_station_id" | "snow_report"> &
+  // Optional: with its location a resort's "today" is its own calendar day (resortSentence).
+  Partial<Pick<ResortWithData, "state" | "country" | "lat" | "lng">>;
 
 // ── Formatting ───────────────────────────────────────────────
 
@@ -163,8 +172,9 @@ export function upcomingOpenings(
   for (const row of openings) {
     const resort = byId.get(row.resort_id);
     if (!resort) continue;
-    const date = row.confirmed_open ?? row.projected_open;
-    if (!date || date < today) continue;
+    // Not a resort its lift feed has already opened ahead of the date on file (lib/openings.ts upcomingOpeningDay).
+    const date = upcomingOpeningDay(row, today);
+    if (!date) continue;
     rows.push({ name: resort.name, slug: resort.slug, date, confirmed: row.confirmed_open != null });
   }
   rows.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.name.localeCompare(b.name, "en")));
@@ -269,8 +279,19 @@ export function resortSentence(
   if (!snow) {
     const segments: QuotableSegment[] = [{ text: `No snow report yet this season for ${resort.name}` }];
     const opening = extras.opening ?? null;
-    const date = opening?.confirmed_open ?? opening?.projected_open ?? null;
-    if (date && date >= toPacificDay(now)) {
+    // "Ahead" on the resort's own calendar day, the day its status chip uses, whenever a state, a country or a
+    // finite longitude says where the resort is; US Pacific for a caller with no location. NaN is not a
+    // longitude, and an unknown one stands in as a Pacific one (-120), so a code the zone tables cannot place
+    // without it lands on US Pacific as well.
+    const state = resort.state?.trim() ?? "";
+    const country = resort.country?.trim() ?? "";
+    const lng = typeof resort.lng === "number" && Number.isFinite(resort.lng) ? resort.lng : null;
+    const today =
+      state || country || lng != null
+        ? resortLocalDay({ state, country, lng: lng ?? -120, lat: resort.lat }, now)
+        : toPacificDay(now);
+    const date = opening ? upcomingOpeningDay(opening, today) : null;
+    if (date) {
       segments.push({ text: "; " });
       segments.push({
         text: `${opening?.confirmed_open ? "opening" : "projected opening"} ${formatOpeningDate(date)}`,
@@ -287,13 +308,16 @@ export function resortSentence(
   const clauses = readingClauses(snow, hasStation);
 
   if (snow.source === "snotel") {
+    // The stamp is PeakCam's last check of the source. The reading is the
+    // station's once-a-day value, so it is named by its own day when known.
     const station = extras.station?.name
-      ? ` (${extras.station.name}${
+      ? `${extras.station.name}${
           extras.station.elevationFt != null ? `, ${Math.round(extras.station.elevationFt).toLocaleString("en-US")} ft` : ""
-        })`
+        }`
       : "";
-    const subject = `the ${resort.name} SNOTEL station${station}`;
-    const body = clauses.length ? `reports ${clauses.join(", ")}` : "has no readings in its latest report";
+    const detail = [formatOpeningDate(reportObservedDate(snow, hasStation)), station].filter(Boolean).join("; ");
+    const subject = `the ${resort.name} SNOTEL station's latest daily reading${detail ? ` (${detail})` : ""}`;
+    const body = clauses.length ? `shows ${clauses.join(", ")}` : "has no values";
     return finish(asOf, [{ text: `${stamp}${subject} ${body}` }]);
   }
 
@@ -302,10 +326,22 @@ export function resortSentence(
     return finish(asOf, [{ text: `${stamp}${body} (resort-reported)` }]);
   }
 
-  const body = clauses.length
-    ? `a weather-model estimate for ${resort.name} puts ${clauses.join(", ")}`
-    : `the weather-model estimate for ${resort.name} has no readings in its latest run`;
-  return finish(asOf, [{ text: `${stamp}${body}` }]);
+  if (snow.source === "open_meteo") {
+    const body = clauses.length
+      ? `a weather-model estimate for ${resort.name} puts ${clauses.join(", ")}`
+      : `the weather-model estimate for ${resort.name} has no readings in its latest run`;
+    return finish(asOf, [{ text: `${stamp}${body}` }]);
+  }
+
+  // Neither a station, a resort report nor an Open-Meteo run: named with
+  // sourceLabel()'s words ("PeakCam blend", "source unknown"), never as a model.
+  const label = sourceLabel(snow.source);
+  if (snow.source === "pipeline") {
+    const body = clauses.length ? `the ${label} for ${resort.name} puts ${clauses.join(", ")}` : `the ${label} for ${resort.name} has no readings in its latest run`;
+    return finish(asOf, [{ text: `${stamp}${body}` }]);
+  }
+  const body = clauses.length ? `the latest report for ${resort.name} has ${clauses.join(", ")}` : `the latest report for ${resort.name} has no readings`;
+  return finish(asOf, [{ text: `${stamp}${body} (${label})` }]);
 }
 
 // ── Operating status (P6 conditions contract) ────────────────
@@ -348,10 +384,17 @@ function ageClause(ageHours: number | null): string {
   return `, ${Math.round(ageHours)} h old`;
 }
 
+/** For a snow-report number: its age is the time since PeakCam last read the source, not the age of the reading. */
+function checkedClause(ageHours: number | null): string {
+  if (ageHours == null) return "";
+  if (ageHours < 1) return ", checked under an hour ago";
+  return `, checked ${Math.round(ageHours)} h ago`;
+}
+
 /**
  * The quotable status line: "As of 11:00 a.m. MT Dec 20, Alta is open: 7 of
- * 11 lifts open (operator feed, 1 h old); base 42 in. (SNOTEL, 5 h old), 6 in.
- * of new snow in 24 h." The measured base leads; an operator base that
+ * 11 lifts open (operator feed, 1 h old); base 42 in. (SNOTEL, checked 5 h
+ * ago), 6 in. of new snow in 24 h." The measured base leads; an operator base that
  * disagrees is named after it, never instead of it. Dated by the status
  * source's own time when it has one, else by the resort's calendar day.
  */
@@ -385,6 +428,9 @@ export function conditionsStatusSentence(resortName: string, c: StatusSentenceIn
     }
   } else if (status === "PRE_SEASON" && c.seasonOpening.value) {
     detail.push(`${c.seasonOpening.source === "operator" ? "confirmed" : "projected"} opening ${formatOpeningDate(c.seasonOpening.value)}`);
+  } else if (status === "UNKNOWN" && c.seasonOpening.value && c.seasonOpening.source === "profile" && c.seasonOpening.value < localDate) {
+    // A projection that has come and gone: the status stays unknown, the sentence says what is on file (audit #10).
+    detail.push(`it was projected to open ${formatOpeningDate(c.seasonOpening.value)} and that has not been confirmed`);
   } else if (status === "OFF_SEASON" && c.seasonClosing.value) {
     detail.push(`closed ${formatOpeningDate(c.seasonClosing.value)}`);
   }
@@ -392,7 +438,7 @@ export function conditionsStatusSentence(resortName: string, c: StatusSentenceIn
 
   const snow: string[] = [];
   if (c.baseDepthIn.value != null) {
-    snow.push(`base ${inches(c.baseDepthIn.value)} (${contractSourceLabel(c.baseDepthIn.source)}${ageClause(c.baseDepthIn.freshness.ageHours)})`);
+    snow.push(`base ${inches(c.baseDepthIn.value)} (${contractSourceLabel(c.baseDepthIn.source)}${checkedClause(c.baseDepthIn.freshness.ageHours)})`);
     if (c.depthDisagreement) snow.push(`the operator reports ${inches(c.depthDisagreement.operatorIn)}`);
   } else if (c.operatorBaseDepthIn.value != null) {
     snow.push(`base ${inches(c.operatorBaseDepthIn.value)} (operator-reported)`);
