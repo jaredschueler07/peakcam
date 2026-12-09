@@ -83,3 +83,15 @@ test("no page or shared copy claims a row is dated to its reading when it is dat
     assert.doesNotMatch(source, /dated to (its|the) reading|Dated to the reading|dated to the station reading/i, file);
   }
 });
+
+// review r1-5: the line directly above the percent-of-normal table still explained a "measured" column that
+// no longer exists as "the station's reading time", and dated an empty table by the "latest station reading".
+// Both times are snow_reports.updated_at, the sync's last check.
+test("the percent-of-normal page's table caption calls the sync time a check, not a reading", () => {
+  const source = readFileSync(join(__dirname, "..", "app", "snow-report", "percent-of-normal", "page.tsx"), "utf8");
+  assert.doesNotMatch(source, /station(&rsquo;|')s reading time/, "the sync time is not the station's reading time");
+  assert.doesNotMatch(source, /Latest station reading|No station readings yet/, "asOf is the newest check, not a reading");
+  assert.doesNotMatch(source, /; measured is /, "there is no 'measured' column to explain");
+  assert.match(source, /`Stations last checked \$\{asOfLabel\}\.`/);
+  assert.match(source, /last checked is when PeakCam last read the station, not when the station took the reading/);
+});

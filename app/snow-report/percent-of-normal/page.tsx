@@ -163,9 +163,9 @@ export default async function PercentOfNormalPage() {
             <p className="text-sm text-bark">
               {ranked.length === 0
                 ? asOfLabel
-                  ? `Latest station reading ${asOfLabel}.`
-                  : "No station readings yet."
-                : "Deepest relative to normal first. SWE is snow water equivalent; measured is the station's reading time."}
+                  ? `Stations last checked ${asOfLabel}.`
+                  : "No station checks yet."
+                : "Deepest relative to normal first. SWE is snow water equivalent; last checked is when PeakCam last read the station, not when the station took the reading."}
             </p>
           </div>
           <div className="mt-3">
