@@ -280,6 +280,28 @@ const nextConfig: NextConfig = {
       { source: "/connect", destination: "/", permanent: true },
     ];
   },
+  async rewrites() {
+    // Drop In is parked behind NEXT_PUBLIC_DROP_IN_ENABLED. Its two pages call
+    // notFound() while they render, and Next answers a notFound() thrown there
+    // with the right status but an empty <html id="__next_error__"> document
+    // that only fills in after hydration, so a crawler or a visitor without
+    // JavaScript got a blank 404. Sending both URLs to /404 before the
+    // filesystem is checked serves the prerendered app/not-found.tsx page
+    // instead, the same response as any unknown URL (status 404 included: Next
+    // and Vercel both force it for the /404 path). `beforeFiles` because the
+    // page files exist and would otherwise match first. The flag is inlined at
+    // build time, so this and the pages' own notFound() gate, which stays as
+    // the second line of defence, always agree (lib/drop-in-flag.ts).
+    if (process.env.NEXT_PUBLIC_DROP_IN_ENABLED === "true") return [];
+    return {
+      beforeFiles: [
+        { source: "/drop-in", destination: "/404" },
+        { source: "/resorts/:slug/drop-in", destination: "/404" },
+      ],
+      afterFiles: [],
+      fallback: [],
+    };
+  },
 };
 
 export default nextConfig;

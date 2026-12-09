@@ -7,14 +7,17 @@ import { test, expect } from "@playwright/test";
  * route Next client-renders that subtree, so the prerendered HTML holds the
  * Suspense fallback: it must be the real form inside a disabled fieldset, and
  * the live form must replace it. /map needs a visible note for a visitor with
- * no JavaScript.
+ * no JavaScript. The parked Drop In URLs must answer with the prerendered
+ * not-found page, not the empty <html id="__next_error__"> document Next
+ * sends when a page calls notFound() while it renders.
  *
  * None of this exists under `next dev`, which renders every request: run it
  * against a production build (`npm run build`), with the default config:
  *
  *   npx playwright test static-shells --project=chromium
  *
- * The component-level half is tests/static-shells.test.ts.
+ * The component-level half is tests/static-shells.test.ts and
+ * tests/drop-in-parked-rewrite.test.ts.
  */
 
 // Same-origin GETs only: no analytics beacon, ad tag or auth call leaves the machine.
@@ -97,4 +100,20 @@ test("/map: the heading, the resort list and a no-JavaScript note are in the sta
   expect(text).toBe("The interactive map needs JavaScript. Every resort on it is also in the resort directory and the snow report.");
   expect(note![1]).toMatch(/<a [^>]*href="\/"[^>]*>resort directory<\/a>/);
   expect(note![1]).toMatch(/<a [^>]*href="\/snow-report"[^>]*>snow report<\/a>/);
+});
+
+test("parked Drop In URLs answer 404 with the branded page, not an empty error shell", async ({ request }) => {
+  test.skip(process.env.NEXT_PUBLIC_DROP_IN_ENABLED === "true", "Drop In is enabled in this build; the rewrite is off.");
+  const unknown = await request.get("/this-page-does-not-exist");
+  expect(unknown.status()).toBe(404);
+  expect(await unknown.text()).toMatch(/<h1[^>]*>This run isn.t on the map<\/h1>/);
+
+  for (const path of ["/drop-in", "/resorts/breckenridge/drop-in", "/resorts/not-a-real-resort/drop-in"]) {
+    const response = await request.get(path);
+    expect(response.status(), path).toBe(404);
+    const html = await response.text();
+    expect(html, path).toMatch(/<h1[^>]*>This run isn.t on the map<\/h1>/);
+    expect(html, path).not.toContain('id="__next_error__"');
+    expect(html, path).toContain("<title>Page Not Found | PeakCam</title>");
+  }
 });
