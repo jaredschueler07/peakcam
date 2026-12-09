@@ -285,7 +285,7 @@ function StatCell({ value, isBest }: { value: string; isBest: boolean }) {
       >
         {value}
         {isBest && (
-          <span className="ml-1.5 text-[10px] font-sans font-bold text-alpen/70 align-middle">
+          <span className="ml-1.5 text-[10px] font-sans font-bold text-alpen-dk align-middle">
             ▲
           </span>
         )}

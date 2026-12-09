@@ -10,6 +10,8 @@
 //        keeps the large numerals, dots, bars and the logo;
 //   17c  alpen text on the ink bar (the powder ticker, the active nav link)
 //        was 4.06:1. alpen-50 is the on-ink tint for it, 4.70:1.
+// The review of those changes added the last section: two pieces of small
+// bright-alpen text on paper (3.23:1 on cream) that are now alpen-dk.
 //
 // The ratios here are computed from tailwind.config.ts, so a token edit that
 // takes a pair under AA fails. The scans keep the hand-kept copies of a hex
@@ -563,4 +565,45 @@ test("the current page's nav link carries aria-current and the on-ink tint", asy
   // The phone menu only renders while it is open, so its link is read from the source.
   const source = readFileSync("components/layout/Header.tsx", "utf8");
   assert.equal(source.match(/aria-current=\{pathname === link\.href \? "page" : undefined\}/g)?.length, 2, "desktop nav and phone menu");
+});
+
+// ── Small alpen text on paper ────────────────────────────────────────────────
+
+/** The bright-alpen text classes of a file, variant included, in source order. */
+function brightAlpenTextClasses(file: string): string[] {
+  return brightAlpenText(file).flatMap((text) =>
+    classesOf(text).flatMap(({ variant, utility }) => (/^text-alpen(?:\/\d+)?$/.test(utility) ? [variant + utility] : [])),
+  );
+}
+
+test("small accent text on paper is alpen-dk: bright alpen falls short on both creams and on the leader tint", () => {
+  // The compare table marks the leading value's cell with bg-alpen/10 over its cream-50 cell.
+  const leaderTint = blend(token("alpen"), 0.1, token("cream-50"));
+  for (const [name, paper] of [["cream", token("cream")], ["cream-50", token("cream-50")], ["the leader tint", leaderTint]]) {
+    assert.ok(contrast(token("alpen-dk"), paper) >= AA_TEXT, `alpen-dk on ${name} is ${contrast(token("alpen-dk"), paper).toFixed(2)}:1`);
+    assert.ok(contrast(token("alpen"), paper) < AA_TEXT, `alpen on ${name} is ${contrast(token("alpen"), paper).toFixed(2)}:1`);
+  }
+  assert.equal(contrast(token("alpen"), token("cream")).toFixed(2), "3.23");
+  assert.equal(contrast(token("alpen"), token("cream-50")).toFixed(2), "3.62");
+  assert.equal(contrast(token("alpen-dk"), token("cream")).toFixed(2), "4.99");
+  assert.equal(contrast(token("alpen-dk"), token("cream-50")).toFixed(2), "5.60");
+  assert.equal(contrast(token("alpen-dk"), leaderTint).toFixed(2), "4.97");
+  // What the 10px leader mark was: alpen at 70 % on that tint.
+  assert.equal(contrast(blend(token("alpen"), 0.7, leaderTint), leaderTint).toFixed(2), "2.27");
+});
+
+test("the webcam health word and the compare leader mark are not bright alpen", () => {
+  // components/resort/WebcamGrid.tsx: "Offline at last check" / "Link failing at last check", 11px.
+  assert.deepEqual(brightAlpenTextClasses("components/resort/WebcamGrid.tsx"), []);
+  assert.deepEqual(stringsUsing("components/resort/WebcamGrid.tsx", "alpen-dk"), ["text-alpen-dk"]);
+
+  // components/compare/ComparePage.tsx. What stays bright is not small text: the
+  // resort link's hover colour, the leader's 24px black numeral and "resorts" in
+  // the display heading. The 10px mark beside the numeral is alpen-dk.
+  const compare = "components/compare/ComparePage.tsx";
+  assert.deepEqual(brightAlpenTextClasses(compare), ["hover:text-alpen", "text-alpen", "text-alpen"]);
+  assert.equal(stringsUsing(compare, "alpen-dk").filter((text) => /(^|\s)text-\[10px\](\s|$)/.test(text)).length, 1, "the leader mark");
+  // 4.97:1 holds on the cream-50 cell the tint is painted over (on cream it would be 4.46:1).
+  assert.match(readFileSync(compare, "utf8"), /className=\{`bg-cream-50 border-dashed border-bark [^`]*`\}\s*>\s*<StatCell /);
+  assert.ok(contrast(token("alpen-dk"), blend(token("alpen"), 0.1, token("cream"))) < AA_TEXT);
 });

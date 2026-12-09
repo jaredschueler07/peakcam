@@ -52,6 +52,21 @@ test("a link-out is never called live: its probe only ever saw a web page answer
   assert.equal(healthWord(link({ last_checked_at: null })), "Not yet health-checked");
 });
 
+// The health line is 11px mono on the page's paper. Bright alpen is 3.23:1 on
+// cream and 3.62:1 on cream-50 there; alpen-dk is 4.99:1 and 5.60:1
+// (tests/design-tokens.test.ts computes both).
+test("an offline or failing cam's health word is alpen-dk, the accent that clears AA on paper", () => {
+  const tone = (c: Cam) => {
+    const html = renderToStaticMarkup(createElement(WebcamGrid, { cams: [c], resortSlug: "alta", resortName: "Alta Ski Area", resortUrl: null, timelines: {} }));
+    return html.match(/<p class="mt-1 px-1 font-mono text-\[11px\][^"]*"><span class="([^"]*)">/)?.[1];
+  };
+  assert.equal(tone(cam({ consecutive_failures: 1 })), "font-bold text-alpen-dk", "Offline at last check");
+  assert.equal(tone(cam({ embed_type: "link", embed_url: "https://resort.example/cams", consecutive_failures: 2 })), "font-bold text-alpen-dk", "Link failing at last check");
+  // The other two words keep their colours.
+  assert.equal(tone(cam()), "font-bold text-forest");
+  assert.equal(tone(cam({ last_checked_at: null })), "font-bold text-bark");
+});
+
 test("every listed cam gets a tile, whatever its health", () => {
   const cams = [cam(), cam({ id: "cam-2", consecutive_failures: 2 }), cam({ id: "cam-3", embed_type: "link", embed_url: "https://resort.example/cams" })];
   const html = renderToStaticMarkup(createElement(WebcamGrid, { cams, resortSlug: "alta", resortName: "Alta Ski Area", resortUrl: null, timelines: {} }));

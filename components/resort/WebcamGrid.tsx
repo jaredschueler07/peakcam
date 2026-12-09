@@ -74,7 +74,8 @@ function CamHealth({ cam }: { cam: Cam }) {
     cam.embed_type === "link"
       ? live === true ? "Link working" : live === false ? "Link failing at last check" : "Not yet health-checked"
       : live === true ? "Live" : live === false ? "Offline at last check" : "Not yet health-checked";
-  const tone = live === true ? "text-forest" : live === false ? "text-alpen" : "text-bark";
+  // alpen-dk, not bright alpen: at 11px the word needs 4.5:1 on the paper (4.99:1 on cream; alpen is 3.23:1).
+  const tone = live === true ? "text-forest" : live === false ? "text-alpen-dk" : "text-bark";
   const checked = cam.last_checked_at ? new Date(cam.last_checked_at) : null;
   const when =
     checked && !Number.isNaN(checked.getTime())
