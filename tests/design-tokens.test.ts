@@ -357,7 +357,30 @@ export function lightTextOnBrightAlpen(text: string): string[] {
 
 // A cream icon is a graphic and needs 3:1, which bright alpen gives (3.62:1).
 // The one such control: the round remove button of a compare column, on hover.
-const ICON_ONLY_ON_BRIGHT_ALPEN = [{ file: "components/compare/ComparePage.tsx", variant: "hover:" }];
+// `holds` names that button's class string. Naming only the file let any text
+// button in ComparePage with the same hover through.
+const ICON_ONLY_ON_BRIGHT_ALPEN = [
+  { file: "components/compare/ComparePage.tsx", variant: "hover:", holds: "w-11 h-11 flex items-center justify-center rounded-full" },
+];
+
+/**
+ * The class strings that set cream or white text on bright alpen: `offenders`,
+ * and `allowed` for the icon-only controls of ICON_ONLY_ON_BRIGHT_ALPEN.
+ */
+export function lightOnBrightAlpen(entries: ClassString[]): { offenders: string[]; allowed: string[] } {
+  const offenders = new Set<string>();
+  const allowed = new Set<string>();
+  for (const entry of entries) {
+    const file = entry.where.replace(/:\d+$/, "");
+    for (const text of [entry.text, ...entry.companions.map((companion) => `${entry.text} ${companion}`)]) {
+      for (const variant of lightTextOnBrightAlpen(text)) {
+        if (ICON_ONLY_ON_BRIGHT_ALPEN.some((icon) => icon.file === file && icon.variant === variant && text.includes(icon.holds))) allowed.add(entry.where);
+        else offenders.add(`${entry.where}: ${variant}bg-alpen with cream or white text (3.62:1); use bg-alpen-dk`);
+      }
+    }
+  }
+  return { offenders: [...offenders], allowed: [...allowed] };
+}
 
 test("cream and white text clear AA on alpen-dk and cannot on bright alpen", () => {
   for (const name of LIGHT_TEXT) {
@@ -387,17 +410,26 @@ test("lightTextOnBrightAlpen reads the text colour that applies with the fill", 
   assert.deepEqual(lightTextOnBrightAlpen("text-cream-50 hover:bg-alpen-dk border-alpen"), []);
 });
 
+test("the icon-only allowance covers one class string, not its file", () => {
+  const round = "relative z-10 shrink-0 w-11 h-11 flex items-center justify-center rounded-full bg-cream-50 text-ink hover:bg-alpen hover:text-cream-50";
+  const source = [
+    `<button className="${round}"><X size={14} /></button>`,
+    '<button className="px-4 py-2 rounded-full bg-cream-50 text-ink hover:bg-alpen hover:text-cream-50">Clear all</button>',
+  ].join("\n");
+  assert.deepEqual(lightOnBrightAlpen(classStrings(source, "components/compare/ComparePage.tsx")), {
+    offenders: ["components/compare/ComparePage.tsx:2: hover:bg-alpen with cream or white text (3.62:1); use bg-alpen-dk"],
+    allowed: ["components/compare/ComparePage.tsx:1"],
+  });
+  // The same button in a file the list does not name, or filled at rest, is an offender.
+  assert.equal(lightOnBrightAlpen(classStrings(source, "components/compare/CompareBar.tsx")).offenders.length, 2);
+  assert.equal(lightOnBrightAlpen(classStrings(`<b className="${round.replace("bg-cream-50 text-ink", "bg-alpen text-cream-50")}" />`, "components/compare/ComparePage.tsx")).offenders.length, 1);
+});
+
 test("no class string sets cream or white text on bright alpen", () => {
-  const offenders = new Set<string>();
-  for (const entry of scan(/\bbg-alpen(?:glow)?\b/)) {
-    const file = entry.where.replace(/:\d+$/, "");
-    const variants = [entry.text, ...entry.companions.map((companion) => `${entry.text} ${companion}`)].flatMap(lightTextOnBrightAlpen);
-    for (const variant of variants) {
-      if (ICON_ONLY_ON_BRIGHT_ALPEN.some((allowed) => allowed.file === file && allowed.variant === variant)) continue;
-      offenders.add(`${entry.where}: ${variant}bg-alpen with cream or white text (3.62:1); use bg-alpen-dk`);
-    }
-  }
-  assert.deepEqual([...offenders], []);
+  const { offenders, allowed } = lightOnBrightAlpen(scan(/\bbg-alpen(?:glow)?\b/));
+  assert.deepEqual(offenders, []);
+  // One control per entry: none means the entry is stale, two that it lets a second control through.
+  assert.equal(allowed.length, ICON_ONLY_ON_BRIGHT_ALPEN.length, `icon-only controls on bright alpen: ${allowed.join(", ") || "none found"}`);
 });
 
 test("every class string that puts text on alpen-dk uses a pair that clears AA", () => {
@@ -416,11 +448,34 @@ test("every class string that puts text on alpen-dk uses a pair that clears AA",
 const ON_INK_FILES = ["components/home/PowderTicker.tsx", "components/layout/Header.tsx"];
 
 /** Class strings of a file that colour something with `{prefix}-{colour}`, any variant, any alpha. */
-function stringsUsing(file: string, colour: string): string[] {
+function stringsUsing(file: string, colour: string, source = readFileSync(file, "utf8")): string[] {
   const uses = new RegExp(`^[a-z]+-${colour}(?:/\\d+)?$`);
-  return classStrings(readFileSync(file, "utf8"), file)
+  return classStrings(source, file)
     .map((entry) => entry.text)
     .filter((text) => classesOf(text).some(({ utility }) => uses.test(utility)));
+}
+
+/** Class strings of a file that set bright alpen as a text colour: at rest or under a variant (hover:, md:), at any alpha. */
+function brightAlpenText(file: string, source?: string): string[] {
+  return stringsUsing(file, "alpen", source).filter((text) => classesOf(text).some(({ utility }) => /^text-alpen(?:\/\d+)?$/.test(utility)));
+}
+
+/**
+ * The fills, other than solid ink, that can sit behind `text-{colour}` in a
+ * file: the `bg-*` classes (at rest or under a variant) of each class string
+ * that sets the colour and, when a template sets it in one branch, of the
+ * template's fixed classes, which apply with every branch. The other
+ * branch's fill never applies with it.
+ */
+function fillsBehindText(file: string, colour: string, source = readFileSync(file, "utf8")): string[] {
+  const sets = (text: string) => classesOf(text).some(({ utility }) => utility === `text-${colour}`);
+  const fills = (text: string) =>
+    classesOf(text).flatMap(({ variant, utility }) => (utility.startsWith("bg-") && utility !== "bg-ink" ? [variant + utility] : []));
+  const found = classStrings(source, file).flatMap((entry) => [
+    ...(sets(entry.text) ? fills(entry.text) : []),
+    ...entry.companions.filter(sets).flatMap((branch) => [...fills(entry.text), ...fills(branch)]),
+  ]);
+  return [...new Set(found)];
 }
 
 test("alpen-50 clears AA on ink, where alpen does not, and is no paper colour", () => {
@@ -441,14 +496,32 @@ test("alpen-50 is used on the ink bars and nowhere else", () => {
   assert.deepEqual(users.sort(), ON_INK_FILES);
 });
 
+test("brightAlpenText and fillsBehindText read variants and a template's fixed classes", () => {
+  // A variant does not make it another colour.
+  assert.deepEqual(brightAlpenText("x.tsx", '<a className="text-cream-50 hover:bg-cream-50/10 hover:text-alpen" />'), ["text-cream-50 hover:bg-cream-50/10 hover:text-alpen"]);
+  assert.deepEqual(brightAlpenText("x.tsx", '<b className="text-cream-50 md:text-alpen/80" />'), ["text-cream-50 md:text-alpen/80"]);
+  assert.deepEqual(brightAlpenText("x.tsx", '<i className="h-2 w-2 bg-alpen" /><b className="text-alpen-50 border-alpen" /><u className="text-alpen-dk" />'), []);
+
+  // The phone menu's link as the header writes it: the pill is in the other branch.
+  const link = (fixed: string, current: string) => "<a className={`" + fixed + " ${on ? \"" + current + "\" : \"text-cream-50 hover:bg-cream-50/10\"}`} />";
+  assert.deepEqual(fillsBehindText("x.tsx", "alpen-50", link("px-4 py-3 rounded-full", "text-alpen-50")), []);
+  // A pill moved into the fixed classes sits behind the current page too, and so does one in its own branch.
+  assert.deepEqual(fillsBehindText("x.tsx", "alpen-50", link("px-4 py-3 rounded-full hover:bg-cream-50/10", "text-alpen-50")), ["hover:bg-cream-50/10"]);
+  assert.deepEqual(fillsBehindText("x.tsx", "alpen-50", link("px-4 py-3 rounded-full", "text-alpen-50 bg-cream-50/10")), ["bg-cream-50/10"]);
+  // Solid ink is the surface the tint is for.
+  assert.deepEqual(fillsBehindText("x.tsx", "alpen-50", '<p className="bg-ink text-alpen-50" /><p className="bg-ink/90 text-alpen-50" />'), ["bg-ink/90"]);
+});
+
 test("the ink header and ticker set no small text in bright alpen", () => {
   // The ticker: label, snowflake and numbers are all the tint.
-  assert.deepEqual(stringsUsing("components/home/PowderTicker.tsx", "alpen").filter((text) => /(^|\s)text-alpen/.test(text)), []);
+  assert.deepEqual(brightAlpenText("components/home/PowderTicker.tsx"), []);
   // The header: only the logotype, 20 to 22px black italic, which is large text (3:1).
-  assert.deepEqual(stringsUsing("components/layout/Header.tsx", "alpen").filter((text) => /(^|\s)text-alpen/.test(text)), ["text-alpen"]);
+  assert.deepEqual(brightAlpenText("components/layout/Header.tsx"), ["text-alpen"]);
   assert.match(readFileSync("components/layout/Header.tsx", "utf8"), /<span className="text-alpen">Cam<\/span>/);
-  // The current page's link is the tint alone, with no tinted pill behind it.
+  // The current page's link is the tint alone, with no tinted pill behind it:
+  // none in its own branch, none in the fixed classes of the link it is a branch of.
   assert.deepEqual(stringsUsing("components/layout/Header.tsx", "alpen-50"), ["text-alpen-50", "text-alpen-50"]);
+  for (const file of ON_INK_FILES) assert.deepEqual(fillsBehindText(file, "alpen-50"), [], file);
 });
 
 test("the ticker's label, snowflake and numbers render in the on-ink tint", () => {
