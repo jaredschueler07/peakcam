@@ -8,7 +8,7 @@ import { matchBatchPath, parseBatchBody, BATCH_MAX_REQUESTS } from "./batch";
 import { buildJsonSchemas, buildSchemaIndex, schemaFileStem, schemaUrl } from "./json-schemas";
 import { buildLlmsFull, RATE_LIMIT_TEXT } from "./llms-full";
 import { buildGptInstructions } from "./gpt-instructions";
-import { ResortStatusSchema, SearchIndexSchema, SOURCE_KIND_PLACES_TEXT, StatusSchema, publicApiRegistry } from "./schema";
+import { MeasurementSourceSchema, PctOfNormalStatusSchema, RatingBasisSchema, ResortStatusSchema, ScoreSourceSchema, SearchIndexSchema, SOURCE_KIND_PLACES_TEXT, SourceKindSchema, StatusSchema, publicApiRegistry } from "./schema";
 import { ASK_SUGGESTIONS } from "@/lib/ask/answer";
 import { ASK_INTENTS } from "@/lib/ask/intents";
 import { RATING_BASES, RATING_BASIS_COPY, RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
@@ -473,6 +473,26 @@ test("the agent documents name exactly the schemas that carry sourceKind, and sa
   for (const [name, text] of Object.entries(documents)) {
     assert.ok(text.includes(SOURCE_KIND_PLACES_TEXT), `${name} says where sourceKind is emitted`);
     assert.doesNotMatch(text, /`sourceKind`[^.]*(on every object|on all of them|the same word everywhere)/, `${name} still claims sourceKind is on every object`);
+  }
+});
+
+// review r1-2: zod prints a schema's `.describe()` text and nothing from `.register(registry, { description })`,
+// so the enums this work added or re-described were published as a bare list of words: no client could read
+// what `derived`, `base_no_normal` or `withheld_low_swe` means from the OpenAPI document or the schema files.
+test("the enums added or re-described on 2026-12-09 are published with their description", () => {
+  const openapi = (buildOpenApiDocument() as unknown as { components: { schemas: Record<string, { description?: string; enum?: string[] }> } }).components.schemas;
+  const files = buildJsonSchemas() as Record<string, { description?: string }>;
+  const index = new Map(buildSchemaIndex().schemas.map((entry) => [entry.id, entry.description]));
+  const enums = { MeasurementSource: MeasurementSourceSchema, SourceKind: SourceKindSchema, ScoreSource: ScoreSourceSchema, RatingBasis: RatingBasisSchema, PctOfNormalStatus: PctOfNormalStatusSchema };
+  for (const [id, schema] of Object.entries(enums)) {
+    const registered = publicApiRegistry.get(schema)?.description ?? "";
+    assert.ok(registered.length > 40, `${id} has a registry description`);
+    assert.equal(openapi[id].description, registered, `${id}: components.schemas carries the description`);
+    assert.equal(files[schemaFileStem(id)].description, registered, `${id}: /.well-known/schemas/${schemaFileStem(id)}.json carries the description`);
+    assert.equal(index.get(id), registered, `${id}: the schema index carries the description`);
+    // The three enums added that day explain every value they can hold.
+    if (id === "MeasurementSource" || id === "ScoreSource") continue;
+    for (const value of openapi[id].enum!) assert.ok(registered.includes(`\`${value}\``), `${id}: \`${value}\` is not explained`);
   }
 });
 

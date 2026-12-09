@@ -40,19 +40,18 @@ const FETCHED_AT_DOC = "ISO-8601 instant PeakCam last read this value from its s
 const OBSERVED_AT_DOC =
   "When the source took the reading, when PeakCam knows it. `snotel`: the day of the NRCS daily value the report was built from, stamped at the end of that UTC day like `measuredNow[].observedAt` (day resolution, one new value a day). Null for model estimates (`open_meteo`), which observe nothing, and when the reading day is not known.";
 
+// `.describe()` as well as the registry entry: zod prints only `.describe()` text into the OpenAPI components
+// and the /.well-known/schemas files, so a description passed to `.register()` alone is never published.
+const MEASUREMENT_SOURCE_DOC =
+  "Where a snow number came from. `snotel`: NRCS SNOTEL/SCAN station telemetry, quality-controlled. `open_meteo`: weather-model estimate for resorts without a station. `pipeline`: PeakCam multi-source blend. `manual`/`resort`: hand-entered or resort-published. This names the feed; `sourceKind`, on the objects that carry it, gives the kind of evidence in one shared vocabulary.";
 export const MeasurementSourceSchema = z
   .enum(["snotel", "open_meteo", "pipeline", "manual", "resort"])
-  .register(publicApiRegistry, {
-    id: "MeasurementSource",
-    description:
-      "Where a snow number came from. `snotel`: NRCS SNOTEL/SCAN station telemetry, quality-controlled. `open_meteo`: weather-model estimate for resorts without a station. `pipeline`: PeakCam multi-source blend. `manual`/`resort`: hand-entered or resort-published. This names the feed; `sourceKind`, on the objects that carry it, gives the kind of evidence in one shared vocabulary.",
-  });
+  .describe(MEASUREMENT_SOURCE_DOC)
+  .register(publicApiRegistry, { id: "MeasurementSource", description: MEASUREMENT_SOURCE_DOC });
 
-export const SourceKindSchema = z.enum(SOURCE_KINDS).register(publicApiRegistry, {
-  id: "SourceKind",
-  description:
-    "What kind of evidence a number rests on, in the same words on every object that carries it. `station`: measured by an instrument (NRCS SNOTEL/SCAN, GHCN, NWS, ECCC, BC ASWS). `model`: a weather-model estimate (Open-Meteo); nothing was measured. `operator`: published by the resort (lift feed, confirmed date, resort report). `derived`: computed by PeakCam from other values. `profile`: a static catalogue fact. `source` keeps naming the specific feed, and its words differ by object (`open_meteo` on a snow report is `model` on a score component).",
-});
+const SOURCE_KIND_ENUM_DOC =
+  "What kind of evidence a number rests on, in the same words on every object that carries it. `station`: measured by an instrument (NRCS SNOTEL/SCAN, GHCN, NWS, ECCC, BC ASWS). `model`: a weather-model estimate (Open-Meteo); nothing was measured. `operator`: published by the resort (lift feed, confirmed date, resort report). `derived`: computed by PeakCam from other values. `profile`: a static catalogue fact. `source` keeps naming the specific feed, and its words differ by object (`open_meteo` on a snow report is `model` on a score component).";
+export const SourceKindSchema = z.enum(SOURCE_KINDS).describe(SOURCE_KIND_ENUM_DOC).register(publicApiRegistry, { id: "SourceKind", description: SOURCE_KIND_ENUM_DOC });
 const SOURCE_KIND_DOC = "The kind of evidence behind `source`, in the one vocabulary `sourceKind` uses wherever it appears. Null when the source is unknown or `none`.";
 /**
  * Where `sourceKind` is emitted, in the one sentence llms-full.txt, the OpenAPI description and
@@ -107,10 +106,8 @@ const RATING_BASIS_VALUES_TEXT =
   RATING_BASES.map((basis) => `\`${basis}\`: ${RATING_BASIS_COPY[basis]}`).join(". ") +
   ". An `open_meteo` report never has a percentage to check, and neither does a station with no SWE reading or no 1991–2020 median for the date: for those, a fair on base depth alone is always `base_no_normal`.";
 
-export const RatingBasisSchema = z.enum(RATING_BASES).register(publicApiRegistry, {
-  id: "RatingBasis",
-  description: `The clause of the conditions rating rule behind \`snow.rating\`, recomputed from the stored numbers. ${RATING_BASIS_VALUES_TEXT}`,
-});
+const RATING_BASIS_DOC = `The clause of the conditions rating rule behind \`snow.rating\`, recomputed from the stored numbers. ${RATING_BASIS_VALUES_TEXT}`;
+export const RatingBasisSchema = z.enum(RATING_BASES).describe(RATING_BASIS_DOC).register(publicApiRegistry, { id: "RatingBasis", description: RATING_BASIS_DOC });
 
 /** Every `PctOfNormalStatus` value in words; the numbers are the rule's own constants (lib/resort-copy.ts). */
 const PCT_OF_NORMAL_STATUS_TEXT: Record<(typeof PCT_OF_NORMAL_STATUSES)[number], string> = {
@@ -124,10 +121,8 @@ const PCT_OF_NORMAL_STATUS_TEXT: Record<(typeof PCT_OF_NORMAL_STATUSES)[number],
 };
 const PCT_OF_NORMAL_STATUS_VALUES_TEXT = PCT_OF_NORMAL_STATUSES.map((status) => `\`${status}\`: ${PCT_OF_NORMAL_STATUS_TEXT[status]}`).join("; ");
 
-export const PctOfNormalStatusSchema = z.enum(PCT_OF_NORMAL_STATUSES).register(publicApiRegistry, {
-  id: "PctOfNormalStatus",
-  description: `Why \`snow.pctOfNormal.value\` is or is not there. ${PCT_OF_NORMAL_STATUS_VALUES_TEXT}.`,
-});
+const PCT_OF_NORMAL_STATUS_DOC = `Why \`snow.pctOfNormal.value\` is or is not there. ${PCT_OF_NORMAL_STATUS_VALUES_TEXT}.`;
+export const PctOfNormalStatusSchema = z.enum(PCT_OF_NORMAL_STATUSES).describe(PCT_OF_NORMAL_STATUS_DOC).register(publicApiRegistry, { id: "PctOfNormalStatus", description: PCT_OF_NORMAL_STATUS_DOC });
 
 export const SnowSchema = z
   .object({
@@ -454,9 +449,12 @@ export const ForecastAccuracySchema = z
 
 // ── Snow Score (P7, lib/score.ts) ────────────────────────────
 
+const SCORE_SOURCE_DOC =
+  "What a score component rests on. `none` means the component earned nothing because PeakCam has no input for it. `model` here is the feed a snow report calls `open_meteo`; compare across objects with `sourceKind`.";
 export const ScoreSourceSchema = z
   .enum(["snotel", "model", "operator", "profile", "derived", "none"])
-  .register(publicApiRegistry, { id: "ScoreSource", description: "What a score component rests on. `none` means the component earned nothing because PeakCam has no input for it. `model` here is the feed a snow report calls `open_meteo`; compare across objects with `sourceKind`." });
+  .describe(SCORE_SOURCE_DOC)
+  .register(publicApiRegistry, { id: "ScoreSource", description: SCORE_SOURCE_DOC });
 
 export const ScoreComponentSchema = z
   .object({
