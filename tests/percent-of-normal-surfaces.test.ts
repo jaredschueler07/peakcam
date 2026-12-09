@@ -8,6 +8,7 @@ import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/a
 import { SnowReportPage } from "../components/snow-report/SnowReportPage";
 import { SummitResortCard } from "../components/browse/SummitResortCard";
 import { DashboardWidget } from "../components/dashboard/DashboardWidget";
+import { compareNullsLast, displayedPctOfNormal } from "../lib/resort-copy";
 import type { ResortWithData, SnowReport, WidgetConfig } from "../lib/types";
 
 // Audit #6b: percent of normal had three null rules, and five surfaces printed
@@ -126,6 +127,41 @@ test("/snow-report drops the percent column when no resort has a publishable fig
   assert.doesNotMatch(html, />% Normal</);
   assert.doesNotMatch(html, /41%/);
   assert.doesNotMatch(html, /Percent of normal<\/option>/, "the mobile sort menu loses the option too");
+});
+
+// review r2-3: the "% Normal" sort coalesced a missing figure to -1 and then flipped the sign for "desc", so
+// ascending put every "—" / "Under 2 in. of SWE" row above the lowest real percentage. The column's
+// visibility and the sort also read the figure without the off-season rule the cell applies.
+test("/snow-report hides the percent column when the only publishable figure belongs to an off-season resort", (t) => {
+  const html = render(t, createElement(SnowReportPage, { resorts: [OFF_SEASON, WITHHELD, MODEL] }));
+  assert.doesNotMatch(html, />% Normal</, "the cell would print a dash for every row");
+  assert.doesNotMatch(html, /Percent of normal<\/option>/);
+  assert.doesNotMatch(html, /88%/);
+});
+
+test("the % Normal sort puts rows without a figure last in both directions, off-season rows included", () => {
+  const now = new Date(DECEMBER);
+  const LOW = resort("low", { snow_report: snow({ pct_of_normal: 10 }) });
+  const HIGH = resort("high", { snow_report: snow({ pct_of_normal: 140 }) });
+  const rows = [MODEL, HIGH, WITHHELD, OFF_SEASON, LOW, NO_NORMAL, PUBLISHED];
+  // What the table shows: the publishable figure in season, nothing off-season.
+  assert.deepEqual(rows.map((r) => displayedPctOfNormal(r, now)), [null, 140, null, null, 10, null, 88]);
+  const order = (dir: "asc" | "desc") => [...rows].sort((a, b) => compareNullsLast(displayedPctOfNormal(a, now), displayedPctOfNormal(b, now), dir)).map((r) => r.slug);
+  // The rows without a figure keep their incoming order after the ranked ones (Array.prototype.sort is stable).
+  assert.deepEqual(order("desc"), ["high", "published", "low", "model", "withheld", "off-season", "no-normal"]);
+  assert.deepEqual(order("asc"), ["low", "published", "high", "model", "withheld", "off-season", "no-normal"]);
+  // The comparator itself.
+  assert.equal(compareNullsLast(null, null, "asc"), 0);
+  assert.ok(compareNullsLast(null, 5, "asc") > 0 && compareNullsLast(null, 5, "desc") > 0);
+  assert.ok(compareNullsLast(5, null, "asc") < 0 && compareNullsLast(5, null, "desc") < 0);
+  assert.ok(compareNullsLast(5, 9, "asc") < 0 && compareNullsLast(5, 9, "desc") > 0);
+  assert.equal(compareNullsLast(0, null, "desc") < 0, true, "zero is a figure, not a missing one");
+
+  // The table uses that pair for the column's visibility and for the sort, and no longer coalesces to -1.
+  const source = readFileSync(join(__dirname, "..", "components", "snow-report", "SnowReportPage.tsx"), "utf8");
+  assert.match(source, /const hasPctNormal = useMemo\(\(\) => resorts\.some\(\(?r\)? => displayedPctOfNormal\(r, now\) != null\), \[resorts, now\]\);/);
+  assert.match(source, /case "pctNormal": return compareNullsLast\(displayedPctOfNormal\(a, now\), displayedPctOfNormal\(b, now\), sortDir\);/);
+  assert.doesNotMatch(source, /publishablePctOfNormal\([^)]*\)\) \?\? -1/);
 });
 
 // ── Home card and dashboard widget ───────────────────────────

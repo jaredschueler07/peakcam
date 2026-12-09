@@ -333,6 +333,26 @@ export function publishablePctOfNormal(
 }
 
 /**
+ * The percentage a table shows for a resort right now: the publishable
+ * figure, or null off-season, when the cell prints a dash whatever is
+ * stored. The /snow-report table reads it for the column's visibility and
+ * for the sort, so neither can count a figure the cell does not print.
+ */
+export function displayedPctOfNormal(resort: Pick<ResortWithData, "snow_report" | "snotel_station_id" | "lat">, now: Date): number | null {
+  return isOffSeason(resort.lat, now) ? null : publishablePctOfNormal(resort.snow_report, Boolean(resort.snotel_station_id));
+}
+
+/**
+ * Sort order for a column where a missing value is not a small value: rows
+ * with a figure are ordered by it in the chosen direction, and rows without
+ * one come last in both directions.
+ */
+export function compareNullsLast(a: number | null, b: number | null, dir: "asc" | "desc"): number {
+  if (a == null || b == null) return a == null ? (b == null ? 0 : 1) : -1;
+  return dir === "desc" ? b - a : a - b;
+}
+
+/**
  * What to print where the percentage would go: `short` fits a tile or a table
  * cell, `note` is the full sentence (a `title`, or a line of prose). The
  * numbers come from the rule's constants.

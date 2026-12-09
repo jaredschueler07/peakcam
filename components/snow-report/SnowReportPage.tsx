@@ -10,7 +10,7 @@ import { matchesResortSearch } from "@/lib/resort-search";
 import { recordBugAction } from "@/lib/bug-reports/client";
 import { isModelEstimate } from "@/lib/snow-source";
 import { ModelBadge } from "@/components/ui/ModelBadge";
-import { PCT_OF_NORMAL_NULL_COPY, pctOfNormalStatus, publishablePctOfNormal } from "@/lib/resort-copy";
+import { PCT_OF_NORMAL_NULL_COPY, compareNullsLast, displayedPctOfNormal, pctOfNormalStatus } from "@/lib/resort-copy";
 import type { ResortWithData } from "@/lib/types";
 
 type SortKey = "name" | "base" | "24h" | "48h" | "trails" | "lifts" | "conditions" | "pctNormal" | "trend";
@@ -28,7 +28,7 @@ export function SnowReportPage({ resorts }: { resorts: ResortWithData[] }) {
   const [query, setQuery] = useState("");
 
   const states = useMemo(() => [...new Set(resorts.map((r) => r.state))].sort(), [resorts]);
-  const hasPctNormal = useMemo(() => resorts.some(r => publishablePctOfNormal(r.snow_report, Boolean(r.snotel_station_id)) != null), [resorts]);
+  const hasPctNormal = useMemo(() => resorts.some(r => displayedPctOfNormal(r, now) != null), [resorts, now]);
   const hasTrend = useMemo(() => resorts.some(r => r.snow_report?.trend_7d != null), [resorts]);
   const hasTrails = useMemo(() => resorts.some(r => r.snow_report?.trails_open != null), [resorts]);
   const hasLifts = useMemo(() => resorts.some(r => r.snow_report?.lifts_open != null), [resorts]);
@@ -49,7 +49,8 @@ export function SnowReportPage({ resorts }: { resorts: ResortWithData[] }) {
         case "48h": diff = (sa.new_snow_48h ?? -1) - (sb.new_snow_48h ?? -1); break;
         case "trails": diff = (sa.trails_open ?? -1) - (sb.trails_open ?? -1); break;
         case "lifts": diff = (sa.lifts_open ?? -1) - (sb.lifts_open ?? -1); break;
-        case "pctNormal": diff = (publishablePctOfNormal(sa, Boolean(a.snotel_station_id)) ?? -1) - (publishablePctOfNormal(sb, Boolean(b.snotel_station_id)) ?? -1); break;
+        // What the cell prints, with rows that print no figure last whichever way the column is sorted.
+        case "pctNormal": return compareNullsLast(displayedPctOfNormal(a, now), displayedPctOfNormal(b, now), sortDir);
         case "trend": {
           const tOrd: Record<string, number> = { rising: 2, stable: 1, falling: 0 };
           diff = (tOrd[sa.trend_7d ?? ""] ?? -1) - (tOrd[sb.trend_7d ?? ""] ?? -1); break;
@@ -59,7 +60,7 @@ export function SnowReportPage({ resorts }: { resorts: ResortWithData[] }) {
 
       return sortDir === "desc" ? -diff : diff;
     });
-  }, [resorts, sortKey, sortDir, stateFilter, query]);
+  }, [resorts, sortKey, sortDir, stateFilter, query, now]);
 
   function handleSort(key: SortKey) {
     if (sortKey === key) {
