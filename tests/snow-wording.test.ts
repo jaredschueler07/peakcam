@@ -290,6 +290,14 @@ test("compare names each resort's snow source, and llms.txt keeps live for webca
   assert.match(compare, /label: "SNOW SOURCE"/);
   assert.match(compare, /sourceLabel\(r\.snow_report\.source\)/);
 
+  // The "Add a resort…" list prints a base depth too: a model row carries the mark there as well.
+  const pickerStart = compare.indexOf("function ResortPicker(");
+  const pickerEnd = compare.indexOf("function ResortColumnHeader(");
+  assert.ok(pickerStart > 0 && pickerEnd > pickerStart, "ResortPicker moved: update this test");
+  const picker = compare.slice(pickerStart, pickerEnd);
+  assert.match(picker, /\{resort\.snow_report\.base_depth\}/);
+  assert.match(picker, /isModelEstimate\(resort\.snow_report\.source\) && [^\n]*<ModelBadge short /, "the picker prints a model base depth bare");
+
   const llms = code("app/llms.txt/route.ts");
   assert.doesNotMatch(llms, /live snow|live\s+summary|measured numbers/i);
   assert.match(code("lib/llms-txt.ts"), /\(model est\.\)/);

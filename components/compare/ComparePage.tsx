@@ -8,7 +8,8 @@ import { Header } from "@/components/layout/Header";
 import { MAX_COMPARE_RESORTS, buildCompareHref } from "@/lib/compare-params";
 import { isOffSeason, OFF_SEASON_COLOR, parseConditionsString } from "@/lib/map-utils";
 import { conditionsText, conditionsTitle } from "@/lib/rating-labels";
-import { sourceLabel } from "@/lib/snow-source";
+import { isModelEstimate, sourceLabel } from "@/lib/snow-source";
+import { ModelBadge } from "@/components/ui/ModelBadge";
 import type { ResortWithData, ConditionRating } from "@/lib/types";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -162,6 +163,7 @@ function ResortPicker({
               {resort.snow_report?.base_depth != null && (
                 <span className="font-mono font-bold text-alpen-dk text-[12px] shrink-0 tabular-nums">
                   {resort.snow_report.base_depth}&quot;
+                  {isModelEstimate(resort.snow_report.source) && <>{" "}<ModelBadge short /></>}
                 </span>
               )}
             </button>
