@@ -4,6 +4,7 @@ import {
   formatMountainTime,
   homeSentence,
   inches,
+  isModelEstimate,
   latestUpdatedAt,
   pctOfNormalSentence,
   rankPctOfNormal,
@@ -93,6 +94,13 @@ test("inches and sourceLabel", () => {
   assert.equal(sourceLabel("open_meteo"), "model estimate");
   assert.equal(sourceLabel("pipeline"), "model estimate");
   assert.equal(sourceLabel("resort"), "resort-reported");
+});
+
+test("isModelEstimate is true for an Open-Meteo row and nothing else", () => {
+  assert.equal(isModelEstimate("open_meteo"), true);
+  for (const source of ["snotel", "manual", "resort", "pipeline", null, undefined] as const) {
+    assert.equal(isModelEstimate(source), false, String(source));
+  }
 });
 
 test("latestUpdatedAt picks the newest report and ignores nulls and junk", () => {

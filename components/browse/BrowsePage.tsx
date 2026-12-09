@@ -17,6 +17,9 @@ import type { RadarFrame } from "@/lib/weather-radar";
 import { pickFeatured } from "@/lib/featured-resorts";
 import type { ScoreLightPublic } from "@/lib/public-api/schema";
 import type { Quotable } from "@/lib/quotable";
+import { isModelEstimate } from "@/lib/snow-source";
+import type { PowderTickerRow } from "@/lib/powder-ticker";
+import { ModelBadge } from "@/components/ui/ModelBadge";
 // Curated popularity ranking — order matters, top of list = top of grid. Based
 // on brand recognition / skier visits; SA heroes featured for Andes season.
 // Shared with the 404 page, so it can't live in this "use client" module.
@@ -45,6 +48,8 @@ interface Props {
   featured?: FeaturedScores | null;
   /** Server-rendered block shown under the "Best right now" strip from md up, and after the second resort card on phones (the homepage's feature showcase). */
   afterFeatured?: React.ReactNode;
+  /** The ticker's rows (lib/powder-ticker.ts), computed on the server; the "Pow Day" banner shows the first four. */
+  powderRows?: PowderTickerRow[];
 }
 
 export interface FeaturedScores {
@@ -350,6 +355,7 @@ function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; scores?: 
                     </div>
                   </div>
                 )}
+                {isModelEstimate(snow?.source) && <p className="mt-2 text-right"><ModelBadge /></p>}
               </div>
             </Link>
           );
@@ -361,11 +367,11 @@ function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; scores?: 
 
 // ── Powder Alert banner ──────────────────────────────────────────────────────
 
-function PowderAlert({ resorts }: { resorts: ResortWithData[] }) {
-  const alerts = resorts
-    .filter((r) => (r.snow_report?.new_snow_24h ?? 0) >= 8)
-    .sort((a, b) => (b.snow_report?.new_snow_24h ?? 0) - (a.snow_report?.new_snow_24h ?? 0))
-    .slice(0, 4);
+// The rows come from the server (lib/powder-ticker.ts), the same list as the
+// ticker: 8″ or more in the latest report, resorts whose dates say they are not
+// operating left out, weather-model numbers marked "est.".
+function PowderAlert({ rows }: { rows: PowderTickerRow[] }) {
+  const alerts = rows.slice(0, 4);
 
   if (alerts.length === 0) return null;
 
@@ -386,7 +392,8 @@ function PowderAlert({ resorts }: { resorts: ResortWithData[] }) {
             className="text-cream-50 text-sm font-semibold hover:underline decoration-2 underline-offset-2"
           >
             {r.name}{" "}
-            <span className="font-mono font-bold tabular-nums">+{r.snow_report!.new_snow_24h}&quot;</span>
+            <span className="font-mono font-bold tabular-nums">+{r.snow24h}″</span>
+            {r.modelEstimate && <>{" "}<ModelBadge short tone="cream" /></>}
           </Link>
         ))}
       </div>
@@ -434,7 +441,7 @@ function SouthernSeasonBanner({
 
 // ── Main BrowsePage ──────────────────────────────────────────────────────────
 
-export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFeatured = null }: Props) {
+export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFeatured = null, powderRows = [] }: Props) {
   const [search, setSearch] = useState("");
   const [southOffSeason] = useState(() => isOffSeason(-33, new Date()));
 
@@ -801,7 +808,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
         {/* This block sits under the grid on phones (order-last), so the slot is
             repeated inside the grid there; see the md:hidden copy below. */}
         {afterFeatured ? <div className="hidden md:block">{afterFeatured}</div> : null}
-        <PowderAlert resorts={resorts} />
+        <PowderAlert rows={powderRows} />
 
         <div className="hidden md:block"><AlertSignupBanner resorts={resorts} /></div>
 
@@ -811,7 +818,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
         <div className="flex items-end justify-between gap-4 mb-5 md:mb-8 flex-wrap">
           <div>
             <div className="pc-eyebrow mb-1" style={{ color: "var(--pc-bark)" }}>
-              Real-time · {filtered.length} of {resorts.length}
+              Latest reports · {filtered.length} of {resorts.length}
             </div>
             <h2 className="font-display font-black text-3xl md:text-6xl text-ink leading-[0.95] tracking-[-0.02em]">
               Today&apos;s <em className="text-alpen italic font-bold">conditions</em>.

@@ -8,6 +8,8 @@ import { isOffSeason, OFF_SEASON_COLOR } from "@/lib/map-utils";
 import { CONDITIONS_LABEL } from "@/lib/rating-labels";
 import { matchesResortSearch } from "@/lib/resort-search";
 import { recordBugAction } from "@/lib/bug-reports/client";
+import { isModelEstimate } from "@/lib/snow-source";
+import { ModelBadge } from "@/components/ui/ModelBadge";
 import type { ResortWithData } from "@/lib/types";
 
 type SortKey = "name" | "base" | "24h" | "48h" | "trails" | "lifts" | "conditions" | "pctNormal" | "trend";
@@ -193,14 +195,7 @@ export function SnowReportPage({ resorts }: { resorts: ResortWithData[] }) {
                       >
                         {resort.name}
                       </Link>
-                      {snow.source === "open_meteo" && (
-                        <span
-                          className="ml-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-bark"
-                          title="Weather-model estimate (no nearby station)"
-                        >
-                          Model
-                        </span>
-                      )}
+                      {isModelEstimate(snow.source) && <ModelBadge className="ml-1.5" />}
                       {/* The Conditions column is hidden below md, so the phone row
                           carries the name beside the chip; it wraps above it at 320px. */}
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 md:hidden">

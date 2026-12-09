@@ -14,6 +14,8 @@ import { CardCameraPreview } from "./CardCameraPreview";
 import type { ResortWithData, ConditionRating, SnowTrend, SnowOutlook } from "@/lib/types";
 import { isOffSeason, OFF_SEASON_COLOR } from "@/lib/map-utils";
 import { CONDITIONS_LABEL, conditionsTitle } from "@/lib/rating-labels";
+import { isModelEstimate } from "@/lib/snow-source";
+import { ModelBadge } from "@/components/ui/ModelBadge";
 import { trackResortCardClick } from "@/lib/posthog";
 
 const CamLightbox = dynamic(() => import("@/components/cam/CamLightbox").then(module => module.CamLightbox), { ssr: false });
@@ -141,7 +143,7 @@ export function SummitResortCard({ resort, favorited, onToggleFavorite, animate 
               {resort.name}
             </h3>
 
-            {(isFresh || hasSnowForecast) && <span className="inline-flex items-center gap-1 rounded-full border border-alpen-dk bg-alpen-dk px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wide text-white"><Snowflake size={11} aria-hidden />{isFresh ? "Fresh snow" : "Snow forecast"}</span>}
+            {(isFresh || hasSnowForecast) && <span className="inline-flex items-center gap-1 rounded-full border border-alpen-dk bg-alpen-dk px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-wide text-white"><Snowflake size={11} aria-hidden />{isFresh ? (isModelEstimate(snow?.source) ? "Fresh snow · est." : "Fresh snow") : "Snow forecast"}</span>}
 
             {/* Data strip — dashed bark rule top/bottom, mono numbers */}
             <div className="grid grid-cols-4 gap-2 py-3 border-t border-b border-dashed border-bark/60">
@@ -211,14 +213,7 @@ export function SummitResortCard({ resort, favorited, onToggleFavorite, animate 
                   </span>
                 )}
               </div>
-              {snow?.source === "open_meteo" && (
-                <span
-                  className="font-mono text-[10px] uppercase tracking-[0.08em] text-bark"
-                  title="Weather-model estimate (no nearby station)"
-                >
-                  Model
-                </span>
-              )}
+              {isModelEstimate(snow?.source) && <ModelBadge />}
             </div>
             </div>
           </div>

@@ -19,9 +19,10 @@
 // - Missing fields drop out of the sentence; they are never papered over.
 // ─────────────────────────────────────────────────────────────
 
-import type { ResortWithData, SnowReport, SnowReportSource } from "./types";
+import type { ResortWithData, SnowReport } from "./types";
 import { formatOpeningDate, toPacificDay, type ResortOpening } from "./openings";
 import { publishablePctOfNormal } from "./resort-copy";
+import { sourceLabel } from "./snow-source";
 
 /** The zone every sentence is dated in. */
 export const QUOTABLE_TIME_ZONE = "America/Denver";
@@ -86,18 +87,10 @@ export function inches(value: number): string {
   return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)} in.`;
 }
 
-/** Source label for a parenthetical after a number. */
-export function sourceLabel(source: SnowReportSource | null | undefined): string {
-  switch (source) {
-    case "snotel":
-      return "SNOTEL";
-    case "manual":
-    case "resort":
-      return "resort-reported";
-    default:
-      return "model estimate";
-  }
-}
+// The source words live in lib/snow-source.ts (dependency-free, so client
+// components can import them); re-exported here for the sentence builders'
+// callers.
+export { MODEL_ESTIMATE_TITLE, isModelEstimate, sourceLabel } from "./snow-source";
 
 /** The newest `updated_at` across a set of reports, or null when none has one. */
 export function latestUpdatedAt(reports: ReadonlyArray<Pick<SnowReport, "updated_at"> | null | undefined>): string | null {
