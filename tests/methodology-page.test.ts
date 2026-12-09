@@ -67,6 +67,21 @@ test("/methodology states where a badge can differ from the rule applied to the 
   assert.doesNotMatch(text, /National Weather Service forecasts in the U\.S\., Open-Meteo elsewhere/);
 });
 
+test("/methodology#score no longer calls 100% of normal the rating's good line (audit #2c)", () => {
+  const text = pageText();
+  // 100% stopped being a rating threshold in #68; it is only the score's anchor.
+  assert.doesNotMatch(text, /its “good” line/);
+  assert.doesNotMatch(text, /The anchors above are the rating's own thresholds/);
+  has(text, "70% of normal (below which the rating withholds a base-only Fair) is half marks, 100% (the station's own median) is 24, 125% and above is full.");
+  // The depth scale is used whenever no percentage is publishable, not only without a station.
+  has(text, "A resort with no publishable percent of normal (no station, a station without a 1991–2020 median, or a day when the figure is withheld) is scored on base depth instead, 20 and 24 inches anchoring the scale");
+  // Only the thresholds the rating really uses are claimed as shared.
+  has(text, "The snow and depth anchors above (6 and 12 inches of new snow, 20 and 24 inches of base, 70% of normal) are the rating's own thresholds");
+  // Which label belongs to which system.
+  has(text, "The two can disagree on a given day, on purpose: the rating reads today's snow report alone,");
+  has(text, "On cards, the map and tables the rating appears as “Conditions”; the score always carries the words “Snow Score.”");
+});
+
 test("/methodology#user-reports says which one-tier moves reports can make", () => {
   has(
     pageText(),

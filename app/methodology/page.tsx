@@ -255,9 +255,11 @@ export default function MethodologyPage() {
         <ul className="mb-4 list-disc space-y-2 pl-6">
           <li>
             <strong>Depth vs normal, 30 points.</strong> The station&apos;s snow water equivalent against its
-            own 1991&ndash;2020 median for today&apos;s date: 70% of normal (the rating&apos;s &ldquo;fair&rdquo;
-            line) is half marks, 100% (its &ldquo;good&rdquo; line) is 24, 125% and above is full. A resort
-            without a station normal is scored on base depth instead, 20 and 24 inches anchoring the
+            own 1991&ndash;2020 median for today&apos;s date: {RATING.fair.pctOfNormal}% of normal (below
+            which the rating withholds a base-only Fair) is half marks, 100% (the station&apos;s own median)
+            is 24, 125% and above is full. A resort with no publishable percent of normal (no station, a
+            station without a 1991&ndash;2020 median, or a day when the figure is withheld) is scored on
+            base depth instead, {RATING.fair.minDepth} and {RATING.good.minDepth} inches anchoring the
             scale, and can earn at most 27 of 30 because nothing says whether that base is normal.
           </li>
           <li>
@@ -290,8 +292,12 @@ export default function MethodologyPage() {
           The score&apos;s four-tier label uses the same words as the conditions rating, cut at fixed
           points: <strong>great</strong> at 75 and above, <strong>good</strong> at 55, <strong>fair</strong> at 35,
           otherwise <strong>poor</strong>. The two can disagree on a given day, on purpose: the rating
-          reads today&apos;s measurements alone, the score also counts the week behind, the week ahead and
-          whether the lifts turn. The anchors above are the rating&apos;s own thresholds, so the two agree
+          reads today&apos;s snow report alone, the score also counts the week behind, the week ahead and
+          whether the lifts turn. On cards, the map and tables the rating appears as
+          &ldquo;Conditions&rdquo;; the score always carries the words &ldquo;Snow Score.&rdquo; The snow
+          and depth anchors above ({RATING.great.newSnow24h} and {RATING.great.newSnow48h} inches of new
+          snow, {RATING.fair.minDepth} and {RATING.good.minDepth} inches of base,{" "}
+          {RATING.fair.pctOfNormal}% of normal) are the rating&apos;s own thresholds, so the two agree
           on what counts as a lot of snow. Each day&apos;s score is kept, so a resort page shows the last
           thirty days as a sparkline and the API returns the history; a formula change bumps the
           version and re-scores the window from the stored rows rather than mixing formulas.

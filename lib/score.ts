@@ -22,8 +22,9 @@
 // the score and the four-tier rating agree on what counts as a lot of snow:
 // 6 in in 24 h (the engine's "great" line) is half marks for recent snow and
 // for the forecast, 12 in in 48 h (the other "great" line) earns most of
-// the recent-snow points, 100 % of normal (the engine's "good" line) earns
-// 80 % of the depth points and 70 % (its "fair" line) half. The score's own
+// the recent-snow points, 100 % of normal (the station's own median; not a
+// rating threshold since #68) earns 80 % of the depth points and 70 % (the
+// rating's base-only "fair" line) half. The score's own
 // four-tier label (`rating`) uses the same great / good / fair / poor words
 // as `cond_rating`, cut at SCORE_RATING_LADDER, so every rating consumer
 // can read a score row; the engine keeps writing `cond_rating` itself.
@@ -150,7 +151,7 @@ const SOURCE_WORD: Record<ReportScoreSource, string> = { snotel: "SNOTEL", model
 
 const T = RATING_THRESHOLDS;
 
-/** % of normal → points: the engine's fair line (70 %) is half, its good line (100 %) is 80 %, 125 % is full. */
+/** % of normal → points: the rating's fair line (70 %) is half, the station's median (100 %) is 80 %, 125 % is full. */
 export const DEPTH_PCT_ANCHORS: ReadonlyArray<readonly [number, number]> = [
   [0, 0],
   [T.fair.pctOfNormal, SCORE_WEIGHTS.depthVsNormal * 0.5],
