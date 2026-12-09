@@ -10,9 +10,14 @@ import { RATING_RULE_COPY } from "../lib/conditions-engine";
 // page a visitor reads actually prints those clauses as whole sentences, and
 // that the disclosures an API consumer needs to reproduce a badge are there.
 
+/** The page's markup, for the checks that need a link. */
+function pageHtml(): string {
+  return renderToStaticMarkup(createElement(MethodologyPage));
+}
+
 /** The page as plain text: tags and the JSON-LD block dropped, entities decoded, whitespace collapsed. */
 function pageText(): string {
-  return renderToStaticMarkup(createElement(MethodologyPage))
+  return pageHtml()
     .replace(/<script[\s\S]*?<\/script>/g, " ")
     .replace(/<[^>]+>/g, "")
     .replace(/&#x27;/g, "'")
@@ -50,8 +55,14 @@ test("/methodology no longer publishes the pre-#68 rule", () => {
 
 test("/methodology states where a badge can differ from the rule applied to the numbers shown", () => {
   const text = pageText();
-  // A deep base is Fair without new snow, whatever its percent of normal.
-  has(text, "A deep base on its own never rates above Fair, however far above normal it sits: Good and Great both need new snow");
+  // A deep base is Fair without new snow, whatever its percent of normal. That is
+  // the snow-report rule: two good on-mountain reports can lift a base-only Fair
+  // to Good (lib/conditions-engine.test.ts), so the sentence says which stage it
+  // describes and links the section on reports.
+  has(text, "Before on-mountain reports are blended in, a deep base on its own never rates above Fair, however far above normal it sits: Good and Great both need new snow");
+  assert.match(pageHtml(), /Before <a href="#user-reports"[^>]*>on-mountain reports<\/a> are blended in, a deep base/);
+  assert.match(pageHtml(), /<h2[^>]* id="user-reports"/);
+  assert.doesNotMatch(text, /\. A deep base on its own never rates above Fair/);
   // The missing-depth route is part of the Fair clause itself, with its amount and window;
   // the looser follow-up sentence ("2 inches of new snow still rates Fair") is gone.
   has(text, "Fair is at least 2 inches of new snow in 24 hours on a base of 12 inches or more (or with no depth reading); failing that,");

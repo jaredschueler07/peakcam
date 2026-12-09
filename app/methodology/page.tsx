@@ -156,7 +156,9 @@ export default function MethodologyPage() {
           judgment. The tests run in this order and the first one that passes wins.{" "}
           <strong>Great</strong> is {RATING_RULE_COPY.great}. <strong>Good</strong> is{" "}
           {RATING_RULE_COPY.good}. <strong>Fair</strong> is {RATING_RULE_COPY.fair}.{" "}
-          <strong>Poor</strong> is {RATING_RULE_COPY.poor}. A deep base on its own never
+          <strong>Poor</strong> is {RATING_RULE_COPY.poor}. Before{" "}
+          <a href="#user-reports" className="underline underline-offset-2 hover:text-ink">on-mountain reports</a>{" "}
+          are blended in, a deep base on its own never
           rates above Fair, however far above normal it sits: Good and Great both need new
           snow, and the Snow Score below is where depth against normal is counted.
         </p>

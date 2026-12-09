@@ -106,7 +106,7 @@ test("rule prose, Good: at least 2 in. in 24 h on a base of 24 in. or more", () 
   assert.equal(computeSnotelRating(2, 2, 24, null), "good");
   assert.equal(computeSnotelRating(2, 2, 23, null), "fair");
   assert.equal(computeSnotelRating(1, 1, 24, null), "fair");
-  // "A deep base on its own never rates above Fair, however far above normal it sits."
+  // "Before on-mountain reports are blended in, a deep base on its own never rates above Fair, however far above normal it sits."
   assert.equal(computeSnotelRating(0, 0, 60, 200), "fair");
   assert.equal(computeSnotelRating(1, 3, 120, 300), "fair");
 });
@@ -224,6 +224,8 @@ test("two or more reports move the rating only poor→fair, fair→good and grea
   }
   // The best two reports a resort can get.
   assert.equal(blend("poor", [BEST, BEST]), "fair");
+  // A base-only Fair reaches Good with no new snow: why /methodology#conditions
+  // says "Good and Great both need new snow" of the rule before reports only.
   assert.equal(blend("fair", [BEST, BEST]), "good");
   assert.equal(blend("good", [BEST, BEST]), "good"); // never raised to great
   assert.equal(blend("great", [BEST, BEST]), "great");
