@@ -249,12 +249,15 @@ export function rankedHeading(board: Pick<Leaderboard, "ranked" | "totalMatching
 /**
  * Which resorts the table holds, for the two boards that are not
  * season-bound. Only a board that `limit` did not cut may say every resort
- * with a value is listed.
+ * with a value is listed. A `limit` below 1 leaves no rows at all (the page
+ * and the API never ask for that): there is no "top 0" and no source column
+ * to point at.
  */
 export function coverageNote(board: Pick<Leaderboard, "ranked" | "totalMatching">): string {
   const shown = board.ranked.length;
   const tail = "station-measured and model-estimated alike; the source column says which.";
   if (board.totalMatching <= shown) return `Every resort with a value is listed, ${tail}`;
+  if (shown === 0) return `No rows are shown; ${board.totalMatching} ${board.totalMatching === 1 ? "resort has" : "resorts have"} a value.`;
   if (shown === 1) return `Only the top resort of the ${board.totalMatching} with a value is shown, ${tail}`;
   return `The top ${shown} of the ${board.totalMatching} resorts with a value are shown, ${tail}`;
 }
