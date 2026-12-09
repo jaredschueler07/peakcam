@@ -130,7 +130,7 @@ export function buildOpenApiDocument(baseUrl: string = SITE_URL): JsonObject {
     info: {
       title: "PeakCam Public API",
       version: PUBLIC_API_VERSION,
-      summary: "Live ski-resort snow conditions and webcams with per-field provenance.",
+      summary: "Ski-resort snow conditions and webcams with per-field provenance.",
       description: [
         "Read-only JSON for the resorts PeakCam tracks across North and South America: latest snow report (base depth, 24/48 h new snow, SWE, percent of the 30-year normal, 7-day trend), season status, and webcams with a still image where one exists.",
         "",

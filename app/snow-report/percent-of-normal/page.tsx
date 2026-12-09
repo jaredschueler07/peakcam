@@ -180,7 +180,7 @@ export default async function PercentOfNormalPage() {
                 <p className="mt-3 text-sm text-bark">
                   For what <em>is</em> on the ground today, see the{" "}
                   <Link href="/snow-report" className="font-bold text-ink underline-offset-2 hover:underline">
-                    live snow report
+                    snow report
                   </Link>{" "}
                   or{" "}
                   <Link href="/opening-dates" className="font-bold text-ink underline-offset-2 hover:underline">
@@ -218,7 +218,7 @@ export default async function PercentOfNormalPage() {
             href="/snow-report"
             className="rounded-full border-[1.5px] border-ink bg-cream-50 px-4 py-2 font-bold text-ink shadow-stamp-sm hover:bg-cream"
           >
-            Live snow report
+            Snow report
           </Link>
           <Link
             href="/opening-dates"

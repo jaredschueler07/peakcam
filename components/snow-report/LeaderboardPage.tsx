@@ -121,7 +121,7 @@ export async function LeaderboardPage({ kind }: { kind: LeaderboardKind }) {
           </span>
           <p className="min-w-0">
             {board.unavailable
-              ? "The season totals could not be read for this render; the live snow report still has today's numbers."
+              ? "The season totals could not be read for this render; the snow report still has today's numbers."
               : copy.seasonBound
                 ? `Counted from ${board.season.startDate.slice(5) === "10-01" ? "October 1" : board.season.startDate} for Northern-hemisphere resorts. Station readings are measured; weather-model rows are estimates and say so.`
                 : "Every resort with a value is listed, station-measured and model-estimated alike; the source column says which."}
@@ -183,7 +183,7 @@ export async function LeaderboardPage({ kind }: { kind: LeaderboardKind }) {
                 <p className="mt-3 text-sm text-bark">
                   For what is on the ground today, see the{" "}
                   <Link href="/snow-report" className="font-bold text-ink underline-offset-2 hover:underline">
-                    live snow report
+                    snow report
                   </Link>
                   .
                 </p>
@@ -244,7 +244,7 @@ export async function LeaderboardPage({ kind }: { kind: LeaderboardKind }) {
             Percent of normal
           </Link>
           <Link href="/snow-report" className="rounded-full border-[1.5px] border-ink bg-cream-50 px-4 py-2 font-bold text-ink shadow-stamp-sm hover:bg-cream">
-            Live snow report
+            Snow report
           </Link>
         </nav>
       </main>

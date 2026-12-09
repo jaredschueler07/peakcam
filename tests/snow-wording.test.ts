@@ -25,7 +25,12 @@ import MapPopupCard from "../components/map/MapPopupCard";
 import { ConditionsHero } from "../components/resort/ConditionsHero";
 import { NearbyResorts } from "../components/resort/NearbyResorts";
 import { ModelBadge } from "../components/ui/ModelBadge";
+import { buildIcsCalendar, powderEntries, stormWindowEvent } from "../lib/alerts/feeds";
+import { buildShowcaseCards } from "../lib/home-showcase";
 import type { HubSummary } from "../lib/hubs";
+import { buildLeaderboard } from "../lib/leaderboards";
+import { buildLlmsFull } from "../lib/public-api/llms-full";
+import { buildOpenApiDocument } from "../lib/public-api/openapi";
 import { buildMonthlyClimatology, buildResortHistory, buildSeasonStats } from "../lib/public-api/history";
 import { historyMarkdown } from "../lib/public-api/markdown-page";
 import type { PastSeasonPublic, SeasonStatsPublic } from "../lib/public-api/schema";
@@ -263,6 +268,57 @@ test("pages that cover model resorts too do not promise measured or sensor data 
   assert.doesNotMatch(code("app/ask/route.ts"), /measured snow/);
   assert.doesNotMatch(code("app/passes/page.tsx"), /Five passes · measured|what the station measures today/);
   assert.doesNotMatch(code("app/snow-report/leaderboards/page.tsx"), /Five boards · measured/);
+});
+
+// ── The snow report is the latest report, not a live one ────────────────────
+
+test("feeds, the homepage card, the boards and the API guide do not call the snow report live", () => {
+  // Forecast entries in the Atom feed and the calendar: "live" stays with the cams only.
+  const alta = { slug: "alta", name: "Alta Ski Area" };
+  const [forecast] = powderEntries(alta, [], [{ new_snow_inches: 13, alert_date: "2026-12-02", storm_start_date: "2026-12-03", sent_at: "2026-12-02T13:00:05.000Z" }]);
+  assert.equal(forecast.kind, "forecast");
+  assert.match(forecast.summary, / Forecasts change; check the latest snow report: https:\/\/www\.peakcam\.io\/resorts\/alta$/);
+  const ics = buildIcsCalendar({ name: "PeakCam powder", events: [stormWindowEvent(alta, { stormStartDate: "2026-12-03", forecastDays: 3, snowInches: 13 }, "2026-12-01T13:00:00.000Z")] });
+  const unfolded = ics.replace(/\r\n /g, "");
+  assert.match(unfolded, /Forecasts change\\; check the latest snow report and live cams: https:\/\/www\.peakcam\.io\/resorts\/alta\r\n/);
+  for (const text of [forecast.summary, unfolded]) assert.doesNotMatch(text, /live report/i);
+
+  // Homepage feature card for the map.
+  const map = buildShowcaseCards(null).find((card) => card.id === "map")!;
+  assert.equal(map.body, "All the resorts PeakCam tracks on one map, each with its latest snow numbers, and weather radar on top.");
+
+  // A season board that cannot be read points at the snow report, not a "live" one.
+  const board = buildLeaderboard("season-snowfall", [], null, new Date("2026-12-09T18:00:00Z"));
+  assert.equal(board.sentence.text, "Season totals are not available right now; the snow report still has today's numbers.");
+
+  // The agent guide's summary line and the OpenAPI summary.
+  const llms = buildLlmsFull();
+  assert.match(llms, /^> Ski-resort snow reports, SNOTEL measurements, webcams, forecasts, /m);
+  assert.doesNotMatch(llms, /^> Live /m);
+  const info = buildOpenApiDocument().info as { summary: string };
+  assert.equal(info.summary, "Ski-resort snow conditions and webcams with per-field provenance.");
+});
+
+test("page body copy links the snow report without calling it live, and the footer says snow data", () => {
+  // Scoped to these phrases: titles, meta descriptions and Open Graph text keep
+  // their wording (marketing copy, the owner's call), and "live" stays on cams.
+  for (const file of ["components/snow-report/LeaderboardPage.tsx", "app/opening-dates/page.tsx", "app/ski-cams/page.tsx", "app/snow-report/percent-of-normal/page.tsx", "lib/leaderboards.ts"]) {
+    assert.doesNotMatch(code(file), /live snow report/i, `${file} calls the snow report live`);
+  }
+  assert.match(code("components/snow-report/LeaderboardPage.tsx"), /the snow report still has today's numbers\./);
+  for (const file of ["components/snow-report/LeaderboardPage.tsx", "app/snow-report/percent-of-normal/page.tsx"]) {
+    assert.match(code(file), /<Link\s+href="\/snow-report"[^>]*>\s*Snow report\s*<\/Link>/, `${file} lost its Snow report link`);
+  }
+  for (const file of ["components/snow-report/LeaderboardPage.tsx", "app/opening-dates/page.tsx", "app/ski-cams/page.tsx", "app/snow-report/percent-of-normal/page.tsx"]) {
+    assert.match(code(file), /<Link\s+href="\/snow-report"[^>]*>\s*snow report\s*<\/Link>/, `${file} lost its snow report link`);
+  }
+
+  const mapPage = code("app/map/page.tsx");
+  assert.match(mapPage, /<h1 className="sr-only">Ski Resort Map — Snow Conditions &amp; Webcams<\/h1>/);
+
+  const footer = code("components/home/PeakFooter.tsx");
+  assert.match(footer, /PeakCam · Snow data synced every 6 h · pages refresh hourly/);
+  assert.doesNotMatch(footer, /Sensor data/);
 });
 
 // ── Source scans ─────────────────────────────────────────────────────────────

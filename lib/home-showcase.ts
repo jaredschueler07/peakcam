@@ -123,7 +123,7 @@ export function buildShowcaseCards(resort: Pick<ShowcaseResort, "slug" | "name">
       id: "map",
       eyebrow: "Map",
       title: "Every resort on one map",
-      body: "All the resorts PeakCam tracks on one map, each with its live snow numbers, and weather radar on top.",
+      body: "All the resorts PeakCam tracks on one map, each with its latest snow numbers, and weather radar on top.",
       href: "/map",
       cta: "Open the map",
     },

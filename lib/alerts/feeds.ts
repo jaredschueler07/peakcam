@@ -139,7 +139,7 @@ export function powderEntries(
       date: start,
       updated,
       title: `${formatInches(log.new_snow_inches)}" forecast at ${resort.name} from ${start}`,
-      summary: `The forecast read on ${log.alert_date} had ${formatInches(log.new_snow_inches)}" of snow at ${resort.name} over up to three days starting ${start}. Forecasts change; check the live report: ${link}`,
+      summary: `The forecast read on ${log.alert_date} had ${formatInches(log.new_snow_inches)}" of snow at ${resort.name} over up to three days starting ${start}. Forecasts change; check the latest snow report: ${link}`,
       link,
     });
   }
@@ -302,7 +302,7 @@ export function buildIcsCalendar(input: IcsCalendarInput): string {
       `DTEND;VALUE=DATE:${icsDate(addDays(event.start, event.days))}`,
       `SUMMARY:${icsEscape(`${formatInches(event.inches)}" forecast: ${event.resort.name}`)}`,
       `DESCRIPTION:${icsEscape(
-        `PeakCam forecast read ${event.stamp.slice(0, 10)}: about ${formatInches(event.inches)}" of snow at ${event.resort.name} over ${event.days} day${event.days === 1 ? "" : "s"} from ${event.start}. Forecasts change; check the live report and cams: ${link}`,
+        `PeakCam forecast read ${event.stamp.slice(0, 10)}: about ${formatInches(event.inches)}" of snow at ${event.resort.name} over ${event.days} day${event.days === 1 ? "" : "s"} from ${event.start}. Forecasts change; check the latest snow report and live cams: ${link}`,
       )}`,
       `URL:${icsEscape(link)}`,
       "CATEGORIES:POWDER",
