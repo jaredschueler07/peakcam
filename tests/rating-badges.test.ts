@@ -141,6 +141,29 @@ test("a nearby card's chip reads Conditions: Fair, and Off-season carries no rat
   assert.doesNotMatch(unrated, /condition-badge/);
 });
 
+test("a nearby card's footer wraps instead of crushing the link", () => {
+  // "Conditions: Great" (one line, never broken) + "Model" + "Snow report →" is
+  // wider than the 253px a card has at a 320px viewport: the row has to wrap,
+  // and the link moves down whole.
+  const html = renderToStaticMarkup(
+    createElement(NearbyResorts, {
+      resortName: "Alta",
+      resortSlug: "alta",
+      resorts: [neighbour({ rating: "great", camCount: 0, modelEstimate: true })],
+      stateHub: null,
+      regionHub: null,
+      offSeason: false,
+    }),
+  );
+  const footer = html.match(/<div class="([^"]*)"><span data-testid="condition-badge"/);
+  assert.ok(footer, "the chip's row moved: update this test");
+  assert.ok(footer[1].split(/\s+/).includes("flex-wrap"), `footer row does not wrap: ${footer[1]}`);
+  const cta = html.match(/<span class="([^"]*)">Snow report →<\/span>/);
+  assert.ok(cta, "the card link moved: update this test");
+  assert.ok(cta[1].split(/\s+/).includes("whitespace-nowrap"), `the link can break in two: ${cta[1]}`);
+  assert.match(visibleText(html), /Conditions: Great Model \(weather-model estimate\) Snow report →/);
+});
+
 // ── Snow Score card ──────────────────────────────────────────────────────────
 
 function scoreDoc(rating: ConditionRating, score: number): ResortScoreHistoryPublic {

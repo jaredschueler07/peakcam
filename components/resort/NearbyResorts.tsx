@@ -127,10 +127,11 @@ export function NearbyResorts({ resortName, resortSlug, resorts, stateHub, regio
                   </div>
                 </dl>
 
-                <div className="mt-3 flex items-center justify-between gap-2">
+                {/* Wraps: "Conditions: Great" + "Model" + the link is wider than a 253px card. */}
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
                   <RatingPill rating={resort.rating} offSeason={offSeason} />
                   {resort.modelEstimate && <ModelBadge />}
-                  <span className="ml-auto text-xs font-bold text-forest">
+                  <span className="ml-auto whitespace-nowrap text-xs font-bold text-forest">
                     {resort.camCount > 0 ? "Live cams →" : "Snow report →"}
                   </span>
                 </div>
