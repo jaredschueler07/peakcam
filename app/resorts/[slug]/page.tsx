@@ -328,7 +328,7 @@ export default async function ResortPage({
     const source =
       cam.embed_type === "youtube" && cam.youtube_id
         ? {
-            thumbnailUrl: `https://img.youtube.com/vi/${cam.youtube_id}/hqdefault.jpg`,
+            thumbnailUrl: structuredDataStill(cam) ? `https://img.youtube.com/vi/${cam.youtube_id}/hqdefault.jpg` : ogImage,
             embedUrl: `https://www.youtube.com/embed/${cam.youtube_id}`,
           }
         : cam.embed_type === "iframe" && cam.embed_url
