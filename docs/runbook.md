@@ -785,6 +785,39 @@ API's `version` says which formula is live, not which one scored an old row.
 
 **How the status reads a day (2026-11-20, `lib/operator-day.ts`).** The site does not judge a resort by the newest reading alone. Over the resort's own calendar day: a reading with a lift open makes it "operated" (OPEN and the hub "Open" chip stay after the last chair, quoting the day's latest open count with its time); else lifts scheduled in the newest reading show "Opens today" until 16:00 local; else a reading between 10:00 and 15:00 local with nothing open or scheduled is CLOSED_TODAY when the season is on; a 0/0 reading outside those hours decides nothing and the opening dates do. Between local midnight and the day's first reading the previous day's last open count is carried, dated as yesterday's. The read behind it (`fetchRecentOperatorReadings`, last 30 h, paged) works without an index; `supabase/migrations/033_operator_status_observed_idx.sql` adds one on `observed_at` and should be applied by hand, as a single statement, when the table has grown (about 1,900 rows a day). **First chair (2026-11-21).** A reading taken before 08:00 resort time (`FIRST_CHAIR_HOUR`) that says lifts are open is read as the day's plan, not as lifts turning: Arapahoe Basin, Copper, Loveland and Winter Park mark planned lifts open from 06:05. Such a day is `scheduled` ("Opens today", "N lifts set to run today") until a reading at or after 08:00 shows a lift open, and an early flag is never carried overnight. `data.liftsOpen` still carries the feed's raw number.
 
+**Feed openings (since #172, migration 037, `lib/feed-opening.ts`).** After the lift writes,
+`operator-sync` looks for a resort's first sustained lift day of the season and stores it in
+`resort_openings.feed_open`, with what the feed showed in `feed_open_evidence`. From that day
+the status rules treat the season as started, exactly like a passed `confirmed_open`
+(`seasonStartDay()` in `lib/openings.ts`): a morning "scheduled" reading opens the day, a
+0-open core-hours reading is CLOSED_TODAY instead of UNKNOWN, `/opening-dates` lists the
+resort under "Open now", the resort FAQ answers "opened on <day>, the first day its
+lift-status feed showed lifts running", and the API serves `season.statusBasis: "feed_open"`
+with the day in `season.openedOn`.
+
+- **Only onto an existing row.** The write is a `PATCH` on `resort_openings` filtered on
+  `feed_open=is.null`; a resort that is not in `data/resort-openings.csv` has no row and never
+  gets one (`detectFeedOpening` answers "no resort_openings row to record it on"). For those
+  resorts the status rests on the day's feed alone: `season.status` reads `open` with
+  `statusBasis: "operator_feed"` on a day the feed shows lifts open and `unknown` again on a
+  day it does not. Letting the sync create rows was mapped in the 2026-12-09 audit (#10, item
+  10.2) and left for the owner: it writes production rows and moves the Snow Score's status
+  points for every resort it touches.
+- **Evidence.** Two readings at least 30 minutes apart with a lift open, at or after 08:00
+  resort time, on one local day. Before the date on file: four readings over 90 minutes, at
+  least two lifts, and under 80 % of the lifts (the Beaver Creek 25-of-25 glitch fails both).
+  Northern rows of the current season only, and only for today or yesterday.
+- **Email.** When the stored day is the resort's local today, the sync POSTs
+  `/api/alerts/feed-openings` (Bearer `CRON_SECRET`); the route mails that resort's
+  opening-day subscribers once, the same day, before 16:00 local
+  (`lib/alerts/feed-opening-email.ts`). A day found afterwards mails nobody.
+- **Flags.** `--no-feed-openings` skips the pass; `--no-opening-emails` stores the day but
+  never calls the mail route; `--dry-run` prints `FEED <resort>: would store feed_open …` and
+  writes nothing.
+- **Clearing a wrong day** (owner, SQL Editor; nothing clears it automatically):
+  `update resort_openings set feed_open = null, feed_open_evidence = null where resort_id = '<resort id>';`
+  The next sync may store it again if the feed still shows a lift day.
+
 Branch `feat/p6-conditions`, parity plan block P6. The conditions contract
 (`lib/conditions-contract.ts`, served by `/api/v1/resorts/{slug}/conditions`, inside
 `get_resort_conditions`, on the resort page as the status chip and freshness labels, and in
@@ -794,7 +827,7 @@ of those is new: `operator_status` (one row per fetch) and `latest_operator_stat
 
 | Job | What | When | Notes |
 | --- | --- | --- | --- |
-| `com.peakcam.operator-sync` (`npm run operator-sync`) | For each of the 92 resorts mapped in `data/operator-sources.json`, read the operator's own lift-status page or feed and parse it with Liftie's open-source parser → lifts open / hold / scheduled / closed, the operator page URL, an opening date still ahead | 06:00 and 11:00 local | `--dry-run` needs no service key; `--resort alta`, `--state CO`, `--only vail,keystone`. Exit 1 only when every resort fails. 93 page reads, 500 ms apart, about 2 minutes |
+| `com.peakcam.operator-sync` (`npm run operator-sync`) | For each of the 92 resorts mapped in `data/operator-sources.json`, read the operator's own lift-status page or feed and parse it with Liftie's open-source parser → lifts open / hold / scheduled / closed, the operator page URL, an opening date still ahead | every 30 minutes, 07:05 to 16:35 local (20 runs a day; the job table above is the installed plist) | `--dry-run` needs no service key; `--resort alta`, `--state CO`, `--only vail,keystone`. Exit 1 only when every resort fails. 93 page reads, 500 ms apart, about 2 minutes |
 
 **How it reads lift status (since 2026-11-20).** liftie.info's API has answered every
 script with a Cloudflare challenge since 2026-10-20, so `operator_status` never received a

@@ -8,7 +8,7 @@ import { matchBatchPath, parseBatchBody, BATCH_MAX_REQUESTS } from "./batch";
 import { buildJsonSchemas, buildSchemaIndex, schemaFileStem, schemaUrl } from "./json-schemas";
 import { buildLlmsFull, RATE_LIMIT_TEXT } from "./llms-full";
 import { buildGptInstructions } from "./gpt-instructions";
-import { SearchIndexSchema, StatusSchema } from "./schema";
+import { ResortStatusSchema, SearchIndexSchema, StatusSchema, publicApiRegistry } from "./schema";
 import { ASK_SUGGESTIONS } from "@/lib/ask/answer";
 import { ASK_INTENTS } from "@/lib/ask/intents";
 import { RATING_BASES, RATING_BASIS_COPY, RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
@@ -403,4 +403,29 @@ test("gpt-instructions.md names the OpenAPI Action, the ask-first workflow, the 
   assert.match(text, /say "checked N hours ago", never "measured N hours ago"/);
   assert.match(text, /`sourceKind` is the same word on every object: `station` \(measured\), `model` \(estimate\)/);
   assert.match(text, /`meta\.snowReport\.observedAt`/);
+});
+
+// audit #10: the published wording must describe the status rules as they run. #172 let a stored lift-feed
+// opening start a season and #163 moved the season day to the resort's own zone; the text still said
+// "confirmed date only" and "US Pacific".
+test("published status wording: a lift-feed opening can start a season, the day is the resort's own, and nothing says US Pacific", () => {
+  const llms = buildLlmsFull();
+  assert.match(llms, /Season status \(`season\.status`, `seasonStatus` on list rows\) is read off the same derivation as the conditions status/);
+  assert.match(llms, /`data\.status` is OPEN only on a fresh operator feed, a confirmed opening date that has passed or a lift-feed opening recorded earlier this season/);
+  assert.doesNotMatch(llms, /Season status comes from `resort_openings`: `open` once a resort-confirmed date has passed, `closed` before it/);
+  assert.match(llms, /`season\.operatingStatus`, `season\.statusBasis`, `season\.openedOn` and `season\.projectionPassed`/);
+
+  const api = buildOpenApiDocument() as { components: { schemas: Record<string, { description?: string; properties?: Record<string, { description?: string }> }> }; paths: Record<string, { get: { description?: string } }> };
+  // The registry's own description of ResortStatus is not emitted into the components (zod prints `.describe()` text
+  // only), so the rule is published on the field that carries the enum, and both copies say the same thing.
+  for (const status of [api.components.schemas.Season.properties!.operatingStatus.description ?? "", publicApiRegistry.get(ResortStatusSchema)?.description ?? ""]) {
+    assert.match(status, /`OPEN`: a fresh operator feed shows lifts open \(or scheduled, once the season has started\)/);
+    assert.match(status, /the lift feed showed a sustained lift day earlier this season/);
+    assert.match(status, /`UNKNOWN`: nothing usable on file, including a projected date that has passed without confirmation/);
+  }
+  assert.equal(api.components.schemas.Season.properties!.asOf.description, "The YYYY-MM-DD day at the resort (its own time zone) the status was evaluated for.");
+  assert.match(api.paths["/resorts/{slug}/conditions"].get.description ?? "", /the first sustained lift day the feed showed this season/);
+  for (const [name, text] of Object.entries({ "llms-full.txt": llms, "openapi.json": JSON.stringify(api), "schemas": JSON.stringify(buildJsonSchemas()) })) {
+    assert.doesNotMatch(text, /US Pacific/, `${name} still dates the season status in US Pacific`);
+  }
 });

@@ -865,6 +865,11 @@ test("get_opening_dates lists season status soonest first and filters by state",
   // Without the feed Alta is back on its dates: a projection that has passed, said in so many words.
   const bare = buildTools(fixtureData({ catalog: async () => ({ ...catalog(), operatorStatus: {} }) }));
   const tool = bare.find((t) => t.name === "get_opening_dates")!;
+  // The day is each resort's own (Portillo's row is a day ahead of a Pacific one late in the evening), never "US Pacific".
+  const asOfDoc = (tool.outputSchema as unknown as { shape: { asOf: { description?: string } } }).shape.asOf.description ?? "";
+  assert.match(asOfDoc, /the first row's resort-local day/);
+  assert.doesNotMatch(`${asOfDoc} ${tool.description}`, /US Pacific/);
+  assert.match(bare.find((t) => t.name === "get_resort_conditions")!.description, /OPEN only on a fresh operator lift feed, a resort-confirmed opening date or a lift-feed opening recorded earlier this season, never by default/);
   const noFeed = await tool.handler(tool.inputSchema.parse({}) as never);
   const altaNoFeed = (noFeed.structuredContent as typeof doc).resorts.find((r) => r.slug === "alta")!;
   assert.deepEqual([altaNoFeed.season.status, altaNoFeed.season.operatingStatus, altaNoFeed.season.statusBasis, altaNoFeed.season.projectionPassed], ["unknown", "UNKNOWN", "projected_date", true]);

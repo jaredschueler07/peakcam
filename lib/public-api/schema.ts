@@ -158,7 +158,7 @@ export const HemisphereSchema = z.enum(["north", "south"]);
 export const ResortStatusSchema = z.enum(RESORT_STATUSES).register(publicApiRegistry, {
   id: "ResortStatus",
   description:
-    "Operating status, derived. `OPEN`: a fresh operator feed shows lifts open or scheduled, or a resort-confirmed opening date has passed with no closing date behind it. `CLOSED_TODAY`: inside the season but the operator feed shows every lift closed or on hold. `PRE_SEASON`: a confirmed or projected opening date is still ahead. `OFF_SEASON`: the closing date has passed. `UNKNOWN`: nothing usable on file; the calendar alone never opens a resort.",
+    "Operating status, derived. `OPEN`: a fresh operator feed shows lifts open (or scheduled, once the season has started), or the season has started (a resort-confirmed opening date has passed, or the lift feed showed a sustained lift day earlier this season) with no closing date behind it. `CLOSED_TODAY`: inside the season but the operator feed shows every lift closed or on hold. `PRE_SEASON`: a confirmed or projected opening date is still ahead. `OFF_SEASON`: the closing date has passed. `UNKNOWN`: nothing usable on file, including a projected date that has passed without confirmation; the calendar alone never opens a resort.",
 });
 
 export const SeasonBasisSchema = z.enum(SEASON_BASES);
@@ -169,7 +169,7 @@ export const SeasonSchema = z
       "Has the season started. `open`: a resort-confirmed opening date has passed, the operator's lift feed showed a sustained lift day earlier this season (`statusBasis: feed_open`, the day in `openedOn`), today's lift feed shows lifts running (`statusBasis: operator_feed`), or a Southern-hemisphere season is still inside its closing date. `closed`: before a confirmed opening date or after a closing date. `unknown`: PeakCam has only a projection (still ahead, or passed without confirmation: see `projectionPassed`) or no date and no lift feed on file. For a resort with no opening date on file the status reflects today's lift feed alone (`operator_feed`): it reads `open` on a day the feed shows lifts running and can read `unknown` again on a day its lifts do not run. An open season can still be closed today: read `operatingStatus`.",
     ),
     operatingStatus: ResortStatusSchema.optional().describe(
-      "Is the resort running today: the same derivation as `data.status.value` on `/resorts/{slug}/conditions`, evaluated when this document was built. `status` is read off it (`OPEN` and `CLOSED_TODAY` are an open season), so the two never disagree.",
+      "Is the resort running today: the same derivation as `data.status.value` on `/resorts/{slug}/conditions`, evaluated when this document was built. `OPEN`: a fresh operator feed shows lifts open (or scheduled, once the season has started), or the season has started (a resort-confirmed opening date has passed, or the lift feed showed a sustained lift day earlier this season) with no closing date behind it. `CLOSED_TODAY`: inside the season, the feed shows every lift closed. `PRE_SEASON`: a confirmed or projected opening date is still ahead. `OFF_SEASON`: the closing date has passed. `UNKNOWN`: nothing usable on file, including a projected date that has passed without confirmation. `status` is read off it (`OPEN` and `CLOSED_TODAY` are an open season), so the two never disagree.",
     ),
     statusBasis: SeasonBasisSchema.optional().describe(
       "What `status` rests on. `operator_feed`: today's lift feed alone (no opening date on file, or one still ahead). `feed_open`: a sustained lift day the feed showed earlier this season. `confirmed_date`: the resort's confirmed opening date (passed: open; ahead: closed). `closing_date`: a published closing date (in season: open; passed: closed). `projected_date`: only a projection is on file. `none`: nothing on file.",
@@ -185,7 +185,7 @@ export const SeasonSchema = z
     closingDate: z.string().nullable().describe("YYYY-MM-DD; mainly Southern-hemisphere rows."),
     seasonLabel: z.string().nullable().describe("The season the dates belong to, e.g. `2026-27`."),
     hemisphere: HemisphereSchema,
-    asOf: z.string().describe("The YYYY-MM-DD day (US Pacific) the status was evaluated for."),
+    asOf: z.string().describe("The YYYY-MM-DD day at the resort (its own time zone) the status was evaluated for."),
     source: z.literal("resort_openings"),
     sourceUrl: z.string().nullable().describe("Where the date was sourced from, when recorded."),
   })

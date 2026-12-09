@@ -234,13 +234,17 @@ export default function MethodologyPage() {
         </p>
         <p className="mb-4">
           The open / closed chip is derived the same way and never defaults to open. A resort
-          reads <em>open</em> only when its operator&apos;s lift-status feed, read twice a day
-          through the open-source Liftie aggregator, shows lifts open or scheduled, or when the
-          resort itself has confirmed an opening date that has passed on the resort&apos;s own
-          calendar day. Every lift closed inside the season reads <em>closed today</em>; a
-          confirmed or projected date still ahead reads <em>pre-season</em>; a closing date behind
-          reads <em>off season</em>; anything else is <em>status unknown</em>, and the page says so
-          rather than guessing from the calendar. The reasons behind the status are printed
+          reads <em>open</em> only when its operator&apos;s own lift-status page, read every half
+          hour during the day with the open-source Liftie parsers, shows lifts open, or when
+          its season has started: the resort confirmed an opening date that has passed on the
+          resort&apos;s own calendar day, or the feed itself showed a sustained day of lifts
+          running earlier this season. Lifts the feed only lists as scheduled open the day once
+          the season has started, not before. Every lift closed inside the season reads{" "}
+          <em>closed today</em>; a confirmed or projected date still ahead reads{" "}
+          <em>pre-season</em>; a closing date behind reads <em>off season</em>; a projected date
+          that passes without confirmation reads <em>opening unconfirmed</em>, with the date
+          shown, and counts as an unknown status; anything else is <em>status unknown</em>, and
+          the page says so rather than guessing from the calendar. The reasons behind the status are printed
           with it. When the station&apos;s measured base and the operator&apos;s own figure differ by
           more than thirty percent, both are shown and the measured value leads: a pillow sits at
           one elevation, an operator picks its deepest stake.

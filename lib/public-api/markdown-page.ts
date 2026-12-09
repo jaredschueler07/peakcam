@@ -256,7 +256,7 @@ export function conditionsSection(view: ResortConditionsView, apiUrl: string, ba
   if (c.depthDisagreement) lines.push("", c.depthDisagreement.note);
   lines.push(
     "",
-    `Tiers: live ≤ 3 h from an hourly source; recent ≤ 30 h; estimated = model value; stale > 30 h; unknown = nothing on file. Status is OPEN only on a fresh operator lift feed or a resort-confirmed opening date. Local day ${view.localDate} (${view.timeZone}). JSON: ${apiUrl}/conditions, schema ${schemaUrl("ResortConditions", baseUrl)}.`,
+    `Tiers: live ≤ 3 h from an hourly source; recent ≤ 30 h; estimated = model value; stale > 30 h; unknown = nothing on file. Status is OPEN only on a fresh operator lift feed, a resort-confirmed opening date, or a lift-feed opening recorded earlier this season. Local day ${view.localDate} (${view.timeZone}). JSON: ${apiUrl}/conditions, schema ${schemaUrl("ResortConditions", baseUrl)}.`,
     "",
   );
   return lines;
