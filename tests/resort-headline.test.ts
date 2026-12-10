@@ -7,9 +7,13 @@
 // the same stored row, so these tests do too.
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderWithRouter } from "./helpers/render-with-router";
+import { renderToStaticMarkup } from "react-dom/server";
+import { NearbyResorts } from "../components/resort/NearbyResorts";
 import { ResortDetailPage } from "../components/resort/ResortDetailPage";
+import type { NearbyResortSummary } from "../lib/geo";
 import { toHeadlineScore } from "../lib/headline-score-rows";
 import { buildScoreDocument } from "../lib/public-api/score";
 import { buildScoreInput, computeScore, type ScoreInput } from "../lib/score";
@@ -258,4 +262,87 @@ test("the jump-nav leads with Snow Score when the card renders, and its second s
     ["conditions-report", "Snow report"],
     ["forecast", "Forecast"],
   ]);
+});
+
+// ── Nearby cards ─────────────────────────────────────────────
+
+const neighbour = (over: Partial<NearbyResortSummary> = {}): NearbyResortSummary => ({
+  slug: "alta",
+  name: "Alta",
+  miles: 1.2,
+  baseDepth: 34,
+  newSnow24h: 0,
+  camCount: 4,
+  rating: "fair",
+  ...over,
+});
+
+/** Each nearby card's markup, in order. */
+function nearbyCards(resorts: NearbyResortSummary[], offSeason = false): string[] {
+  const html = renderToStaticMarkup(createElement(NearbyResorts, { resortName: "Snowbird", resortSlug: "snowbird", resorts, stateHub: null, regionHub: null, offSeason }));
+  return [...html.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => m[1]);
+}
+
+test("a scored neighbour's card shows its Snow Score, not its conditions rating", () => {
+  // Snowbird's neighbours on 2026-12-09: conditions Fair, Snow Score Good.
+  const [card] = nearbyCards([neighbour({ score: { date: "2026-12-09", score: 72, rating: "good" } })]);
+  assert.match(card, /data-rating-system="score"/);
+  assert.doesNotMatch(card, /data-testid="condition-badge"/);
+  assert.match(text(card), /Snow Score 72 GOOD Live cams →$/);
+  assert.doesNotMatch(text(card), /Fair|Conditions/);
+  // The Fair is in the tooltip, named.
+  assert.match(card, /title="PeakCam Snow Score 72 of 100 \(good\), as of 2026-12-09\. [^"]* Conditions rating from today(&#x27;|')s snow report: Fair\."/);
+  // The card is one link: the verdict inside it is not a second one.
+  assert.equal(card.split("<a ").length - 1, 1);
+  assert.doesNotMatch(card, /#snow-score/);
+});
+
+test("in a mixed list each card names the system its word came from", () => {
+  const cards = nearbyCards([
+    neighbour({ score: { date: "2026-12-09", score: 81, rating: "great" } }),
+    neighbour({ slug: "brighton", name: "Brighton", rating: "good" }),
+    neighbour({ slug: "nowhere", name: "Nowhere", rating: null }),
+  ]);
+  assert.match(text(cards[0]), /Snow Score 81 GREAT Live cams →$/);
+  assert.match(text(cards[1]), /Conditions: Good Live cams →$/);
+  assert.doesNotMatch(text(cards[1]), /Snow Score/);
+  // No score and no rating: no verdict at all, and no empty chip.
+  assert.doesNotMatch(cards[2], /data-rating-system|condition-badge/);
+  assert.match(text(cards[2]), /4 Live cams →$/);
+});
+
+test("off-season a nearby card shows no verdict, whatever the score", () => {
+  const [card] = nearbyCards([neighbour({ score: { date: "2026-12-09", score: 37, rating: "fair" } })], true);
+  assert.match(text(card), /Off-season Live cams →$/);
+  assert.doesNotMatch(card, /data-rating-system|condition-badge/);
+  assert.doesNotMatch(text(card), /Snow Score|FAIR|Fair|Conditions/);
+});
+
+test("a nearby card says so when today's snow report outranks the neighbour's score, or the score counted a closed mountain", () => {
+  const [storm] = nearbyCards([neighbour({ rating: "great", score: { date: "2026-12-09", score: 61, rating: "good" } })]);
+  assert.match(text(storm), /Snow Score 61 GOOD Conditions today: Great Live cams →$/);
+  const [preSeason] = nearbyCards([neighbour({ score: { date: "2026-12-09", score: 61, rating: "good", status: "PRE_SEASON" } })]);
+  assert.match(text(preSeason), /Snow Score · Pre-season 61 GOOD Live cams →$/);
+});
+
+test("a scored nearby card's footer still wraps instead of crushing the link", () => {
+  // The verdict block never shrinks; with "Model" and the link it is wider than a 253px card.
+  const [card] = nearbyCards([neighbour({ camCount: 0, modelEstimate: true, score: { date: "2026-12-09", score: 81, rating: "great" } })]);
+  const footer = card.match(/<div class="([^"]*)"><div class="([^"]*)" data-rating-system="score">/);
+  assert.ok(footer, "the verdict's row moved: update this test");
+  assert.ok(footer[1].split(/\s+/).includes("flex-wrap"), `footer row does not wrap: ${footer[1]}`);
+  assert.ok(footer[2].split(/\s+/).includes("shrink-0"), `the verdict can be crushed: ${footer[2]}`);
+  assert.match(text(card), /Snow Score 81 GREAT Model \(weather-model estimate\) Snow report →$/);
+});
+
+// ── Page wiring ──────────────────────────────────────────────
+
+test("the page takes the hero's and the neighbours' verdicts from the one light index, and sends no raw score rows to the browser", () => {
+  const source = readFileSync("app/resorts/[slug]/page.tsx", "utf8");
+  // The index the card's document already reads, made light once.
+  assert.match(source, /const headlineScores = toHeadlineScoreIndex\(scoreIndex\);/);
+  assert.match(source, /headlineScore=\{headlineScores\[resort\.id\] \?\? null\}/);
+  assert.match(source, /summarizeNearby\(nearbyResorts\(resort, allResorts\), \(r\) => headlineScores\[r\.id\]\)/);
+  // The raw rows carry every component's basis text (about 241 KB for the catalogue).
+  assert.doesNotMatch(source, /=\{scoreIndex\b/);
 });

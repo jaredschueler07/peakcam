@@ -264,7 +264,7 @@ export default async function ResortPage({
   const stateHubLink = stateCode ? { label: stateHub(stateCode).label, href: stateHubPath(stateCode) } : null;
   const regionGroup = groupByRegion(allResorts).find((group) => group.resorts.some((r) => r.slug === resort.slug));
   const nearby: NearbyResortsData = {
-    resorts: summarizeNearby(nearbyResorts(resort, allResorts)),
+    resorts: summarizeNearby(nearbyResorts(resort, allResorts), (r) => headlineScores[r.id]),
     stateHub: stateHubLink,
     regionHub: regionGroup ? { label: regionGroup.hub.label, href: hubPath(regionGroup.hub) } : null,
     // Same season heuristic and hourly ISR cadence as generateMetadata above.
