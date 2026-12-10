@@ -27,7 +27,7 @@ import { conditionsStatusSentence } from "@/lib/quotable";
 import { PUBLIC_API_ATTRIBUTION, PUBLIC_API_LICENSE_URL } from "./headers";
 import { schemaUrl } from "./json-schemas";
 import { blendForPoint } from "./forecast";
-import { conditionsTags, resortApiUrl, resortCanonicalUrl, serializeSnow, serializeStations, type SerializeOptions } from "./serialize";
+import { conditionsTags, headlineFor, resortApiUrl, resortCanonicalUrl, serializeSnow, serializeStations, type SerializeOptions } from "./serialize";
 import type { MeasuredNowPublic, ResortConditionsPublic } from "./schema";
 
 export interface ConditionsSerializeOptions extends SerializeOptions {
@@ -110,6 +110,9 @@ export function resortConditionsView(resort: ResortWithData, options: Conditions
 
 export function serializeConditions(resort: ResortWithData, options: ConditionsSerializeOptions = {}): ResortConditionsPublic {
   const { contract, measuredNow, timeZone, localDate, now, snow } = buildResortConditions(resort, options);
+  // The rating the site leads with, beside the verdict that does not read it. Top level only: the keys of
+  // `data` are the contract (schemaVersion stays 1.0.0), and the key is left off when no scores were loaded.
+  const headline = headlineFor(resort, options);
   return {
     schemaVersion: CONDITIONS_SCHEMA_VERSION,
     schemaUrl: schemaUrl("ResortConditions", options.baseUrl),
@@ -118,6 +121,7 @@ export function serializeConditions(resort: ResortWithData, options: ConditionsS
     canonicalUrl: resortCanonicalUrl(resort.slug, options.baseUrl),
     apiUrl: resortApiUrl(resort.slug, options.baseUrl),
     sentence: conditionsStatusSentence(resort.name, contract, localDate).text,
+    ...(headline !== undefined ? { headline } : {}),
     meta: {
       generatedAt: now.toISOString(),
       resolvedAt: now.toISOString(),

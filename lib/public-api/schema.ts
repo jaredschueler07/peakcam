@@ -28,7 +28,7 @@ import { CONDITIONS_SCHEMA_VERSION, CONDITION_FIELD_NAMES, FIELD_SOURCES, FRESHN
 import { SOURCE_KINDS } from "@/lib/provenance";
 import { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN, SNOW_PCT_OF_NORMAL_STATUSES, type SnowPctOfNormalStatus } from "@/lib/resort-copy";
 
-export const PUBLIC_API_VERSION = "1.2.0";
+export const PUBLIC_API_VERSION = "1.3.0";
 
 /** Everything zod knows about is registered here so openapi.ts can emit $refs by id. */
 export const publicApiRegistry = z.registry<{ id: string; description?: string }>();
@@ -500,6 +500,36 @@ export const ScoreLightSchema = z
   })
   .register(publicApiRegistry, { id: "ScoreLight", description: "A score without its components: list rows and the 30-day history." });
 
+// ── Headline rating (lib/headline-rating.ts) ─────────────────
+//
+// The one rating peakcam.io leads with for a resort, as the site's own helper
+// decides it (serialize.ts serializeHeadline). It copies values `score` and
+// `rating` already carry; nothing is computed for it. `.describe()` as well as
+// the registry entry on both, for the reason given at MeasurementSourceSchema.
+
+const HEADLINE_SYSTEM_DOC =
+  "Which of PeakCam's two ratings leads for a resort. `snow_score`: the resort has a Snow Score at most 3 days old that was scored with a snow report, and that score leads. `conditions`: it has no such score, so the conditions rating stands in.";
+export const HeadlineSystemSchema = z
+  .enum(["snow_score", "conditions"])
+  .describe(HEADLINE_SYSTEM_DOC)
+  .register(publicApiRegistry, { id: "HeadlineSystem", description: HEADLINE_SYSTEM_DOC });
+
+const HEADLINE_DOC =
+  "The one rating peakcam.io leads with for a resort: its Snow Score, or the conditions rating when it has no usable score. It repeats a value already in `score` or in the conditions rating and adds no measurement; `system` says which.";
+export const HeadlineSchema = z
+  .object({
+    system: HeadlineSystemSchema,
+    rating: ConditionRatingSchema.describe("The leading rating's word: `score.rating` when `system` is `snow_score`, else the conditions rating (`rating` on a list row, `snow.rating` on the resort document)."),
+    score: z.number().int().min(0).max(100).nullable().describe("The Snow Score, 0–100, the same number as `score.score`, when `system` is `snow_score`; null for the conditions fallback."),
+    date: z.string().nullable().describe("YYYY-MM-DD the Snow Score is for (`score.date`); null for the conditions fallback, which is dated by the snow report."),
+  })
+  .describe(HEADLINE_DOC)
+  .register(publicApiRegistry, { id: "Headline", description: HEADLINE_DOC });
+
+/** One wording for the field on every shape that carries it. */
+const HEADLINE_FIELD_DOC =
+  "The rating peakcam.io leads with for this resort, decided by the same rule as the site's chips: the Snow Score when `score` is at most 3 days old and was scored with a snow report, else the conditions rating; null when the resort has neither. Present wherever today's score is served, absent when the score table is not. Always the computed value: during a resort's local warm half of the year the site shows an off-season chip in its place.";
+
 export const ResortScoreHistorySchema = z
   .object({
     slug: z.string(),
@@ -584,6 +614,7 @@ export const ResortSchema = z
     forecast: ForecastSummarySchema.nullable().optional().describe("Headline numbers from the blended 14-day forecast (summit point when one exists). Null when no run is current; absent on list and compare rows. The full daily blend and every model run are at `/resorts/{slug}/forecast`."),
     forecastScores: z.array(ForecastScoreSchema).optional().describe("Per-model verification at this resort over 90 days, ranked; empty until the scorer has measured days. Detail at `/resorts/{slug}/forecast-accuracy`."),
     score: ResortScoreSchema.nullable().optional().describe("Today's 0–100 Snow Score with components (P7). Null when the scorer has not written a row at most 3 days old; absent only when the score table is not served."),
+    headline: HeadlineSchema.nullable().optional().describe(HEADLINE_FIELD_DOC),
     websiteUrl: z.string().nullable(),
     attribution: z.string(),
     license: z.string().describe("URL of the terms that govern reuse."),
@@ -613,6 +644,7 @@ export const ResortLightSchema = z
       .nullable(),
     rating: ConditionRatingSchema.nullable().describe("The conditions rating (the same value as `snow.rating` on the resort document). A different system from the Snow Score's `score.rating`; the two may disagree."),
     score: ScoreLightSchema.nullable().optional().describe("Today's Snow Score (P7); null before the first scoring run, absent when the table is not served. Components at `/resorts/{slug}/score-components`."),
+    headline: HeadlineSchema.nullable().optional().describe(HEADLINE_FIELD_DOC),
     seasonStatus: SeasonStatusSchema.describe("`season.status` of the resort document: `open`, `closed`, or `unknown` when PeakCam has only a projection or no date and no lift feed on file. For a resort with no opening date on file it rests on today's lift feed and can read `unknown` again on a day its lifts do not run."),
     operatingStatus: ResortStatusSchema.optional().describe("`season.operatingStatus` of the resort document: is the resort running today."),
     camCount: z.number().int(),
@@ -903,6 +935,8 @@ export type ScoreComponentPublic = z.infer<typeof ScoreComponentSchema>;
 export type ScoreComponentsPublic = z.infer<typeof ScoreComponentsSchema>;
 export type ResortScorePublic = z.infer<typeof ResortScoreSchema>;
 export type ScoreLightPublic = z.infer<typeof ScoreLightSchema>;
+export type HeadlinePublic = z.infer<typeof HeadlineSchema>;
+export type HeadlineSystemPublic = z.infer<typeof HeadlineSystemSchema>;
 export type ResortScoreHistoryPublic = z.infer<typeof ResortScoreHistorySchema>;
 export type SnowReportSort = z.infer<typeof SnowReportSortSchema>;
 export type SnowReportListPublic = z.infer<typeof SnowReportListSchema>;
@@ -1288,6 +1322,7 @@ export const ResortConditionsSchema = z
     canonicalUrl: z.string().describe("The resort's PeakCam page. Cite this."),
     apiUrl: z.string().describe("The full resort document."),
     sentence: z.string().describe("A dated, source-labelled status sentence that can be quoted verbatim."),
+    headline: HeadlineSchema.nullable().optional().describe(`${HEADLINE_FIELD_DOC} Carried beside \`data\`, never inside it: \`data.recommendableToday\` does not read it.`),
     meta: z.object({
       generatedAt: z.string(),
       resolvedAt: z.string().describe("ISO instant the status was evaluated at (ages are measured from it)."),
