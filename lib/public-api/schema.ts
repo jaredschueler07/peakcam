@@ -138,7 +138,7 @@ export const SnowSchema = z
     trend7d: TrendMeasurementSchema,
     outlook: SnowOutlookSchema.nullable().describe("Derived short-term outlook from the conditions engine."),
     rating: ConditionRatingSchema.nullable().describe(
-      `PeakCam's conditions rating from the conditions engine, ${RATING_RULE_SUMMARY}. A station's rating still applies that percent-of-normal check whenever a raw percentage exists, even where \`snow.pctOfNormal\` is published as null (withheld as unreliable). Two or more on-mountain reports in 24 h can move it one tier. \`open_meteo\` reports are rated on the model's 0.1 in values, then published rounded to whole inches. A different system from the Snow Score's \`score.rating\`: same four words, and the two may disagree on a given day. In prose: \`/methodology#conditions\`.`,
+      `PeakCam's conditions rating from the conditions engine, ${RATING_RULE_SUMMARY}. A station's rating still applies that percent-of-normal check whenever a raw percentage exists, even where \`snow.pctOfNormal\` is published as null (withheld as unreliable). Two or more on-mountain reports in 24 h can move it one tier. \`open_meteo\` reports are rated on the model's 0.1 in values, then published rounded to whole inches. A different system from the Snow Score's \`score.rating\`: same four words, and the two may disagree on a given day. In prose: \`/methodology#conditions\`. Not the rating peakcam.io leads with: that is the Snow Score (\`score\` on the resort document), and \`headline\` says which of the two is in play. This one rates today's snow report alone and leads only for a resort with no usable score.`,
     ),
     tags: z.array(z.string()).describe("Condition tags from the conditions engine, e.g. `powder`."),
     narrative: z.string().nullable().describe("One-paragraph plain-language conditions summary, when the report carries one."),
@@ -398,7 +398,7 @@ export const ForecastSummarySchema = z
     total14dCm: z.number(),
     peak: ForecastPeakSchema.nullable().describe("Null when no day has any blended snow."),
   })
-  .register(publicApiRegistry, { id: "ForecastSummary", description: "Headline numbers from the blended 14-day forecast." });
+  .register(publicApiRegistry, { id: "ForecastSummary", description: "Summary numbers from the blended 14-day forecast." });
 
 export const ForecastSchema = z
   .object({
@@ -484,7 +484,7 @@ export const ResortScoreSchema = z
   .object({
     date: z.string().describe("YYYY-MM-DD the score is for (Mountain-time day of the scoring run)."),
     score: z.number().int().min(0).max(100),
-    rating: ConditionRatingSchema.describe("The score's four-tier label: great ≥ 75, good ≥ 55, fair ≥ 35, else poor. A different system from the conditions `rating`; the two may disagree."),
+    rating: ConditionRatingSchema.describe("The score's four-tier label: great ≥ 75, good ≥ 55, fair ≥ 35, else poor. A different system from the conditions `rating`; the two may disagree. On today's score this is the word peakcam.io leads with for the resort (`headline`)."),
     tagline: z.string().describe("Dated sentence to quote: the score, its rating and the components strongest first."),
     components: ScoreComponentsSchema,
     scoredBy: z.literal("algorithmic").describe("Always `algorithmic`: a fixed function of measured and modelled inputs, never an editorial call."),
@@ -611,9 +611,9 @@ export const ResortSchema = z
     cams: z.array(CamSchema),
     stations: z.array(ObservationStationSchema).optional().describe("Observation stations serving the resort, once the station layer is live."),
     measuredNow: z.array(MeasuredNowSchema).optional().describe("Latest observation per station, once the station layer is live."),
-    forecast: ForecastSummarySchema.nullable().optional().describe("Headline numbers from the blended 14-day forecast (summit point when one exists). Null when no run is current; absent on list and compare rows. The full daily blend and every model run are at `/resorts/{slug}/forecast`."),
+    forecast: ForecastSummarySchema.nullable().optional().describe("Summary numbers from the blended 14-day forecast (summit point when one exists). Null when no run is current; absent on list and compare rows. The full daily blend and every model run are at `/resorts/{slug}/forecast`."),
     forecastScores: z.array(ForecastScoreSchema).optional().describe("Per-model verification at this resort over 90 days, ranked; empty until the scorer has measured days. Detail at `/resorts/{slug}/forecast-accuracy`."),
-    score: ResortScoreSchema.nullable().optional().describe("Today's 0–100 Snow Score with components (P7). Null when the scorer has not written a row at most 3 days old; absent only when the score table is not served."),
+    score: ResortScoreSchema.nullable().optional().describe("Today's 0–100 Snow Score with components (P7). Null when the scorer has not written a row at most 3 days old; absent only when the score table is not served. The rating peakcam.io leads with: `headline` repeats its number and word, or names the conditions rating as the fallback."),
     headline: HeadlineSchema.nullable().optional().describe(HEADLINE_FIELD_DOC),
     websiteUrl: z.string().nullable(),
     attribution: z.string(),
@@ -642,8 +642,8 @@ export const ResortLightSchema = z
         sourceKind: SourceKindSchema.nullable().optional().describe(SOURCE_KIND_DOC),
       })
       .nullable(),
-    rating: ConditionRatingSchema.nullable().describe("The conditions rating (the same value as `snow.rating` on the resort document). A different system from the Snow Score's `score.rating`; the two may disagree."),
-    score: ScoreLightSchema.nullable().optional().describe("Today's Snow Score (P7); null before the first scoring run, absent when the table is not served. Components at `/resorts/{slug}/score-components`."),
+    rating: ConditionRatingSchema.nullable().describe("The conditions rating (the same value as `snow.rating` on the resort document): today's snow report alone. A different system from the Snow Score's `score.rating`; the two may disagree. Not the rating peakcam.io leads with: read `headline`."),
+    score: ScoreLightSchema.nullable().optional().describe("Today's Snow Score (P7); null before the first scoring run, absent when the table is not served. Components at `/resorts/{slug}/score-components`. The rating peakcam.io leads with: `headline` repeats its number and word, or names the conditions rating as the fallback."),
     headline: HeadlineSchema.nullable().optional().describe(HEADLINE_FIELD_DOC),
     seasonStatus: SeasonStatusSchema.describe("`season.status` of the resort document: `open`, `closed`, or `unknown` when PeakCam has only a projection or no date and no lift feed on file. For a resort with no opening date on file it rests on today's lift feed and can read `unknown` again on a day its lifts do not run."),
     operatingStatus: ResortStatusSchema.optional().describe("`season.operatingStatus` of the resort document: is the resort running today."),
@@ -1273,7 +1273,7 @@ export const DepthDisagreementSchema = z
 export const ConditionsContractSchema = z
   .object({
     status: ConditionStatusFieldSchema,
-    recommendableToday: z.boolean().describe("True only when the status is OPEN on a usable source, a current base depth is on file and the conditions rating is not poor."),
+    recommendableToday: z.boolean().describe("A gate on the operating status and today's snow report that never reads the Snow Score, so it can be false on a day `headline` reads good or great: true only when the status is OPEN on a usable source, a current base depth is on file and the conditions rating is not poor."),
     reasons: z.array(z.string()).describe("Why the status and the verdict came out as they did, in order; quote them."),
     liftDay: z
       .object({
