@@ -1,6 +1,7 @@
 import { type ReactNode } from "react";
 import { type ConditionRating } from "@/lib/types";
-import { CONDITIONS_LABEL, conditionsTitle } from "@/lib/rating-labels";
+import { conditionsOutranks, type HeadlineRating } from "@/lib/headline-rating";
+import { CONDITIONS_LABEL, conditionsTitle, conditionsTodayText, headlineCaption, headlineStatusText, headlineTitle } from "@/lib/rating-labels";
 
 // ── Condition chip (pc-chip) ──────────────────────────────────
 // great: forest + cream, good: moss + cream, fair: mustard + ink, poor: alpen-dk + cream
@@ -47,6 +48,102 @@ export function ConditionBadge({ rating, label, size = "md", bare = false }: Con
       <span aria-hidden="true" className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${conditionDot[rating]}`} />
       {bare ? label : `${CONDITIONS_LABEL}: ${label}`}
     </span>
+  );
+}
+
+// ── Headline verdict (lib/headline-rating.ts) ─────────────────
+// The one verdict a surface shows for a resort: its Snow Score, or the
+// conditions rating for a resort with no usable score. Same four fills as
+// ConditionBadge; the caption says which system the word came from.
+
+interface HeadlineChipProps {
+  headline: HeadlineRating;
+  /** The resort's conditions rating: the secondary fact in a score chip's tooltip. */
+  conditionsRating?: string | null;
+}
+
+/**
+ * The verdict chip: "72 GOOD" for a Snow Score, "FAIR" for the conditions
+ * fallback. It does not name its system. Use HeadlineBadge, or put it beside
+ * headlineCaption() or under a header that says which rating it is
+ * (tests/rating-badges.test.ts fails a file that renders it with neither).
+ */
+export function HeadlineChip({ headline, conditionsRating }: HeadlineChipProps) {
+  const word = headline.rating.toUpperCase();
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border-[1.5px] px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.08em] whitespace-nowrap ${conditionStyles[headline.rating]}`}
+      title={headlineTitle(headline, conditionsRating)}
+    >
+      {headline.kind === "score" ? <span className="font-display text-[15px] leading-none tabular-nums">{headline.score}</span> : null}
+      {/* The space is for a screen reader and a copy: "72 GOOD", not "72GOOD". The flex gap sets the distance on screen. */}
+      {headline.kind === "score" ? ` ${word}` : word}
+    </span>
+  );
+}
+
+interface HeadlineBadgeProps {
+  headline: HeadlineRating;
+  /** Which edge the caption and the chip line up on. */
+  align?: "start" | "end";
+  /**
+   * The resort's conditions rating. It goes in a score chip's tooltip, and it
+   * gets its own line under the chip when it is great or good and ranks above
+   * the score's word (conditionsOutranks). Leave it out off-season.
+   */
+  conditionsRating?: string | null;
+  /** Makes the caption and the chip one link with a 44px target, e.g. "#snow-score". Never inside another link. */
+  href?: string;
+}
+
+/**
+ * Caption above chip: the whole verdict, labelled. The one place that prints
+ *  - the status the score counted, under the system's name: the caption reads
+ *    "Snow Score · Pre-season" (headlineCaptionWithStatus gives the same text
+ *    to a surface that cannot use this component);
+ *  - "Conditions today: Great" under the chip on a storm morning, when the
+ *    week-scale score has not caught up with today's snow report.
+ */
+export function HeadlineBadge({ headline, align = "end", conditionsRating, href }: HeadlineBadgeProps) {
+  const edge = align === "end" ? "items-end" : "items-start";
+  const text = align === "end" ? "text-right" : "text-left";
+  const status = headline.kind === "score" ? headline.status : null;
+  const outranks = conditionsOutranks(headline, conditionsRating);
+  const linked = href ? " group-hover/verdict:underline" : "";
+  const caption = status ? (
+    // Two short lines, so the badge stays as narrow as its chip in a map popup
+    // ("Snow Score · Closed for the season" on one line is wider than the card
+    // leaves). The separator is there for a screen reader and a copy.
+    <span className={`pc-eyebrow flex flex-col ${edge} leading-tight${linked}`} style={{ fontSize: 9.5 }}>
+      <span className="whitespace-nowrap">{headlineCaption(headline.kind)}</span>
+      <span className="sr-only"> · </span>
+      <span className={`max-w-[7rem] text-balance ${text}`}>{headlineStatusText(status)}</span>
+    </span>
+  ) : (
+    <span className={`pc-eyebrow whitespace-nowrap${linked}`} style={{ fontSize: 9.5 }}>
+      {headlineCaption(headline.kind)}
+    </span>
+  );
+  const chip = <HeadlineChip headline={headline} conditionsRating={conditionsRating} />;
+  return (
+    <div className={`flex shrink-0 flex-col ${edge} gap-1`} data-rating-system={headline.kind}>
+      {href ? (
+        <a href={href} className={`group/verdict inline-flex min-h-11 min-w-11 flex-col justify-center ${edge} gap-1`}>
+          {caption}
+          {chip}
+        </a>
+      ) : (
+        <>
+          {caption}
+          {chip}
+        </>
+      )}
+      {outranks ? (
+        <span className={`max-w-[8.5rem] text-[11px] font-medium leading-tight text-bark ${text}`} data-testid="conditions-today">
+          {conditionsTodayText(outranks)}
+        </span>
+      ) : null}
+    </div>
   );
 }
 

@@ -89,10 +89,11 @@ export function headlineStatusText(status: HeadlineStatus): string {
 }
 
 /**
- * The whole caption for one verdict: "Snow Score", "Conditions", or
- * "Snow Score · Pre-season" when the score counted a mountain that is not
- * open. HeadlineBadge prints this; a surface that cannot use the badge (an
- * image, a table) calls it so the suffix is never left off.
+ * The whole caption for one verdict as one string: "Snow Score", "Conditions",
+ * or "Snow Score · Pre-season" when the score counted a mountain that is not
+ * open. HeadlineBadge prints the same words (the status on its own line); a
+ * surface that cannot use the badge (an image, a table) calls this so the
+ * status is never left off.
  */
 export function headlineCaptionWithStatus(headline: HeadlineRating): string {
   const caption = headlineCaption(headline.kind);

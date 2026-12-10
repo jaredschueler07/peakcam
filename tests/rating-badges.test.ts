@@ -311,8 +311,13 @@ function tsxFiles(dir: string): string[] {
   });
 }
 
-/** The exports of lib/rating-labels.ts that put a system's name on screen (tooltips alone do not count). */
-const VISIBLE_LABELS = /\b(CONDITIONS_LABEL|CONDITIONS_RATING_LABEL|SNOW_SCORE_LABEL|conditionsText)\b/;
+/**
+ * The exports of lib/rating-labels.ts that put a system's name on screen
+ * (tooltips alone do not count). The headline caption is "Snow Score" or
+ * "Conditions" by the verdict's kind; "Conditions today" is the conditions
+ * rating's name beside a Snow Score.
+ */
+const VISIBLE_LABELS = /\b(CONDITIONS_LABEL|CONDITIONS_RATING_LABEL|CONDITIONS_TODAY_LABEL|SNOW_SCORE_LABEL|conditionsText|conditionsTodayText|headlineCaption|headlineCaptionWithStatus)\b/;
 
 /** All four tier fills as whole classes: the palette of a rating chip. A status or freshness chip uses three at most. */
 function paintsRatingChip(source: string): boolean {
@@ -423,6 +428,54 @@ function rendersBarePill(source: string): boolean {
   return /<ConditionBadge\b[^>]*\sbare\b/.test(source) || /<HubRatingPill\b/.test(source);
 }
 
+/** The caption helpers that name a verdict's system beside a `<HeadlineChip>`. */
+const HEADLINE_CAPTION = /\bheadlineCaption(?:WithStatus)?\(/;
+
+/**
+ * Where a `<HeadlineChip>` sits under a header instead of a caption (a table
+ * column), and the header in that file that names the rating. A file that
+ * calls headlineCaption() needs no row.
+ */
+const HEADLINE_CHIP_HEADERS: Record<string, RegExp | RegExp[]> = {};
+
+/**
+ * Why a file's `<HeadlineChip>` would show "72 GOOD" or "FAIR" with no system
+ * name, or null when it is named. The chip prints the verdict alone;
+ * `<HeadlineBadge>` captions it and is not checked. A label elsewhere in the
+ * file does not count: it has to be the verdict's own caption, or a header
+ * listed for the file.
+ */
+export function uncaptionedHeadlineChip(source: string, headers?: RegExp | RegExp[]): string | null {
+  const code = withoutComments(source);
+  if (!/<HeadlineChip\b/.test(code) || HEADLINE_CAPTION.test(code)) return null;
+  if (!headers) return "renders <HeadlineChip> with no caption: use <HeadlineBadge>, print headlineCaption() beside it, or list the file in HEADLINE_CHIP_HEADERS with the header that names the rating";
+  return [headers].flat().every((header) => header.test(code)) ? null : "the header that labels its <HeadlineChip> is gone";
+}
+
+test("uncaptionedHeadlineChip tells a captioned verdict chip from a bare one", () => {
+  const bare = `<td><HeadlineChip headline={headline} /></td>`;
+  assert.match(uncaptionedHeadlineChip(bare) ?? "", /^renders <HeadlineChip> with no caption/);
+  // The badge captions itself; a file with no verdict chip has nothing to check.
+  assert.equal(uncaptionedHeadlineChip(`<HeadlineBadge headline={headline} conditionsRating={resort.cond_rating} />`), null);
+  assert.equal(uncaptionedHeadlineChip(`<ConditionBadge rating={r.cond_rating} label="Fair" />`), null);
+  // Its own caption beside it, by either helper.
+  assert.equal(uncaptionedHeadlineChip(`<span>{headlineCaption(headline.kind)}</span><HeadlineChip headline={headline} />`), null);
+  assert.equal(uncaptionedHeadlineChip(`<span>{headlineCaptionWithStatus(headline)}</span>\n<HeadlineChip\n  headline={headline}\n/>`), null);
+  // Another label in the file is not the verdict's caption: a "Conditions" header over a Snow Score chip would be wrong.
+  assert.match(uncaptionedHeadlineChip(`<th>{CONDITIONS_LABEL}</th>${bare}`) ?? "", /no caption/);
+  assert.match(uncaptionedHeadlineChip(`<span>{SNOW_SCORE_LABEL}</span>${bare}`) ?? "", /no caption/);
+  // A helper named only in a comment, or imported and never called, is not on screen.
+  assert.match(uncaptionedHeadlineChip(`// headlineCaption(kind) goes above\n${bare}`) ?? "", /no caption/);
+  assert.match(uncaptionedHeadlineChip(`import { headlineCaption } from "@/lib/rating-labels";\n${bare}`) ?? "", /no caption/);
+  // A table column: allowed with the header that names the rating, for as long as the header is there.
+  const header = /<th\b[^>]*>\s*\{SNOW_SCORE_LABEL\}\s*<\/th>/;
+  assert.equal(uncaptionedHeadlineChip(`<th scope="col">{SNOW_SCORE_LABEL}</th>${bare}`, header), null);
+  assert.equal(uncaptionedHeadlineChip(`<th scope="col">Rating</th>${bare}`, header), "the header that labels its <HeadlineChip> is gone");
+  assert.equal(uncaptionedHeadlineChip(`<th>{SNOW_SCORE_LABEL}</th>${bare}`, [header, /<caption>/]), "the header that labels its <HeadlineChip> is gone");
+  // The shared badge is where the chip and its caption meet.
+  assert.equal(uncaptionedHeadlineChip(readFileSync("components/ui/Badge.tsx", "utf8")), null);
+});
+
 /**
  * Why a component source would show a rating word without its system's name,
  * or null when it is labelled. `<ConditionBadge>` labels itself unless `bare`.
@@ -532,7 +585,7 @@ test("unlabelledRating still flags a bare print beside each thing it leaves alon
  * an existing caption from being dropped while another label stays in the file.
  */
 const CHIP_LABELS: Record<string, string[]> = {
-  "components/ui/Badge.tsx": ["CONDITIONS_LABEL"],
+  "components/ui/Badge.tsx": ["CONDITIONS_LABEL", "headlineCaption", "headlineStatusText"],
   "components/browse/SummitResortCard.tsx": ["CONDITIONS_LABEL"],
   "components/browse/BrowsePage.tsx": ["CONDITIONS_LABEL", "SNOW_SCORE_LABEL"],
   "components/map/MapPopupCard.tsx": ["CONDITIONS_LABEL"],
@@ -586,9 +639,17 @@ test("no component shows a rating word without naming its system", () => {
 
   const unlabelled = files.flatMap((file) => {
     const reason = unlabelledRating(sources.get(file)!);
-    return reason ? [`${file}: ${reason} without CONDITIONS_LABEL, SNOW_SCORE_LABEL or conditionsText from lib/rating-labels.ts`] : [];
+    return reason ? [`${file}: ${reason} without CONDITIONS_LABEL, SNOW_SCORE_LABEL, conditionsText or a headline caption from lib/rating-labels.ts`] : [];
   });
   assert.deepEqual(unlabelled, []);
+
+  const uncaptioned = files.flatMap((file) => {
+    const reason = uncaptionedHeadlineChip(sources.get(file)!, HEADLINE_CHIP_HEADERS[file]);
+    return reason ? [`${file}: ${reason}`] : [];
+  });
+  assert.deepEqual(uncaptioned, []);
+  const staleHeaders = Object.keys(HEADLINE_CHIP_HEADERS).filter((file) => !/<HeadlineChip\b/.test(withoutComments(sources.get(file) ?? "")));
+  assert.deepEqual(staleHeaders, [], "listed in HEADLINE_CHIP_HEADERS but renders no <HeadlineChip>");
 
   const droppedLabels = Object.entries(CHIP_LABELS).flatMap(([file, names]) => {
     const source = sources.get(file);
