@@ -10,24 +10,16 @@ import { Play, ArrowLeftRight, TrendingUp, TrendingDown, Minus, Snowflake, Sun, 
 import dynamic from "next/dynamic";
 import { availableCameras } from "@/lib/cam-preview";
 import { CardCameraPreview } from "./CardCameraPreview";
-import type { ResortWithData, ConditionRating, SnowTrend, SnowOutlook } from "@/lib/types";
+import type { ResortWithData, SnowTrend, SnowOutlook } from "@/lib/types";
 import { isOffSeason, OFF_SEASON_COLOR } from "@/lib/map-utils";
-import { CONDITIONS_LABEL, conditionsTitle } from "@/lib/rating-labels";
+import { headlineRating, type HeadlineScoreInput } from "@/lib/headline-rating";
 import { isModelEstimate } from "@/lib/snow-source";
+import { HeadlineBadge } from "@/components/ui/Badge";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import { publishablePctOfNormal } from "@/lib/resort-copy";
 import { trackResortCardClick } from "@/lib/posthog";
 
 const CamLightbox = dynamic(() => import("@/components/cam/CamLightbox").then(module => module.CamLightbox), { ssr: false });
-
-// ── Condition palette (earth tones) ──────────────────────────────────────────
-
-const conditionColors: Record<ConditionRating, { bg: string; text: string; border: string; label: string }> = {
-  great: { bg: "bg-great",  text: "text-cream-50", border: "border-forest-dk", label: "GREAT" },
-  good:  { bg: "bg-good",   text: "text-cream-50", border: "border-forest-dk", label: "GOOD"  },
-  fair:  { bg: "bg-fair",   text: "text-ink",      border: "border-bark-dk",   label: "FAIR"  },
-  poor:  { bg: "bg-poor",   text: "text-cream-50", border: "border-bark-dk",   label: "POOR"  },
-};
 
 // ── Trend indicator ──────────────────────────────────────────────────────────
 
@@ -60,6 +52,12 @@ const outlookConfig: Record<SnowOutlook, { icon: typeof Snowflake; color: string
 
 interface Props {
   resort: ResortWithData;
+  /**
+   * The resort's entry in the light score index (lib/headline-scores.ts). With
+   * it the card's verdict is the Snow Score; without it, or with a score that
+   * is not usable, the labelled conditions rating (lib/headline-rating.ts).
+   */
+  score?: HeadlineScoreInput | null;
   favorited?: boolean;
   onToggleFavorite?: () => void;
   /**
@@ -71,7 +69,7 @@ interface Props {
   animate?: boolean;
 }
 
-export function SummitResortCard({ resort, favorited, onToggleFavorite, animate = true }: Props) {
+export function SummitResortCard({ resort, score, favorited, onToggleFavorite, animate = true }: Props) {
   // Motion drives the hover lift only. `useReducedMotion()` is null/false
   // until after hydration, so nothing that decides whether the card is
   // visible may depend on it: the entrance is the CSS class below.
@@ -92,17 +90,21 @@ export function SummitResortCard({ resort, favorited, onToggleFavorite, animate 
   const [cameraIndex, setCameraIndex] = useState<number | null>(null);
   const closeCamera = useCallback(() => setCameraIndex(null), []);
   const openCamera = (id?: string) => { if (cams.length) setCameraIndex(Math.max(0, cams.findIndex(cam => cam.id === id))); };
-  // Off-season (display heuristic, matches the map): the rating engine's
-  // "poor" is meaningless in the local summer — show a neutral chip instead,
-  // and suppress fresh/snowing/trend/outlook/pctNormal badges. Lazy-initialized
-  // so the impure new Date() runs once per mount, not on every grid re-render.
+  // Off-season (display heuristic, matches the map): a verdict is meaningless
+  // in the local summer — show a neutral chip instead, whatever the score or
+  // the rating engine says, and suppress fresh/snowing/trend/outlook/pctNormal
+  // badges. Lazy-initialized so the impure new Date() runs once per mount, not
+  // on every grid re-render.
   const [offSeason] = useState(() => isOffSeason(resort.lat, new Date()));
   const isFresh = !offSeason && snow24h >= 8;
-  const cond = resort.cond_rating ? conditionColors[resort.cond_rating] : null;
+  // The card's one verdict: the Snow Score, or the conditions rating for a
+  // resort with no usable score. Null when it has neither.
+  const headline = headlineRating(resort, score);
   const pctNormal = publishablePctOfNormal(snow, Boolean(resort.snotel_station_id));
   const trend = snow?.trend_7d as SnowTrend | null;
   const outlook = snow?.outlook as SnowOutlook | null;
   const hasSnowForecast = hasFreshSnowForecast(snow, forecastTime ?? NaN) && !offSeason;
+  const hasIndicators = !offSeason && Boolean(trend || pctNormal != null || (outlook && outlook !== "stable"));
 
   return (
     <motion.div
@@ -170,15 +172,16 @@ export function SummitResortCard({ resort, favorited, onToggleFavorite, animate 
               )}
             </div>
 
-            {/* Condition chip and outlook. The caption names the system: the
-                Snow Score chips in the "Best right now" strip use the same
-                four words (lib/rating-labels.ts). */}
-            <div className="pt-1">
-            {!offSeason && cond && (
-              <div className="mb-1 font-mono text-[10px] text-bark uppercase tracking-widest">{CONDITIONS_LABEL}</div>
-            )}
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
+            {/* The verdict and the outlook. One chip: the badge names its
+                system above it ("Snow Score", or "Conditions" for a resort
+                with no usable score), adds the status a score counted, and
+                keeps the conditions rating a scored card no longer shows in
+                the chip's tooltip, or on a line under the chip when it
+                outranks the score's word (components/ui/Badge.tsx). The row
+                lines up on the chip, so the marks beside it sit in a box of
+                the chip's height. */}
+            <div className="flex items-end justify-between gap-2 pt-1">
+              <div className="flex min-w-0 flex-wrap items-end gap-x-2 gap-y-1">
                 {offSeason ? (
                   /* border matches MapPopupCard/MapBottomSheet's off-season chip */
                   <span
@@ -188,34 +191,30 @@ export function SummitResortCard({ resort, favorited, onToggleFavorite, animate 
                   >
                     Off-season
                   </span>
-                ) : cond ? (
-                  <span
-                    title={conditionsTitle(resort.cond_rating)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full
-                      border font-bold text-[11.5px] tracking-[0.08em] uppercase
-                      ${cond.bg} ${cond.text} ${cond.border}`}
-                  >
-                    {cond.label}
-                  </span>
+                ) : headline ? (
+                  <HeadlineBadge headline={headline} align="start" conditionsRating={resort.cond_rating} />
                 ) : (
-                  <span className="text-bark text-xs">&mdash;</span>
+                  <span className="flex h-7 items-center text-bark text-xs">&mdash;</span>
                 )}
-                {!offSeason && trend && <TrendBadge trend={trend} />}
-                {/* mustard-dk, not mustard: raw mustard is 1.74:1 on the cream
-                    card — unreadable for an 11px readout. */}
-                {!offSeason && pctNormal != null && (
-                  <span className={`font-mono font-bold text-[11px] tabular-nums ${pctNormal >= 110 ? "text-forest" : pctNormal >= 90 ? "text-bark-dk" : pctNormal >= 70 ? "text-mustard-dk" : "text-alpen-dk"}`}>
-                    {pctNormal}%
-                  </span>
-                )}
-                {!offSeason && outlook && outlook !== "stable" && (
-                  <span title={outlookConfig[outlook].label} style={{ color: outlookConfig[outlook].color }} role="img" aria-label={outlookConfig[outlook].label}>
-                    {(() => { const Icon = outlookConfig[outlook].icon; return <Icon size={13} strokeWidth={2.5} />; })()}
-                  </span>
+                {hasIndicators && (
+                  <div className="flex h-7 items-center gap-2">
+                    {trend && <TrendBadge trend={trend} />}
+                    {/* mustard-dk, not mustard: raw mustard is 1.74:1 on the cream
+                        card — unreadable for an 11px readout. */}
+                    {pctNormal != null && (
+                      <span className={`font-mono font-bold text-[11px] tabular-nums ${pctNormal >= 110 ? "text-forest" : pctNormal >= 90 ? "text-bark-dk" : pctNormal >= 70 ? "text-mustard-dk" : "text-alpen-dk"}`}>
+                        {pctNormal}%
+                      </span>
+                    )}
+                    {outlook && outlook !== "stable" && (
+                      <span title={outlookConfig[outlook].label} style={{ color: outlookConfig[outlook].color }} role="img" aria-label={outlookConfig[outlook].label}>
+                        {(() => { const Icon = outlookConfig[outlook].icon; return <Icon size={13} strokeWidth={2.5} />; })()}
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
-              {isModelEstimate(snow?.source) && <ModelBadge />}
-            </div>
+              {isModelEstimate(snow?.source) && <span className="flex h-7 shrink-0 items-center"><ModelBadge /></span>}
             </div>
           </div>
         </Link>

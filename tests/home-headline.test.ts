@@ -9,9 +9,11 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { renderWithRouter } from "./helpers/render-with-router";
 import { FeaturedRow, type FeaturedScores } from "../components/browse/BrowsePage";
+import { SummitResortCard } from "../components/browse/SummitResortCard";
 import type { HeadlineScoreInput } from "../lib/headline-rating";
 import { scoreRating } from "../lib/score";
 import type { ResortWithData } from "../lib/types";
@@ -125,6 +127,130 @@ test("the strip's source prints no chip of its own: the shared badge is the only
   assert.match(source, /<HeadlineBadge headline=\{headline\} conditionsRating=\{resort\.cond_rating\} \/>/);
   assert.doesNotMatch(source, /bg-great|bg-good|bg-fair|bg-poor/);
   assert.doesNotMatch(source, /snowScoreTitle|conditionsTitle/);
+});
+
+// ── Resort card ──────────────────────────────────────────────
+
+const FILL = /(?<![\w/-])bg-(great|good|fair|poor)(?![\w/-])/g;
+
+function renderCard(t: TestContext, element: ReactElement): string {
+  t.mock.timers.enable({ apis: ["Date"], now: DECEMBER });
+  return renderWithRouter(element);
+}
+
+/** The card's verdict row: everything between the stat strip and the end of the card's link. */
+function verdictRow(html: string): string {
+  const row = html.match(/<div class="flex items-end justify-between gap-2 pt-1">([\s\S]*?)<\/a>/);
+  assert.ok(row, "the card's verdict row moved: update this test");
+  return row[1];
+}
+
+test("a scored card shows one verdict, the Snow Score, and keeps the conditions word in the tooltip", (t) => {
+  // Snowbird on 2026-12-09: conditions Fair, Snow Score 81 Great.
+  const html = renderCard(t, createElement(SummitResortCard, { resort: resort("snowbird"), score: light(81) }));
+  const [verdict, ...more] = verdicts(html);
+  assert.deepEqual(more, [], "one verdict block");
+  assert.equal(verdict.system, "score");
+  assert.equal(verdict.text, "Snow Score 81 GREAT");
+  assert.ok(verdict.title.startsWith("PeakCam Snow Score 81 of 100 (great), as of 2026-12-09. "), verdict.title);
+  assert.ok(verdict.title.endsWith(" Conditions rating from today's snow report: Fair."), verdict.title);
+  // One chip in the whole card, in the score's colour.
+  assert.deepEqual([...html.matchAll(FILL)].map((m) => m[1]), ["great"]);
+  // The conditions rating is not on the card as a word or as a label.
+  assert.doesNotMatch(visibleText(html), /FAIR|Fair|Conditions/);
+  assert.doesNotMatch(html, /condition-badge/);
+});
+
+test("an unscored card falls back to the conditions rating, labelled as such", (t) => {
+  for (const score of [undefined, null, { score: Number.NaN, rating: "great" }, { score: 81, rating: "epic" }]) {
+    const html = renderCard(t, createElement(SummitResortCard, { resort: resort("beaver-creek"), score }));
+    t.mock.timers.reset();
+    const [verdict, ...more] = verdicts(html);
+    assert.deepEqual(more, []);
+    assert.equal(verdict.system, "conditions");
+    assert.equal(verdict.text, "Conditions FAIR");
+    assert.ok(verdict.title.startsWith("Conditions rating: Fair. "), verdict.title);
+    assert.deepEqual([...html.matchAll(FILL)].map((m) => m[1]), ["fair"]);
+    // The tooltip names the Snow Score as the other system; nothing on screen does.
+    assert.doesNotMatch(visibleText(html), /Snow Score|\d+ (GREAT|GOOD|FAIR|POOR)/);
+  }
+});
+
+test("every tier renders as one captioned chip on a card, in both systems", (t) => {
+  const score = { great: 81, good: 61, fair: 44, poor: 19 } as const;
+  for (const rating of ["great", "good", "fair", "poor"] as const) {
+    const scored = renderCard(t, createElement(SummitResortCard, { resort: resort("x", { cond_rating: rating }), score: light(score[rating]) }));
+    t.mock.timers.reset();
+    assert.deepEqual(verdicts(scored).map((v) => v.text), [`Snow Score ${score[rating]} ${rating.toUpperCase()}`]);
+    const fallback = renderCard(t, createElement(SummitResortCard, { resort: resort("x", { cond_rating: rating }) }));
+    t.mock.timers.reset();
+    assert.deepEqual(verdicts(fallback).map((v) => v.text), [`Conditions ${rating.toUpperCase()}`]);
+  }
+});
+
+test("a card's caption says so when the score counted a mountain that is not open", (t) => {
+  // Shames Mountain on 2026-12-09. The filters stay literal, so this card is in "The Goods" with its caption.
+  const preSeason = renderCard(t, createElement(SummitResortCard, { resort: resort("shames-mountain", { cond_rating: "good" }), score: light(87, { status: "PRE_SEASON" }) }));
+  assert.equal(verdicts(preSeason)[0].text, "Snow Score · Pre-season 87 GREAT");
+  t.mock.timers.reset();
+  const closed = renderCard(t, createElement(SummitResortCard, { resort: resort("closed"), score: light(37, { status: "OFF_SEASON" }) }));
+  assert.equal(verdicts(closed)[0].text, "Snow Score · Closed for the season 37 FAIR");
+});
+
+test("on a storm morning a card says Conditions today under its score, as plain text", (t) => {
+  // Apex Mountain on 2026-12-09: 7 in. overnight, conditions Great, Snow Score 44 Fair.
+  const apex = renderCard(t, createElement(SummitResortCard, { resort: resort("apex-mountain", { cond_rating: "great" }), score: light(44) }));
+  assert.equal(verdicts(apex)[0].text, "Snow Score 44 FAIR Conditions today: Great");
+  assert.match(apex, /<span class="[^"]*" data-testid="conditions-today">Conditions today: Great<\/span>/);
+  // Still one chip: the line is not a second one.
+  assert.deepEqual([...apex.matchAll(FILL)].map((m) => m[1]), ["fair"]);
+  t.mock.timers.reset();
+  // The common case the other way round gets no line.
+  const snowbird = renderCard(t, createElement(SummitResortCard, { resort: resort("snowbird"), score: light(81) }));
+  assert.doesNotMatch(snowbird, /conditions-today|Conditions today/);
+});
+
+test("an off-season card stays Off-season whatever its score says", (t) => {
+  // La Parva in December: scored 37, in its local summer.
+  const andes = resort("la-parva", { lat: -33.33, state: "Chile" });
+  for (const score of [light(37), light(81), light(37, { status: "OFF_SEASON" }), undefined]) {
+    const html = renderCard(t, createElement(SummitResortCard, { resort: andes, score }));
+    t.mock.timers.reset();
+    assert.deepEqual(verdicts(html), []);
+    assert.equal(visibleText(verdictRow(html)), "Off-season");
+    assert.doesNotMatch(visibleText(html), /Snow Score|Conditions|\d+ (GREAT|GOOD|FAIR|POOR)|FAIR/);
+    assert.deepEqual([...html.matchAll(FILL)], []);
+  }
+});
+
+test("a card with neither a score nor a conditions rating prints a dash and no caption", (t) => {
+  const html = renderCard(t, createElement(SummitResortCard, { resort: resort("unrated", { cond_rating: null, snow_report: null }) }));
+  assert.deepEqual(verdicts(html), []);
+  assert.equal(visibleText(verdictRow(html)), "—");
+  assert.doesNotMatch(visibleText(html), /Snow Score|Conditions/);
+});
+
+test("the marks beside the chip line up on it, whatever the caption's height", (t) => {
+  const html = renderCard(t, createElement(SummitResortCard, {
+    resort: resort("alta", { snow_report: { ...resort("alta").snow_report!, source: "open_meteo", trend_7d: "rising", outlook: "more_snow" } }),
+    score: light(72, { status: "PRE_SEASON" }),
+  }));
+  const row = verdictRow(html);
+  // The row and the cluster line up on their bottom edge, where the chip is;
+  // the trend, percent and outlook marks and the Model mark sit in boxes of the chip's height.
+  assert.match(row, /^<div class="flex min-w-0 flex-wrap items-end gap-x-2 gap-y-1"><div class="[^"]*" data-rating-system="score">/);
+  assert.match(row, /<div class="flex h-7 items-center gap-2"><span [^>]*aria-label="7-day trend: Rising"/);
+  assert.match(row, /<span class="flex h-7 shrink-0 items-center"><span title="[^"]*" class="font-mono[^"]*">Model/);
+  // Nothing in the verdict is a link or a button: the whole card body already is one link.
+  assert.doesNotMatch(row, /<a\b|<button\b/);
+});
+
+test("the card paints no chip of its own", () => {
+  const source = readFileSync("components/browse/SummitResortCard.tsx", "utf8");
+  assert.match(source, /<HeadlineBadge headline=\{headline\} align="start" conditionsRating=\{resort\.cond_rating\} \/>/);
+  assert.doesNotMatch(source, /bg-great|bg-good|bg-fair|bg-poor|conditionsTitle|CONDITIONS_LABEL/);
+  // The off-season branch comes first: it wins over any verdict.
+  assert.match(source, /\{offSeason \? \([\s\S]*?Off-season[\s\S]*?\) : headline \? \(/);
 });
 
 // ── app/page.tsx ─────────────────────────────────────────────

@@ -586,7 +586,6 @@ test("unlabelledRating still flags a bare print beside each thing it leaves alon
  */
 const CHIP_LABELS: Record<string, string[]> = {
   "components/ui/Badge.tsx": ["CONDITIONS_LABEL", "headlineCaption", "headlineStatusText"],
-  "components/browse/SummitResortCard.tsx": ["CONDITIONS_LABEL"],
   // The strip's chips are <HeadlineBadge>, which captions itself; the name left here labels the rating filters.
   "components/browse/BrowsePage.tsx": ["CONDITIONS_LABEL"],
   "components/map/MapPopupCard.tsx": ["CONDITIONS_LABEL"],
