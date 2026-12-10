@@ -68,9 +68,15 @@ test("a Snow Score tooltip carries the number, the word and the day, and says it
 });
 
 test("the score card's note names both systems and says what the score adds", () => {
-  const note = scoreVsConditionsNote("fair");
-  assert.ok(note.startsWith("The conditions rating is Fair today. "), note);
-  assert.match(note, /the Snow Score also counts the last 7 days of snow, the 7-day forecast and whether the lifts are turning, so the two can differ\.$/);
+  // Always what today's snow report rates on its own; in either direction when the words differ.
+  for (const [conditions, score] of [["fair", "great"], ["great", "fair"]]) {
+    const note = scoreVsConditionsNote(conditions, score);
+    assert.ok(note.startsWith(`Today's snow report on its own rates ${ratingWord(conditions)}. That is the conditions rating (new snow, base depth, percent of normal); `), note);
+    assert.match(note, /the Snow Score also counts the last 7 days of snow, the 7-day forecast and whether the lifts are turning, so the two can differ\.$/);
+  }
+  // When they agree there is nothing to explain.
+  assert.equal(scoreVsConditionsNote("great", "great"), "Today's snow report on its own also rates Great.");
+  assert.equal(scoreVsConditionsNote("poor", "poor"), "Today's snow report on its own also rates Poor.");
 });
 
 // ── The headline verdict's words ─────────────────────────────

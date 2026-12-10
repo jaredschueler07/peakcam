@@ -134,9 +134,11 @@ export interface ScoreCardProps {
   /** The resort name, for the unavailable copy. */
   resortName: string;
   /**
-   * The resort's conditions rating (the hero chip), when it is showing. The
-   * score's word comes from a different system, so when the two words differ
-   * the card says so; null or absent (off-season, no rating) prints no note.
+   * The resort's conditions rating, in season. The score is the page's
+   * verdict, so this card is where the other rating stays on the overview:
+   * one line saying what today's snow report rates on its own, and why the
+   * two differ when they do. Null or absent (off-season, no rating) prints
+   * no line.
    */
   conditionsRating?: ConditionRating | null;
 }
@@ -169,13 +171,18 @@ export function ScoreCard({ doc, resortName, conditionsRating = null }: ScoreCar
           <p className="mt-2 text-[15px] leading-snug text-ink" data-testid="score-tagline">
             {today.tagline}
           </p>
-          {conditionsRating && conditionsRating !== today.rating && (
+          {conditionsRating && (
             <p className="mt-2 text-[12px] leading-snug text-bark-dk" data-testid="score-vs-conditions">
-              {scoreVsConditionsNote(conditionsRating)}{" "}
-              <Link href="/methodology#score" className="underline underline-offset-2 hover:text-ink">
-                How the two differ
-              </Link>
-              .
+              {scoreVsConditionsNote(conditionsRating, today.rating)}
+              {conditionsRating !== today.rating && (
+                <>
+                  {" "}
+                  <Link href="/methodology#score" className="underline underline-offset-2 hover:text-ink">
+                    How the two differ
+                  </Link>
+                  .
+                </>
+              )}
             </p>
           )}
           <details className="mt-3 group">

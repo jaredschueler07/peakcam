@@ -287,18 +287,36 @@ test("the Snow Score chip sits beside its name and its tooltip names the score",
   assert.match(html, /data-testid="score-rating" title="PeakCam Snow Score 78 of 100 \(great\), as of 2026-12-08\. /);
 });
 
-test("the card says so when the conditions rating and the score's word differ, and only then", () => {
-  const differs = renderToStaticMarkup(createElement(ScoreCard, { doc: scoreDoc("great", 78), resortName: "Snowbird", conditionsRating: "fair" }));
-  assert.match(differs, /data-testid="score-vs-conditions"/);
-  const note = visibleText(differs.match(/<p[^>]*data-testid="score-vs-conditions"[^>]*>([\s\S]*?)<\/p>/)![1]);
-  assert.ok(note.startsWith("The conditions rating is Fair today. "), note);
-  assert.match(note, /the Snow Score also counts the last 7 days of snow, the 7-day forecast and whether the lifts are turning, so the two can differ\./);
-  assert.match(differs, /<a[^>]*href="\/methodology#score"[^>]*>How the two differ<\/a>/);
+/** The card's line about the conditions rating as a reader sees it, or null when the card prints none. */
+function scoreCardNote(doc: ResortScoreHistoryPublic, conditionsRating?: ConditionRating | null): { text: string; html: string } | null {
+  const card = renderToStaticMarkup(createElement(ScoreCard, { doc, resortName: "Snowbird", conditionsRating }));
+  const note = card.match(/<p[^>]*data-testid="score-vs-conditions"[^>]*>([\s\S]*?)<\/p>/);
+  return note ? { text: visibleText(note[1]).replace(/&#x27;/g, "'"), html: note[1] } : null;
+}
 
-  const same = renderToStaticMarkup(createElement(ScoreCard, { doc: scoreDoc("fair", 41), resortName: "Snowbird", conditionsRating: "fair" }));
-  const offSeason = renderToStaticMarkup(createElement(ScoreCard, { doc: scoreDoc("great", 78), resortName: "Snowbird", conditionsRating: null }));
-  const omitted = renderToStaticMarkup(createElement(ScoreCard, { doc: scoreDoc("great", 78), resortName: "Snowbird" }));
-  for (const html of [same, offSeason, omitted]) assert.doesNotMatch(html, /score-vs-conditions/);
+test("the card always says what today's snow report rates on its own, and explains the difference when there is one", () => {
+  // The score is the page's verdict, so this line is where the conditions rating stays on the overview.
+  const differs = scoreCardNote(scoreDoc("great", 78), "fair");
+  assert.ok(differs, "no line on the card");
+  assert.ok(differs.text.startsWith("Today's snow report on its own rates Fair. That is the conditions rating (new snow, base depth, percent of normal); "), differs.text);
+  assert.match(differs.text, /the Snow Score also counts the last 7 days of snow, the 7-day forecast and whether the lifts are turning, so the two can differ\. How the two differ \.$/);
+  assert.match(differs.html, /<a[^>]*href="\/methodology#score"[^>]*>How the two differ<\/a>/);
+
+  // The other direction: a storm morning under a thin week (Apex on 2026-12-09, Great against 44).
+  const below = scoreCardNote(scoreDoc("fair", 44), "great");
+  assert.ok(below?.text.startsWith("Today's snow report on its own rates Great. That is the conditions rating "), below?.text);
+
+  // The same word in both systems: the short line, and nothing to explain.
+  for (const rating of ["great", "good", "fair", "poor"] as ConditionRating[]) {
+    const same = scoreCardNote(scoreDoc(rating, 50), rating);
+    assert.equal(same?.text, `Today's snow report on its own also rates ${rating.charAt(0).toUpperCase() + rating.slice(1)}.`);
+    assert.doesNotMatch(same!.html, /<a\b/);
+  }
+});
+
+test("off-season, or with no conditions rating, the card prints no line about it", () => {
+  assert.equal(scoreCardNote(scoreDoc("great", 78), null), null);
+  assert.equal(scoreCardNote(scoreDoc("great", 78)), null);
 });
 
 // ── Source scan: no rating chip without its system's name ────────────────────

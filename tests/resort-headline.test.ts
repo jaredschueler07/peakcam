@@ -225,6 +225,23 @@ test("the caption says so when the score counted a mountain that is not open", (
   assert.match(text(top), new RegExp(`Snow Score · Pre-season ${preSeason.score} ${String(preSeason.rating).toUpperCase()}`));
 });
 
+// ── Score card: where the conditions rating stays on the overview ──
+
+/** The card's line about the conditions rating, as text; null when the card prints none. */
+function cardNote(html: string): string | null {
+  const note = html.match(/<p[^>]*data-testid="score-vs-conditions"[^>]*>([\s\S]*?)<\/p>/);
+  return note ? text(note[1]) : null;
+}
+
+test("in season the card under the hero says what today's snow report rates on its own", (t) => {
+  // Disagreeing: the hero says 80-something Great, the card names the Fair and explains it.
+  const differs = cardNote(page(t, resort({ cond_rating: "fair" }), { row: GREAT_ROW }));
+  assert.ok(differs?.startsWith("Today's snow report on its own rates Fair. That is the conditions rating "), String(differs));
+  t.mock.timers.reset();
+  // Agreeing: the rating does not leave the page, it gets the short line.
+  assert.equal(cardNote(page(t, resort({ cond_rating: "great" }), { row: GREAT_ROW })), "Today's snow report on its own also rates Great.");
+});
+
 // ── Jump-nav ─────────────────────────────────────────────────
 
 test("the jump-nav leads with Snow Score when the card renders, and its second system is not called Conditions", (t) => {

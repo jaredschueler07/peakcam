@@ -49,11 +49,15 @@ export function conditionsTitle(rating: string): string {
 }
 
 /**
- * The note on the Snow Score card when the resort's conditions rating is a
- * different word from the score's: why two labels on one page can differ.
+ * The Snow Score card's line about the other rating, on the card whenever the
+ * resort is in season: what today's snow report rates on its own. When that
+ * word is not the score's, the line goes on to name the rating and say why
+ * two labels on one page can differ.
  */
-export function scoreVsConditionsNote(conditionsRating: string): string {
-  return `The conditions rating is ${ratingWord(conditionsRating)} today. That rating comes from today's snow report (new snow, base depth, percent of normal); the ${SNOW_SCORE_LABEL} also counts the last 7 days of snow, the 7-day forecast and whether the lifts are turning, so the two can differ.`;
+export function scoreVsConditionsNote(conditionsRating: string, scoreRating: string): string {
+  const word = ratingWord(conditionsRating);
+  if (conditionsRating === scoreRating) return `Today's snow report on its own also rates ${word}.`;
+  return `Today's snow report on its own rates ${word}. That is the conditions rating (new snow, base depth, percent of normal); the ${SNOW_SCORE_LABEL} also counts the last 7 days of snow, the 7-day forecast and whether the lifts are turning, so the two can differ.`;
 }
 
 // ── The demoted conditions rating ────────────────────────────
