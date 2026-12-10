@@ -307,7 +307,7 @@ test("the map paints each rating in its token colour, with a readout that clears
   const view = readFileSync("components/map/MapView.tsx", "utf8");
   const tokens = RATINGS.map((rating) => token(rating));
 
-  // Markers: the `match` on condRating.
+  // Markers: the `match` on headlineRating (the Snow Score's word, or the conditions rating's).
   const marker = view.match(/"great", "(#[0-9a-f]{6})", "good", "(#[0-9a-f]{6})", "fair", "(#[0-9a-f]{6})", "poor", "(#[0-9a-f]{6})"/);
   assert.deepEqual(marker?.slice(1), tokens, "MapView marker fills");
 
@@ -321,7 +321,7 @@ test("the map paints each rating in its token colour, with a readout that clears
   assert.deepEqual(clusterCounts.map((match) => match[2]), RATINGS, "MapView cluster count colours");
 
   // The on-marker number: ink on FAIR, cream-50 on the other three.
-  const readout = view.match(/\["match", \["get", "condRating"\], "fair", "(#[0-9a-f]{6})", "(#[0-9a-f]{6})"\]/);
+  const readout = view.match(/\["match", \["get", "headlineRating"\], "fair", "(#[0-9a-f]{6})", "(#[0-9a-f]{6})"\]/);
   assert.ok(readout, "MapView marker text colours");
   RATINGS.forEach((rating, at) => {
     const onMarker = contrast(rating === "fair" ? readout[1] : readout[2], token(rating));

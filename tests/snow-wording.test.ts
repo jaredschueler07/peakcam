@@ -142,8 +142,8 @@ test("map markers prefix a model number in the base-depth and 24 h modes, and th
       `the ${metric} marker prints a model number bare`,
     );
   }
-  // The conditions mode prints the rating word, with no prefix.
-  assert.match(mapView, /case "conditions":\s*return \["get", "condRating"\];/);
+  // The verdict mode prints the Snow Score, or the rating word for a resort without one, with no prefix.
+  assert.match(mapView, /case "headline":\s*return \["case", \["!=", \["get", "snowScore"\], null\], \["to-string", \["get", "snowScore"\]\], \["get", "headlineRating"\]\];/);
   assert.equal(mapView.match(/modelEstimate/g)?.length, 2);
 
   const legend = code("components/map/MapLegend.tsx");

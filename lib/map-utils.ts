@@ -5,7 +5,8 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { ResortWithData, ConditionRating } from "@/lib/types";
-import { CONDITIONS_LABEL } from "@/lib/rating-labels";
+import { headlineRating, type HeadlineKind, type HeadlineScoreIndex } from "@/lib/headline-rating";
+import { headlineCaption, ratingWord } from "@/lib/rating-labels";
 import { isModelEstimate } from "@/lib/snow-source";
 
 // ── Types ────────────────────────────────────────────────────
@@ -16,6 +17,14 @@ export interface ResortFeatureProperties {
   state: string;
   region: string;
   condRating: ConditionRating;
+  /**
+   * The headline verdict's word (lib/headline-rating.ts): the Snow Score's for
+   * a resort with a usable score, else its conditions rating. Pins in the
+   * verdict mode and clusters in every mode are painted by it.
+   */
+  headlineRating: ConditionRating;
+  /** The Snow Score, 0–100; null when the verdict is the conditions-rating fallback. A null property is left out of the tile, like baseDepth. */
+  snowScore: number | null;
   offSeason: boolean;
   baseDepth: number | null;
   snow24h: number | null;
@@ -67,18 +76,28 @@ export interface ResortFeatureCollection {
   features: ResortFeature[];
 }
 
-export type MapMetric = "baseDepth" | "snow24h" | "conditions";
+/** What a pin shows. "headline" is the verdict: the Snow Score, or the conditions rating for a resort without one. */
+export type MapMetric = "baseDepth" | "snow24h" | "headline";
 
 // ── GeoJSON Conversion ───────────────────────────────────────
 
+/**
+ * `headlineScores` is the page's light Snow Score index (lib/headline-scores.ts
+ * loadHeadlineScores). Without it every verdict is the conditions rating, so
+ * `headlineRating` equals `condRating` and the map paints what it always did.
+ * Off-season is not applied to the verdict here: the paint expressions and the
+ * cluster counts check `offSeason` first.
+ */
 export function resortsToGeoJSON(
   resorts: ResortWithData[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  headlineScores?: HeadlineScoreIndex | null,
 ): ResortFeatureCollection {
   return {
     type: "FeatureCollection",
     features: resorts.map((resort) => {
       const snow = resort.snow_report;
+      const headline = headlineRating(resort, headlineScores?.[resort.id]);
       return {
         type: "Feature" as const,
         geometry: {
@@ -91,6 +110,8 @@ export function resortsToGeoJSON(
           state: resort.state,
           region: resort.region,
           condRating: resort.cond_rating,
+          headlineRating: headline?.rating ?? resort.cond_rating,
+          snowScore: headline?.kind === "score" ? headline.score : null,
           offSeason: isOffSeason(resort.lat, now),
           baseDepth: snow?.base_depth ?? null,
           snow24h: snow?.new_snow_24h ?? null,
@@ -152,22 +173,24 @@ export function metricValue(
       return props.baseDepth != null ? `${props.baseDepth}"` : "—";
     case "snow24h":
       return props.snow24h != null ? `${props.snow24h}"` : "—";
-    case "conditions": {
-      const label =
-        props.condRating.charAt(0).toUpperCase() + props.condRating.slice(1);
-      return label;
-    }
+    case "headline":
+      return props.snowScore != null ? `${props.snowScore}` : ratingWord(props.headlineRating);
   }
 }
 
-export function metricLabel(metric: MapMetric): string {
+/**
+ * A metric pill's name. The verdict pill is named for the system the map's
+ * verdicts come from (headlineBasis of the page's scores): "Snow Score", or
+ * "Conditions" when no resort has a score.
+ */
+export function metricLabel(metric: MapMetric, basis: HeadlineKind): string {
   switch (metric) {
     case "baseDepth":
       return "Base Depth";
     case "snow24h":
       return "24h Snow";
-    case "conditions":
-      return CONDITIONS_LABEL;
+    case "headline":
+      return headlineCaption(basis);
   }
 }
 

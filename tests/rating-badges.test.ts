@@ -590,7 +590,7 @@ const CHIP_LABELS: Record<string, string[]> = {
   "components/browse/BrowsePage.tsx": ["headlineCaption"],
   "components/map/MapPopupCard.tsx": ["CONDITIONS_LABEL"],
   "components/map/MapBottomSheet.tsx": ["CONDITIONS_LABEL"],
-  "components/map/MapLegend.tsx": ["CONDITIONS_RATING_LABEL"],
+  "components/map/MapLegend.tsx": ["CONDITIONS_RATING_LABEL", "SNOW_SCORE_LABEL"],
   "components/compare/ComparePage.tsx": ["conditionsText"],
   "components/dashboard/DashboardWidget.tsx": ["CONDITIONS_LABEL", "conditionsText"],
   "components/resort/ScoreCard.tsx": ["SNOW_SCORE_LABEL"],
