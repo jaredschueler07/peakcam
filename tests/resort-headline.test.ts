@@ -1,0 +1,244 @@
+// The resort overview leads with the Snow Score.
+//
+// The hero's one verdict is the resort's Snow Score (number, word, the name
+// "Snow Score"), linked to the card that explains it; the conditions rating is
+// the labelled fallback for a resort with no usable score, and Off-season wins
+// over both. The page builds the hero's input and the card's document from
+// the same stored row, so these tests do too.
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderWithRouter } from "./helpers/render-with-router";
+import { ResortDetailPage } from "../components/resort/ResortDetailPage";
+import { toHeadlineScore } from "../lib/headline-score-rows";
+import { buildScoreDocument } from "../lib/public-api/score";
+import { buildScoreInput, computeScore, type ScoreInput } from "../lib/score";
+import type { ConditionRating, ResortScoreRow, ResortWithData, SnowReport } from "../lib/types";
+
+/** 9 December: in season north of the equator, off-season south of it (lib/map-utils.ts isOffSeason). */
+const DECEMBER = Date.parse("2026-12-09T18:00:00Z");
+const NOW = new Date(DECEMBER);
+
+function snow(over: Partial<SnowReport> = {}): SnowReport {
+  return {
+    id: "s",
+    resort_id: "r",
+    base_depth: 36,
+    new_snow_24h: 0,
+    new_snow_48h: 0,
+    trails_open: null,
+    trails_total: null,
+    lifts_open: null,
+    lifts_total: null,
+    conditions: null,
+    source: "snotel",
+    updated_at: "2026-12-09T12:00:00Z",
+    swe_in: 9.5,
+    pct_of_normal: 95,
+    trend_7d: "stable",
+    outlook: "stable",
+    auto_cond_rating: "fair",
+    snowing_now: false,
+    ...over,
+  };
+}
+
+function resort(over: Partial<ResortWithData> = {}): ResortWithData {
+  return {
+    id: "r",
+    name: "Testline Peak",
+    slug: "testline-peak",
+    state: "CO",
+    country: "US",
+    region: "Colorado Rockies",
+    lat: 39.6,
+    lng: -106.4,
+    website_url: null,
+    cam_page_url: null,
+    cond_rating: "fair",
+    snotel_station_id: "1234:CO:SNTL",
+    x_url: null,
+    facebook_url: null,
+    instagram_url: null,
+    is_active: true,
+    created_at: "2026-01-01T00:00:00Z",
+    snow_report: snow(),
+    cams: [],
+    ...over,
+  };
+}
+
+// ── Stored score rows, as scripts/score-sync.ts writes them ──
+
+function scoreInput(over: Partial<ScoreInput> = {}): ScoreInput {
+  return {
+    date: "2026-12-09",
+    depth: { baseDepthIn: 48, pctOfNormal: 110, source: "snotel" },
+    recent: { newSnow7dIn: 14, newSnow24hIn: 6, newSnow48hIn: 9, daysSinceSnow: 0, source: "snotel" },
+    forecast: { total7dIn: 8, modelCount: 7 },
+    quality: { tempMaxF3d: 28, tempSource: "snotel", tags: ["Powder Day"] },
+    status: { value: "OPEN", source: "operator" },
+    ...over,
+  };
+}
+
+function storedRow(input: ScoreInput, over: Partial<ResortScoreRow> = {}): ResortScoreRow {
+  const result = computeScore(input);
+  return JSON.parse(JSON.stringify({ resort_id: "r", date: result.date, score: result.score, rating: result.rating, components: result.components, scored_by: result.scoredBy, ...over })) as ResortScoreRow;
+}
+
+/** A great day: the fixture resort's conditions rating is Fair, so the two systems disagree as they did for Snowbird on 2026-12-09. */
+const GREAT_ROW = storedRow(scoreInput());
+/** A good week under a storm morning: the conditions rating can outrank it. */
+const GOOD_ROW = storedRow(scoreInput(), { score: 61, rating: "good" });
+/** The scorer found no snow report: forecast and status points only. */
+const NO_REPORT_ROW = storedRow(buildScoreInput({ date: "2026-12-09", hasStation: true, report: null, daily: [], forecast: { total7dCm: 60, modelCount: 9, tempMaxC: -4 }, status: { value: "OPEN", source: "operator" } }));
+
+interface PageOptions {
+  /** Today's stored row; null for a resort the index has no current row for. */
+  row?: ResortScoreRow | null;
+  /** The 30-day history read; null when that read failed. */
+  history?: ResortScoreRow[] | null;
+  /** Leave the card's document off altogether (a page that passes only the hero's input). */
+  withoutCard?: boolean;
+}
+
+/** The overview as app/resorts/[slug]/page.tsx renders it: one stored row feeds the hero's light score and the card's document. */
+function page(t: TestContext, r: ResortWithData, { row = null, history = row ? [row] : [], withoutCard = false }: PageOptions = {}): string {
+  t.mock.timers.enable({ apis: ["Date"], now: DECEMBER });
+  const score = withoutCard ? null : buildScoreDocument(r, { today: row, history }, { now: NOW });
+  return renderWithRouter(createElement(ResortDetailPage, { resort: r, weather: null, score, headlineScore: row ? toHeadlineScore(row) : null }));
+}
+
+/** The hero: from the H1 to the start of the page content. */
+function hero(html: string): string {
+  const start = html.indexOf("<h1");
+  const end = html.indexOf('<div class="max-w-5xl mx-auto px-4 py-8');
+  assert.ok(start >= 0 && end > start, "the hero moved: update this test");
+  return html.slice(start, end);
+}
+
+/** Markup as a reader sees it: tags dropped, entities decoded, whitespace collapsed. */
+function text(html: string): string {
+  return html.replace(/<[^>]*>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+}
+
+/** The jump-nav pills in order, as [target, label]. */
+function jumpNav(html: string): string[][] {
+  const nav = html.match(/<nav aria-label="Resort sections"[^>]*>([\s\S]*?)<\/nav>/);
+  assert.ok(nav, "the jump-nav moved: update this test");
+  return [...nav[1].matchAll(/<a href="#([^"]+)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]);
+}
+
+// ── Hero ─────────────────────────────────────────────────────
+
+test("a scored resort's hero shows one verdict, the Snow Score, linked to its card", (t) => {
+  assert.equal(GREAT_ROW.rating, "great", "the fixture is a great day");
+  const html = page(t, resort({ cond_rating: "fair" }), { row: GREAT_ROW });
+  const top = hero(html);
+
+  // One verdict: the score's block, and no conditions chip beside it.
+  assert.equal(top.split('data-rating-system="').length - 1, 1);
+  assert.match(top, /data-rating-system="score"/);
+  assert.doesNotMatch(top, /data-testid="condition-badge"/);
+  assert.match(text(top), new RegExp(`Snow Score ${GREAT_ROW.score} GREAT`));
+  assert.doesNotMatch(text(top), /Fair|Conditions/);
+
+  // Caption and chip are one link to the card, with a 44px target.
+  const link = top.match(/<a href="#snow-score" class="([^"]*)">([\s\S]*?)<\/a>/);
+  assert.ok(link, "the verdict does not link to #snow-score");
+  assert.ok(link[1].split(/\s+/).includes("min-h-11") && link[1].split(/\s+/).includes("min-w-11"), `no 44px target: ${link[1]}`);
+  assert.equal(text(link[2]), `Snow Score ${GREAT_ROW.score} GREAT`);
+  assert.match(html, /<section id="snow-score"/, "the link's target is on the page");
+
+  // The conditions rating is in the chip's tooltip, named.
+  assert.match(top, new RegExp(`title="PeakCam Snow Score ${GREAT_ROW.score} of 100 \\(great\\), as of 2026-12-09\\. [^"]* Conditions rating from today(&#x27;|')s snow report: Fair\\."`));
+});
+
+test("a resort with no usable score keeps the labelled conditions rating in the hero", (t) => {
+  for (const options of [{}, { row: null, history: [] }, { withoutCard: true }] satisfies PageOptions[]) {
+    const top = hero(page(t, resort({ cond_rating: "fair" }), options));
+    t.mock.timers.reset();
+    assert.match(top, /data-testid="condition-badge"/);
+    assert.match(text(top), /Conditions: Fair/);
+    assert.doesNotMatch(top, /data-rating-system|#snow-score/);
+    assert.doesNotMatch(text(top), /Snow Score/);
+  }
+});
+
+test("a score from a day with no snow report is not the hero's verdict, though its card still renders", (t) => {
+  assert.equal(toHeadlineScore(NO_REPORT_ROW), null, "the fixture is a no-report row");
+  const html = page(t, resort({ cond_rating: "fair" }), { row: NO_REPORT_ROW });
+  const top = hero(html);
+  assert.match(text(top), /Conditions: Fair/);
+  assert.doesNotMatch(top, /data-rating-system|#snow-score/);
+  // The card is the score's own explanation and a published deep link: it stays.
+  assert.match(html, /<section id="snow-score"/);
+});
+
+test("off-season the hero says Off-season and no verdict, whatever the score", (t) => {
+  const portillo = resort({ lat: -32.8, country: "CL", state: "Chile", snotel_station_id: null, cond_rating: "fair" });
+  const html = page(t, portillo, { row: GREAT_ROW });
+  const top = hero(html);
+  assert.match(text(top), /Off-season/);
+  assert.doesNotMatch(top, /data-rating-system|condition-badge|#snow-score/);
+  assert.doesNotMatch(text(top), /Snow Score|GREAT|Fair/);
+  // The card stays (it is a published deep link), with no line about the conditions rating.
+  assert.match(html, /<section id="snow-score"/);
+  assert.doesNotMatch(html, /score-vs-conditions/);
+});
+
+test("the hero never shows a score without its card: today's row renders the card even when the history read failed", (t) => {
+  const html = page(t, resort(), { row: GREAT_ROW, history: null });
+  assert.match(hero(html), /<a href="#snow-score"/);
+  assert.match(html, /<section id="snow-score"/);
+  assert.match(html, new RegExp(`data-testid="score-card" data-score="${GREAT_ROW.score}"`));
+  assert.deepEqual(jumpNav(html)[0], ["snow-score", "Snow Score"]);
+});
+
+test("without the card's document the verdict is plain: nothing links to a section that is not there", (t) => {
+  const html = page(t, resort(), { row: GREAT_ROW, withoutCard: true });
+  const top = hero(html);
+  assert.match(top, /data-rating-system="score"/);
+  assert.doesNotMatch(top, /#snow-score/);
+  assert.doesNotMatch(html, /<section id="snow-score"/);
+});
+
+test("on a storm morning the hero adds what today's snow report says, and only when it outranks the score", (t) => {
+  const ahead = hero(page(t, resort({ cond_rating: "great" }), { row: GOOD_ROW }));
+  assert.match(ahead, /<span[^>]*data-testid="conditions-today"[^>]*>Conditions today: Great<\/span>/);
+  assert.match(text(ahead), /Snow Score 61 GOOD Conditions today: Great/);
+  t.mock.timers.reset();
+
+  // The usual direction (the score is the higher word) and agreement print nothing extra.
+  for (const cond of ["fair", "poor", "good"] as ConditionRating[]) {
+    const top = hero(page(t, resort({ cond_rating: cond }), { row: GOOD_ROW }));
+    t.mock.timers.reset();
+    assert.doesNotMatch(top, /conditions-today|Conditions today/, cond);
+  }
+});
+
+test("the caption says so when the score counted a mountain that is not open", (t) => {
+  const preSeason = storedRow(scoreInput({ status: { value: "PRE_SEASON", source: "profile" } }));
+  assert.equal(toHeadlineScore(preSeason)?.status, "PRE_SEASON", "the fixture carries its status");
+  const top = hero(page(t, resort(), { row: preSeason }));
+  assert.match(text(top), new RegExp(`Snow Score · Pre-season ${preSeason.score} ${String(preSeason.rating).toUpperCase()}`));
+});
+
+// ── Jump-nav ─────────────────────────────────────────────────
+
+test("the jump-nav leads with Snow Score when the card renders, and its second system is not called Conditions", (t) => {
+  assert.deepEqual(jumpNav(page(t, resort(), { row: GREAT_ROW })), [
+    ["snow-score", "Snow Score"],
+    ["cameras", "Cameras"],
+    ["conditions-report", "Snow report"],
+    ["forecast", "Forecast"],
+  ]);
+  t.mock.timers.reset();
+  // No card, no pill: every pill points at a section that is on the page.
+  assert.deepEqual(jumpNav(page(t, resort())), [
+    ["cameras", "Cameras"],
+    ["conditions-report", "Snow report"],
+    ["forecast", "Forecast"],
+  ]);
+});

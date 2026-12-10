@@ -3,6 +3,7 @@ import type { OperatorStatusRow } from "@/lib/types";
 import { notFound } from "next/navigation";
 import { getResortBySlug, getAllResortSlugs, getAllResorts, getLiveConditions, getUserConditions, getResortElevationIndex, getResortOpenings, getResortCamTimeline, getStationNormalsSummary, getResortStationsIndex, getLatestOperatorStatusIndex, getResortTimelapses, getLatestScoresIndex, getResortScoreHistory } from "@/lib/supabase";
 import { buildScoreDocument } from "@/lib/public-api/score";
+import { toHeadlineScoreIndex } from "@/lib/headline-scores";
 import { SCORE_HISTORY_DAYS } from "@/lib/score";
 import { resortConditionsView } from "@/lib/public-api/conditions";
 import { pickResortTimelapse } from "@/lib/cam-timelapse";
@@ -207,6 +208,9 @@ export default async function ResortPage({
   const opening = openings.find((row) => row.resort_id === resort.id) ?? null;
   // The same document /api/v1/resorts/{slug}/score-components serves, built once per ISR render.
   const score = buildScoreDocument(resort, { today: scoreIndex?.[resort.id] ?? null, history: scoreHistory }, { now: new Date() });
+  // The light scores every card and table reads (lib/headline-scores.ts), from the index already loaded above:
+  // the hero's verdict and each nearby card's. A failed index read gives {} and the labelled conditions rating.
+  const headlineScores = toHeadlineScoreIndex(scoreIndex);
 
   // "What the instruments say": the station layer's rows for this resort
   // (migration 026), serialised exactly as /api/v1/resorts/{slug}.measuredNow
@@ -495,6 +499,7 @@ export default async function ResortPage({
         measuredNow={measuredNow}
         conditions={conditions}
         score={score}
+        headlineScore={headlineScores[resort.id] ?? null}
         subnav={
           <>
             <ResortTabs slug={resort.slug} active="overview" />
