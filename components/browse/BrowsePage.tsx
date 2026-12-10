@@ -15,17 +15,18 @@ import { stageGuestLineup } from "@/components/auth/lineup-gate";
 import type { ResortWithData } from "@/lib/types";
 import type { RadarFrame } from "@/lib/weather-radar";
 import { pickFeatured } from "@/lib/featured-resorts";
-import type { ScoreLightPublic } from "@/lib/public-api/schema";
+import { headlineBasis, headlineRating, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import type { Quotable } from "@/lib/quotable";
 import { isModelEstimate } from "@/lib/snow-source";
 import type { PowderTickerRow } from "@/lib/powder-ticker";
 import { ModelBadge } from "@/components/ui/ModelBadge";
+import { HeadlineBadge } from "@/components/ui/Badge";
 // Curated popularity ranking — order matters, top of list = top of grid. Based
 // on brand recognition / skier visits; SA heroes featured for Andes season.
 // Shared with the 404 page, so it can't live in this "use client" module.
 import { POPULAR_RANK } from "@/lib/popular-resorts";
 import { isOffSeason } from "@/lib/map-utils";
-import { CONDITIONS_LABEL, GOODS_FILTER_ACTIVE, GOODS_FILTER_DESCRIPTION, GOODS_FILTER_HINT, GOODS_FILTER_TITLE, SNOW_SCORE_LABEL, conditionFilterTitle, conditionsTitle, snowScoreTitle } from "@/lib/rating-labels";
+import { CONDITIONS_LABEL, GOODS_FILTER_ACTIVE, GOODS_FILTER_DESCRIPTION, GOODS_FILTER_HINT, GOODS_FILTER_TITLE, conditionFilterTitle } from "@/lib/rating-labels";
 import { trackSearch, trackFilter } from "@/lib/posthog";
 
 // MapLibre map — dynamic import, no SSR (requires window)
@@ -44,7 +45,12 @@ interface Props {
   resorts: ResortWithData[];
   /** RainViewer radar frames for the sidebar map's radar loop (best-effort). */
   radarFrames?: RadarFrame[];
-  /** P7: today's Snow Score per resort id and the dated leaders sentence; the "Best right now" strip ranks on it when present. */
+  /**
+   * Today's light Snow Score per resort id and the dated leaders sentence
+   * (app/page.tsx). The scores are every card's headline verdict and what the
+   * "Best right now" strip ranks on. Null when no resort has a usable score:
+   * every verdict is then the labelled conditions rating.
+   */
   featured?: FeaturedScores | null;
   /** Server-rendered block shown under the "Best right now" strip from md up, and after the second resort card on phones (the homepage's feature showcase). */
   afterFeatured?: React.ReactNode;
@@ -53,7 +59,8 @@ interface Props {
 }
 
 export interface FeaturedScores {
-  scores: Record<string, ScoreLightPublic>;
+  /** Keyed by resort id; built by lib/headline-scores.ts. Never the raw score rows. */
+  scores: HeadlineScoreIndex;
   sentence: Pick<Quotable, "segments">;
 }
 
@@ -261,23 +268,16 @@ function AlertSignupBanner({ resorts }: { resorts: ResortWithData[] }) {
 
 // Exported for tests/rating-badges.test.ts, which renders its three caption branches.
 export function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; scores?: FeaturedScores | null }) {
-  const byScore = Boolean(scores && Object.keys(scores.scores).length);
+  const byScore = headlineBasis(scores?.scores) === "score";
   // Candidates and order live in lib/featured-resorts.ts (in season, at least
-  // two active resort cams, ranked on today's Snow Score when there is one).
+  // two active resort cams, the score did not count a mountain that is not
+  // open; ranked on today's Snow Score when there is one).
   const featured = useMemo(
     () => pickFeatured(resorts, byScore ? scores?.scores : null, new Date()),
     [resorts, scores, byScore],
   );
 
   if (featured.length === 0) return null;
-
-  // Condition chip palette — matches ConditionBadge tokens
-  const chipClass: Record<string, string> = {
-    great: "bg-great text-cream-50 border-forest-dk",
-    good:  "bg-good text-cream-50 border-forest-dk",
-    fair:  "bg-fair text-ink border-bark-dk",
-    poor:  "bg-poor text-cream-50 border-bark-dk",
-  };
 
   return (
     <div className="mb-10">
@@ -309,9 +309,9 @@ export function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; sc
       <div className="flex gap-4 overflow-x-auto pb-4 -mx-2 px-2 scrollbar-hide">
         {featured.map((resort) => {
           const snow = resort.snow_report;
-          const score = scores?.scores[resort.id] ?? null;
-          const rating = byScore && score ? score.rating : resort.cond_rating;
-          const chip = chipClass[rating] ?? "bg-cream-50 text-ink border-bark";
+          // The card's one verdict: its Snow Score, or its conditions rating
+          // when it has no usable score (lib/headline-rating.ts).
+          const headline = headlineRating(resort, scores?.scores[resort.id]);
           // Hidden when unknown, like the resort cards (audit #16).
           const hasRuns = snow?.trails_open != null && snow?.trails_total != null;
           return (
@@ -333,15 +333,11 @@ export function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; sc
                     </h3>
                     <p className="text-bark text-xs mt-1">{resort.region}</p>
                   </div>
-                  {/* The caption says which system the word belongs to: the Snow
-                      Score when this resort is scored, else the conditions rating. */}
-                  <div className="flex shrink-0 flex-col items-end gap-1" data-rating-system={byScore && score ? "score" : "conditions"}>
-                    <span className="pc-eyebrow whitespace-nowrap" style={{ fontSize: 9.5 }}>{byScore && score ? SNOW_SCORE_LABEL : CONDITIONS_LABEL}</span>
-                    <span className={`inline-flex items-center gap-1.5 rounded-full border-[1.5px] px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.08em] whitespace-nowrap ${chip}`} title={byScore && score ? snowScoreTitle(score.score, score.rating, score.date) : conditionsTitle(resort.cond_rating)}>
-                      {byScore && score ? <span className="font-display text-[15px] leading-none tabular-nums">{score.score}</span> : null}
-                      {rating.toUpperCase()}
-                    </span>
-                  </div>
+                  {/* The badge's caption says which system the word belongs to:
+                      the Snow Score when this resort is scored, else the
+                      conditions rating. The strip is in season by its gate, so
+                      the conditions rating goes in as the secondary fact. */}
+                  {headline && <HeadlineBadge headline={headline} conditionsRating={resort.cond_rating} />}
                 </div>
 
                 {snow && (

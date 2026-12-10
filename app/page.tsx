@@ -1,11 +1,11 @@
 import { hasFreshSnowForecast } from "@/lib/snow-forecast";
 import { availableCameras } from "@/lib/cam-preview";
 import { SITE_URL } from "@/lib/site";
-import { getAllResorts, getLatestScoresIndex, getResortOpenings } from "@/lib/supabase";
+import { getAllResorts, getResortOpenings } from "@/lib/supabase";
 import { homeSentence, scoreLeadersSentence } from "@/lib/quotable";
-import { scoreLeaders } from "@/lib/public-api/score";
-import { FEATURED_LIMIT, isFeaturedCandidate, pickFeatured } from "@/lib/featured-resorts";
-import { serializeScoreLight } from "@/lib/public-api/serialize";
+import { FEATURED_LIMIT, featuredLeaders } from "@/lib/featured-resorts";
+import { headlineBasis } from "@/lib/headline-rating";
+import { loadHeadlineScores } from "@/lib/headline-scores";
 import type { FeaturedScores } from "@/components/browse/BrowsePage";
 import { getRadarFrames } from "@/lib/weather-radar";
 import { BrowsePage } from "@/components/browse/BrowsePage";
@@ -67,34 +67,28 @@ export default async function Home() {
   // Next.js keeps serving the last good cached page instead of caching an
   // empty state at 200. Radar is best-effort so a RainViewer outage never
   // blocks the page (or the sidebar map's radar layer).
-  const [resorts, radarFrames, openings, scoreIndex] = await Promise.all([
+  const [resorts, radarFrames, openings, headlineScores] = await Promise.all([
     getAllResorts(),
     getRadarFrames().catch(() => []),
     // Only the off-season sentence reads these; a missing table is already
     // handled inside getResortOpenings (returns []), a failed query fails the
     // revalidation like getAllResorts.
     getResortOpenings(),
-    // P7: today's Snow Score per resort for the "Best right now" strip; a
-    // failed read means the strip falls back to the rating order, not a 500.
-    getLatestScoresIndex().catch(() => null),
+    // Today's light Snow Score per resort (lib/headline-scores.ts): the
+    // headline verdict on every card, the rating filters, the Best sort and
+    // the "Best right now" strip all read it. It fails soft to {}: the page
+    // then shows the labelled conditions rating everywhere, not a 500.
+    loadHeadlineScores(),
   ]);
 
   // "Where's it good?": the strip ranks on the score when any resort has one,
   // under a sentence dated by the score day (lib/quotable.ts scoreLeadersSentence).
-  const featured: FeaturedScores | null = scoreIndex && Object.keys(scoreIndex).length
-    ? (() => {
-        const scores = Object.fromEntries(Object.entries(scoreIndex).map(([id, row]) => [id, serializeScoreLight(row)]));
-        const now = new Date();
-        // The sentence names exactly the resorts on the cards below it, in the
-        // cards' order: both come from pickFeatured (lib/featured-resorts.ts),
-        // which breaks score ties on new snow. When the strip shows nothing
-        // (every pick rated poor) the sentence falls back to the gated leaders.
-        const shown = pickFeatured(resorts, scores, now);
-        const leaders = shown.length
-          ? shown.map((r) => ({ name: r.name, slug: r.slug, score: Math.round(Number(scoreIndex[r.id].score)), date: scoreIndex[r.id].date }))
-          : scoreLeaders(resorts.filter((r) => isFeaturedCandidate(r, now)), scoreIndex);
-        return { scores, sentence: { segments: scoreLeadersSentence(leaders, FEATURED_LIMIT).segments } };
-      })()
+  // The sentence names exactly the scored resorts on the cards below it, in
+  // the cards' order: both come from lib/featured-resorts.ts, which leaves out
+  // a resort whose score counted pre-season or closed for the season. Null
+  // when no resort has a usable score: BrowsePage then says so near its filters.
+  const featured: FeaturedScores | null = headlineBasis(headlineScores) === "score"
+    ? { scores: headlineScores, sentence: { segments: scoreLeadersSentence(featuredLeaders(resorts, headlineScores, new Date()), FEATURED_LIMIT).segments } }
     : null;
 
   // The quotable line under the wordmark: dated by the newest report, not by
@@ -157,7 +151,7 @@ export default async function Home() {
           powderRows={powderRows}
           radarFrames={radarFrames}
           featured={featured}
-          afterFeatured={<FeatureShowcase resort={pickShowcaseResort(resorts, scoreIndex, new Date())} />}
+          afterFeatured={<FeatureShowcase resort={pickShowcaseResort(resorts, headlineScores, new Date())} />}
         />
         {/* No <Suspense> around these two: neither suspends (plain client
             components; SnowCams reads its clock through useSyncExternalStore
