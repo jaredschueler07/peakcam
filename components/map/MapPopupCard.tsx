@@ -71,7 +71,8 @@ export default function MapPopupCard({ resort, headlineScores, onViewResort }: M
             {resort.region} · {resort.state}
           </p>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-1">
+        {/* pr-1.5 keeps the caption clear of the popup's close button (globals.css: 8px in from the corner). */}
+        <div className="flex shrink-0 flex-col items-end gap-1 pr-1.5">
           {offSeason ? (
             /* Neutral bark pill — matches the off-season map marker; the rating
                engine's "poor" is meaningless in the local summer. */
