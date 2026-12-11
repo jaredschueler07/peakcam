@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import MethodologyPage from "../app/methodology/page";
 import { RATING_RULE_COPY } from "../lib/conditions-engine";
+import { CONDITIONS_LABEL, SNOW_SCORE_LABEL, conditionsTodayText, headlineStatusText } from "../lib/rating-labels";
 import { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN } from "../lib/resort-copy";
 
 // /methodology is the published rule. lib/conditions-engine.test.ts pins
@@ -105,7 +106,35 @@ test("/methodology#score no longer calls 100% of normal the rating's good line (
   has(text, "The snow and depth anchors above (6 and 12 inches of new snow, 20 and 24 inches of base, 70% of normal) are the rating's own thresholds");
   // Which label belongs to which system.
   has(text, "The two can disagree on a given day, on purpose: the rating reads today's snow report alone,");
-  has(text, "On cards, the map and tables the rating appears as “Conditions”; the score always carries the words “Snow Score.”");
+  has(text, "Each is always shown under its own name, and the Snow Score leads.");
+  // One row per day, written by two runs (launchd 07:45 and 19:45 Central): "once a day" was not true.
+  assert.doesNotMatch(text, /scored once a day/);
+  has(text, "It is computed at about 7:45 a.m. U.S. Central and again at about 7:45 p.m., and the evening score replaces the morning's");
+});
+
+test("/methodology#headline says which rating leads, when the other stands in, and how the API names them", () => {
+  const html = pageHtml();
+  const text = pageText();
+  // The API's text links this anchor (lib/public-api/llms-full.ts, /index.md).
+  assert.match(html, /<h2[^>]* id="headline"[^>]*>Which rating leads<\/h2>/);
+  const section = html.slice(html.indexOf('id="headline"'), html.indexOf('id="snotel"'));
+  for (const anchor of ["score", "conditions"]) {
+    assert.ok(section.includes(`href="#${anchor}"`), `#headline does not link #${anchor}`);
+    assert.ok(html.includes(`id="${anchor}"`), `#${anchor} is gone`);
+  }
+  has(text, "The one it leads with is the Snow Score: one number from 0 to 100");
+  has(text, "The other is the conditions rating, which reads today's snow report alone.");
+  // The captions and the demoted name are the ones the site prints (lib/rating-labels.ts).
+  has(text, `“${conditionsTodayText("fair")},”`);
+  has(text, `“${SNOW_SCORE_LABEL}” or “${CONDITIONS_LABEL}.”`);
+  has(text, `“${headlineStatusText("PRE_SEASON")}” or “${headlineStatusText("OFF_SEASON")}” when the score counted one of those.`);
+  has(text, "no usable Snow Score, meaning none from the last three days that was computed with a snow report to read.");
+  has(text, "In the resort's local warm half of the year an off-season chip replaces both.");
+  has(text, "In the API, headline says which rating leads for a resort and carries its word. The Snow Score is score; the conditions rating is rating on a list row and snow.rating on the resort document.");
+});
+
+test("/methodology#status says recommendableToday never reads the Snow Score", () => {
+  has(pageText(), "It reads the status, a current base depth and the conditions rating, never the Snow Score, so it can say no on a day the score is good; its reasons are listed with it.");
 });
 
 test("/methodology#user-reports says which one-tier moves reports can make", () => {
