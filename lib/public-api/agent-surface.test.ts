@@ -309,13 +309,13 @@ test("the agent guides say which rating to lead with, when the score is computed
   // The NLWeb wrapper's own `score` is a match rank; one clause keeps it from being read as a Snow Score.
   assert.match(llms, /Each result's `score` there is NLWeb's match rank \(100 or 90\), not a Snow Score\./);
   // The release is announced where the deprecation policy says additions are announced.
-  assert.match(llms, /^- Added 2026-12-09 \(API 1\.3\.0\), nothing renamed or removed: `headline` \(`system`, `rating`, `score`, `date`\) on every resort row, on the resort document and at the top level of the conditions document/m);
+  assert.match(llms, /^- Added 2026-12-10 \(API 1\.3\.0\), nothing renamed or removed: `headline` \(`system`, `rating`, `score`, `date`\) on every resort row, on the resort document and at the top level of the conditions document/m);
   assert.match(llms, /`rating`, `snow\.rating`, `score` and `recommendableToday` keep their values and meaning/);
 
   const gpt = buildGptInstructions();
   assert.match(gpt, /^- Rating: PeakCam's headline rating is the Snow Score\. When `headline\.system` is `snow_score`, say "Snow Score N of 100 \(word\)" with `headline\.date`/m);
   assert.match(gpt, /only as a named second fact: "Conditions today: word" \(it rates today's snow report alone\)\./);
-  assert.match(gpt, /When `headline\.system` is `conditions`, say PeakCam has no current Snow Score for the resort and give the conditions rating by name\./);
+  assert.match(gpt, /When `headline\.system` is `conditions`, say PeakCam has no usable Snow Score for the resort and give the conditions rating by name\./);
   assert.match(gpt, /`recommendableToday` is a separate gate on the status, a current base depth and the conditions rating; it never reads the Snow Score/);
 });
 
@@ -430,7 +430,7 @@ test("llms-full.txt documents every REST route, what the answer endpoint answers
   // Integration of the audit tracks: every field added that day is in the announcement, whichever track added it
   // (audit #10 season fields, audit #6 `snow.ratingBasis` and `snow.pctOfNormalStatus`).
   const added = text.split("\n").filter((line) => /^- (Also added|Added) 2026-12-09/.test(line)).join("\n");
-  for (const field of ["`season.operatingStatus`", "`season.statusBasis`", "`season.openedOn`", "`season.projectionPassed`", "`operatingStatus` beside `seasonStatus`", "`snow.ratingBasis`", "`snow.pctOfNormalStatus`", "`meta.snowReport`", "`headline`"]) {
+  for (const field of ["`season.operatingStatus`", "`season.statusBasis`", "`season.openedOn`", "`season.projectionPassed`", "`operatingStatus` beside `seasonStatus`", "`snow.ratingBasis`", "`snow.pctOfNormalStatus`", "`meta.snowReport`"]) {
     assert.ok(added.includes(field), `the 2026-12-09 announcement does not name ${field}`);
   }
 });

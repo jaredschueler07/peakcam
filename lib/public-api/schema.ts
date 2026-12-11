@@ -528,7 +528,7 @@ export const HeadlineSchema = z
 
 /** One wording for the field on every shape that carries it. */
 const HEADLINE_FIELD_DOC =
-  "The rating peakcam.io leads with for this resort, decided by the same rule as the site's chips: the Snow Score when `score` is at most 3 days old and was scored with a snow report, else the conditions rating; null when the resort has neither. Present wherever today's score is served, absent when the score table is not. Always the computed value: during a resort's local warm half of the year the site shows an off-season chip in its place.";
+  "The rating peakcam.io leads with for this resort, decided by the same rule as the site's chips: the Snow Score when `score` is at most 3 days old and was scored with a snow report, else the conditions rating; null when the resort has neither. Absent only when the score table is not served. Always the computed value: during a resort's local warm half of the year the site shows an off-season chip in its place.";
 
 export const ResortScoreHistorySchema = z
   .object({
