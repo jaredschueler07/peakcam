@@ -47,9 +47,10 @@ interface Props {
   radarFrames?: RadarFrame[];
   /**
    * Today's light Snow Score per resort id and the dated leaders sentence
-   * (app/page.tsx). The scores are every card's headline verdict and what the
-   * "Best right now" strip ranks on. Null when no resort has a usable score:
-   * every verdict is then the labelled conditions rating.
+   * (app/page.tsx). The scores are the headline verdict of every card and of
+   * the sidebar map, and what the "Best right now" strip ranks on. Null when no
+   * resort has a usable score: every verdict is then the labelled conditions
+   * rating.
    */
   featured?: FeaturedScores | null;
   /** Server-rendered block shown under the "Best right now" strip from md up, and after the second resort card on phones (the homepage's feature showcase). */
@@ -952,6 +953,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
             <div className="hidden lg:block sticky top-[271px] h-[calc(100vh-287px)] rounded-[18px] overflow-hidden border-[1.5px] border-ink shadow-stamp">
               <MapView
                 resorts={filtered}
+                headlineScores={scores ?? undefined}
                 hoveredSlug={hoveredSlug}
                 onResortHover={setHoveredSlug}
                 onViewResort={(slug) => { window.location.href = `/resorts/${slug}`; }}

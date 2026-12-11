@@ -451,6 +451,14 @@ test("the home page loads scores through loadHeadlineScores and hands BrowsePage
   assert.doesNotMatch(page, /getLatestScoresIndex|serializeScoreLight|ResortScoreRow|scoreIndex/);
 });
 
+test("the sidebar map gets the scores the cards beside it show", () => {
+  // MapView is client-only (dynamic, ssr: false), so the wiring is read from the source. Without the prop its pins,
+  // clusters and popups show the conditions rating next to Snow Score cards (tests/map-headline.test.ts covers the map).
+  const source = readFileSync("components/browse/BrowsePage.tsx", "utf8");
+  assert.match(source, /score=\{scores\?\.\[resort\.id\]\}/);
+  assert.match(source, /<MapView\b(?:(?!\/>)[\s\S])*\bheadlineScores=\{scores \?\? undefined\}/);
+});
+
 test("BrowsePage, a client component, takes its score types from the client-safe core", () => {
   const source = readFileSync("components/browse/BrowsePage.tsx", "utf8");
   assert.match(source, /^"use client";/);
