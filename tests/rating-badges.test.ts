@@ -436,7 +436,10 @@ const HEADLINE_CAPTION = /\bheadlineCaption(?:WithStatus)?\(/;
  * column), and the header in that file that names the rating. A file that
  * calls headlineCaption() needs no row.
  */
-const HEADLINE_CHIP_HEADERS: Record<string, RegExp | RegExp[]> = {};
+const HEADLINE_CHIP_HEADERS: Record<string, RegExp | RegExp[]> = {
+  // The last column; the cell renders the chip only for a Snow Score (the fallback there is conditionsText()).
+  "components/snow-report/SnowReportPage.tsx": /<SortHeader\b(?=[^>]*\slabel=\{SNOW_SCORE_LABEL\})(?=[^>]*\sfield="score")[^>]*\/>/,
+};
 
 /**
  * Why a file's `<HeadlineChip>` would show "72 GOOD" or "FAIR" with no system
@@ -602,8 +605,8 @@ const HEADER_LABELLED: Record<string, RegExp | RegExp[]> = {
   "components/hubs/HubResortTable.tsx": /<th\b[^>]*>\s*\{CONDITIONS_LABEL\}\s*<\/th>/,
   "components/hubs/HubSummaryStrip.tsx": /<dt\b[^>]*>Best conditions<\/dt>/,
   "components/snow-report/SnowReportPage.tsx": [
-    // Desktop column header: the literal or the shared constant, props in either order.
-    /<SortHeader\b(?=[^>]*\slabel=(?:"Conditions"|\{CONDITIONS_LABEL\}))(?=[^>]*\sfield="conditions")[^>]*\/>/,
+    // Desktop column header: "Conditions", or "Conditions today" beside a Snow Score column (a word there, no pill); props in either order.
+    /<SortHeader\b(?=[^>]*\slabel=(?:"Conditions"|\{(?:hasScores \? CONDITIONS_TODAY_LABEL : )?CONDITIONS_LABEL\}))(?=[^>]*\sfield="conditions")[^>]*\/>/,
     // The caption beside the chip where that column is hidden: same cell, markup between them allowed.
     /\{CONDITIONS_LABEL\}\s*<\/span>\s*\}(?:(?!<\/td>)[\s\S]){0,200}?\{ratingChip\}/,
   ],
@@ -617,15 +620,16 @@ function headerLabelled(file: string, source: string): boolean {
 test("the snow report's header check follows what is on screen, not how the source spells it", () => {
   const file = "components/snow-report/SnowReportPage.tsx";
   const source = readFileSync(file, "utf8");
-  const literal = `<SortHeader label="Conditions" field="conditions" />`;
+  const literal = `<SortHeader label={hasScores ? CONDITIONS_TODAY_LABEL : CONDITIONS_LABEL} field="conditions" />`;
   assert.ok(source.includes(literal), "the Conditions column header moved: update this test");
   assert.ok(headerLabelled(file, source));
-  // Same screen, different source: the shared constant, the props the other way round, a wrapper round the chip.
+  // Same screen, different source: the shared constant or the literal, the props the other way round, a wrapper round the chip.
   assert.ok(headerLabelled(file, source.replace(literal, `<SortHeader label={CONDITIONS_LABEL} field="conditions" />`)), "label={CONDITIONS_LABEL}");
   assert.ok(headerLabelled(file, source.replace(literal, `<SortHeader field="conditions" label="Conditions" />`)), "prop order");
   assert.ok(headerLabelled(file, source.replace("{ratingChip}", "<span>{ratingChip}</span>")), "wrapped chip");
   // A different screen: the column renamed, or the phone caption gone.
   assert.ok(!headerLabelled(file, source.replace(literal, `<SortHeader label="Rating" field="conditions" />`)), "renamed column");
+  assert.ok(!headerLabelled(file, source.replace(literal, `<SortHeader label={SNOW_SCORE_LABEL} field="conditions" />`)), "the other system's name");
   const caption = /\{!offSeason && <span className="pc-eyebrow"[^>]*>\{CONDITIONS_LABEL\}<\/span>\}/;
   assert.match(source, caption, "the phone caption moved: update this test");
   assert.ok(!headerLabelled(file, source.replace(caption, "")), "caption dropped");

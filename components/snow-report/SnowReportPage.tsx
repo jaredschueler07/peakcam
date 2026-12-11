@@ -3,9 +3,10 @@
 import { useState, useMemo } from "react";
 import Link from "next/link";
 import { Header } from "@/components/layout/Header";
-import { ConditionBadge } from "@/components/ui/Badge";
+import { ConditionBadge, HeadlineBadge, HeadlineChip } from "@/components/ui/Badge";
+import { headlineRating, type HeadlineRating, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import { isOffSeason, OFF_SEASON_COLOR } from "@/lib/map-utils";
-import { CONDITIONS_LABEL } from "@/lib/rating-labels";
+import { CONDITIONS_LABEL, CONDITIONS_TODAY_LABEL, SNOW_SCORE_LABEL, conditionsText, conditionsTitle, headlineStatusText, ratingWord } from "@/lib/rating-labels";
 import { matchesResortSearch } from "@/lib/resort-search";
 import { recordBugAction } from "@/lib/bug-reports/client";
 import { isModelEstimate } from "@/lib/snow-source";
@@ -13,14 +14,37 @@ import { ModelBadge } from "@/components/ui/ModelBadge";
 import { PCT_OF_NORMAL_NULL_COPY, compareNullsLast, displayedPctOfNormal, pctOfNormalStatus } from "@/lib/resort-copy";
 import type { ResortWithData } from "@/lib/types";
 
-type SortKey = "name" | "base" | "24h" | "48h" | "trails" | "lifts" | "conditions" | "pctNormal" | "trend";
+type SortKey = "name" | "base" | "24h" | "48h" | "trails" | "lifts" | "conditions" | "score" | "pctNormal" | "trend";
 type SortDir = "asc" | "desc";
 
 const CONDITION_ORDER: Record<string, number> = {
     great: 0, good: 1, fair: 2, poor: 3,
   };
 
-export function SnowReportPage({ resorts }: { resorts: ResortWithData[] }) {
+/**
+ * The Snow Score sort: by the number the cell prints, with rows that print
+ * none last whichever way the column is sorted. Ties go to the deeper 24 h
+ * snow, then the name (the rule of /api/v1/snow-report?sort=score).
+ */
+export function compareSnowScores(
+  a: { score: number | null; newSnow24h: number | null; name: string },
+  b: { score: number | null; newSnow24h: number | null; name: string },
+  dir: SortDir,
+): number {
+  return compareNullsLast(a.score, b.score, dir) || (b.newSnow24h ?? -1) - (a.newSnow24h ?? -1) || a.name.localeCompare(b.name);
+}
+
+interface SnowReportPageProps {
+  resorts: ResortWithData[];
+  /**
+   * Today's light Snow Scores keyed by resort id (lib/headline-scores.ts
+   * loadHeadlineScores). Without it, or with no score among the rows, the
+   * table has no Snow Score column and the conditions rating keeps its chip.
+   */
+  headlineScores?: HeadlineScoreIndex;
+}
+
+export function SnowReportPage({ resorts, headlineScores }: SnowReportPageProps) {
   const [now] = useState(() => new Date());
   const [sortKey, setSortKey] = useState<SortKey>("base");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
@@ -33,7 +57,21 @@ export function SnowReportPage({ resorts }: { resorts: ResortWithData[] }) {
   const hasTrails = useMemo(() => resorts.some(r => r.snow_report?.trails_open != null), [resorts]);
   const hasLifts = useMemo(() => resorts.some(r => r.snow_report?.lifts_open != null), [resorts]);
 
+  // Each row's verdict; null off-season, where the row says so instead.
+  const verdicts = useMemo(
+    () => new Map<string, HeadlineRating | null>(resorts.map((r) => [r.id, isOffSeason(r.lat, now) ? null : headlineRating(r, headlineScores?.[r.id])])),
+    [resorts, headlineScores, now],
+  );
+  const hasScores = useMemo(() => resorts.some((r) => r.snow_report && verdicts.get(r.id)?.kind === "score"), [resorts, verdicts]);
+
   const sorted = useMemo(() => {
+    const scoreRow = (r: ResortWithData) => {
+      const verdict = verdicts.get(r.id);
+      return { score: verdict?.kind === "score" ? verdict.score : null, newSnow24h: r.snow_report?.new_snow_24h ?? null, name: r.name };
+    };
+    // Beside a Snow Score column an off-season row prints a dash under "Conditions today", so it has no rank there.
+    const conditionsRank = (r: ResortWithData) => (hasScores && isOffSeason(r.lat, now) ? null : CONDITION_ORDER[r.cond_rating] ?? 99);
+
     let list = resorts.filter((r) => r.snow_report && matchesResortSearch(r, query));
     if (stateFilter !== "All") list = list.filter((r) => r.state === stateFilter);
 
@@ -55,12 +93,13 @@ export function SnowReportPage({ resorts }: { resorts: ResortWithData[] }) {
           const tOrd: Record<string, number> = { rising: 2, stable: 1, falling: 0 };
           diff = (tOrd[sa.trend_7d ?? ""] ?? -1) - (tOrd[sb.trend_7d ?? ""] ?? -1); break;
         }
-        case "conditions": diff = (CONDITION_ORDER[a.cond_rating] ?? 99) - (CONDITION_ORDER[b.cond_rating] ?? 99); break;
+        case "conditions": return compareNullsLast(conditionsRank(a), conditionsRank(b), sortDir);
+        case "score": return compareSnowScores(scoreRow(a), scoreRow(b), sortDir);
       }
 
       return sortDir === "desc" ? -diff : diff;
     });
-  }, [resorts, sortKey, sortDir, stateFilter, query, now]);
+  }, [resorts, sortKey, sortDir, stateFilter, query, now, verdicts, hasScores]);
 
   function handleSort(key: SortKey) {
     if (sortKey === key) {
@@ -119,7 +158,7 @@ export function SnowReportPage({ resorts }: { resorts: ResortWithData[] }) {
         </label>
         <label className="mb-4 block text-sm font-bold text-ink md:hidden">Sort reports
           <select value={sortKey} onChange={event => { const key = event.target.value as SortKey; setSortKey(key); setSortDir(key === "name" || key === "conditions" ? "asc" : "desc"); }} className="mt-2 min-h-11 w-full rounded-lg border border-ink bg-cream-50 px-3 text-base text-ink">
-            <option value="base">Base depth</option><option value="24h">New snow: 24 hours</option><option value="48h">New snow: 48 hours</option><option value="conditions">Conditions</option><option value="name">Resort name</option>{hasTrails && <option value="trails">Open trails</option>}{hasLifts && <option value="lifts">Open lifts</option>}{hasPctNormal && <option value="pctNormal">Percent of normal</option>}{hasTrend && <option value="trend">Snow trend</option>}
+            {hasScores && <option value="score">{SNOW_SCORE_LABEL}</option>}<option value="base">Base depth</option><option value="24h">New snow: 24 hours</option><option value="48h">New snow: 48 hours</option><option value="conditions">{hasScores ? CONDITIONS_TODAY_LABEL : CONDITIONS_LABEL}</option><option value="name">Resort name</option>{hasTrails && <option value="trails">Open trails</option>}{hasLifts && <option value="lifts">Open lifts</option>}{hasPctNormal && <option value="pctNormal">Percent of normal</option>}{hasTrend && <option value="trend">Snow trend</option>}
           </select>
         </label>
         {/* State filter */}
@@ -163,7 +202,8 @@ export function SnowReportPage({ resorts }: { resorts: ResortWithData[] }) {
                 {hasLifts && <th scope="col" className="text-right px-3 py-3 hidden lg:table-cell"><SortHeader label="Lifts" field="lifts" /></th>}
                 {hasPctNormal && <th scope="col" className="text-right px-3 py-3 hidden lg:table-cell"><SortHeader label="% Normal" field="pctNormal" /></th>}
                 {hasTrend && <th scope="col" className="text-center px-3 py-3 hidden lg:table-cell"><SortHeader label="Trend" field="trend" /></th>}
-                <th scope="col" className="hidden md:table-cell text-center px-3 py-3"><SortHeader label="Conditions" field="conditions" /></th>
+                <th scope="col" className="hidden md:table-cell text-center px-3 py-3"><SortHeader label={hasScores ? CONDITIONS_TODAY_LABEL : CONDITIONS_LABEL} field="conditions" /></th>
+                {hasScores && <th scope="col" className="hidden md:table-cell text-center px-3 py-3"><SortHeader label={SNOW_SCORE_LABEL} field="score" /></th>}
               </tr>
             </thead>
             <tbody>
@@ -173,6 +213,8 @@ export function SnowReportPage({ resorts }: { resorts: ResortWithData[] }) {
                 // The publishable figure, or why there is none (lib/resort-copy.ts): the same rule as the API.
                 const pct = pctOfNormalStatus(snow, Boolean(resort.snotel_station_id));
                 const pctNote = pct.status === "published" ? undefined : PCT_OF_NORMAL_NULL_COPY[pct.status];
+                const verdict = verdicts.get(resort.id) ?? null;
+                // The off-season pill, or the conditions chip of a table with no Snow Scores.
                 const ratingChip = offSeason ? (
                   <span
                     className="inline-flex items-center rounded-full border border-ink px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink"
@@ -201,12 +243,19 @@ export function SnowReportPage({ resorts }: { resorts: ResortWithData[] }) {
                         {resort.name}
                       </Link>
                       {isModelEstimate(snow.source) && <ModelBadge className="ml-1.5" />}
-                      {/* The Conditions column is hidden below md, so the phone row
-                          carries the name beside the chip; it wraps above it at 320px. */}
-                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 md:hidden">
-                        {!offSeason && <span className="pc-eyebrow" style={{ fontSize: 9.5 }}>{CONDITIONS_LABEL}</span>}
-                        {ratingChip}
-                      </div>
+                      {/* The rating columns are hidden below md, so the phone row
+                          carries the verdict with its name. Without scores that is
+                          the conditions chip; its name wraps above it at 320px. */}
+                      {hasScores && verdict ? (
+                        <div className="mt-1 md:hidden">
+                          <HeadlineBadge headline={verdict} align="start" conditionsRating={resort.cond_rating} />
+                        </div>
+                      ) : (
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 md:hidden">
+                          {!offSeason && <span className="pc-eyebrow" style={{ fontSize: 9.5 }}>{CONDITIONS_LABEL}</span>}
+                          {ratingChip}
+                        </div>
+                      )}
                     </td>
                     <td className="px-3 py-3 text-bark hidden sm:table-cell">{resort.state}</td>
                     <td className="px-3 py-3 text-right">
@@ -271,9 +320,29 @@ export function SnowReportPage({ resorts }: { resorts: ResortWithData[] }) {
                       )}
                     </td>
                     )}
+                    {/* Beside a Snow Score the conditions rating is the second fact: a word, not a chip. */}
                     <td className="hidden md:table-cell px-3 py-3 text-center">
-                      {ratingChip}
+                      {!hasScores ? ratingChip : offSeason ? (
+                        <span className="text-bark">—</span>
+                      ) : (
+                        <span className="text-bark-dk" title={conditionsTitle(resort.cond_rating)}>{ratingWord(resort.cond_rating)}</span>
+                      )}
                     </td>
+                    {hasScores && (
+                    <td className="hidden md:table-cell px-3 py-3 text-center">
+                      {verdict?.kind === "score" ? (
+                        <>
+                          <HeadlineChip headline={verdict} conditionsRating={resort.cond_rating} />
+                          {verdict.status && (
+                            <span className="mx-auto mt-1 block max-w-[7rem] text-balance text-[11px] leading-tight text-bark">{headlineStatusText(verdict.status)}</span>
+                          )}
+                        </>
+                      ) : offSeason ? ratingChip : (
+                        /* No usable score: the verdict is the conditions rating, so it names itself under this header. */
+                        <span className="text-bark-dk" title={conditionsTitle(resort.cond_rating)}>{conditionsText(resort.cond_rating)}</span>
+                      )}
+                    </td>
+                    )}
                   </tr>
                 );
               })}
