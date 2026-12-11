@@ -294,3 +294,19 @@ test("the popup and the sheet draw their chip with the shared badge, not a palet
     assert.match(source, /\{offSeason \? \([\s\S]*?Off-season[\s\S]*?\) : headline \? \(/, file);
   }
 });
+
+// ── /map: the page hands every surface the same index ────────
+
+test("/map reads the scores once, fail soft, and hands the light index to the list, the map and the sheet", () => {
+  const page = code("app/map/page.tsx");
+  // loadHeadlineScores() catches its own failure: a score outage must not fail the page the way a resort outage does.
+  assert.match(page, /const \[resorts, radarFrames, headlineScores\] = await Promise\.all\(\[\s*getAllResorts\(\),\s*getRadarFrames\(\)\.catch\(\(\) => \[\]\),\s*loadHeadlineScores\(\),\s*\]\);/);
+  assert.match(page, /\{mapListText\(r, now, headlineScores\)\}/);
+  assert.match(page, /<FullPageMap resorts=\{resorts\} radarFrames=\{radarFrames\} headlineScores=\{headlineScores\} \/>/);
+  // The raw rows (components jsonb, about 250 KB) never reach a client component.
+  assert.doesNotMatch(page, /getLatestScoresIndex/);
+
+  const wrapper = code("app/map/FullPageMap.tsx");
+  assert.match(wrapper, /<MapView\b(?:(?!\/>)[\s\S])*\bheadlineScores=\{headlineScores\}/);
+  assert.match(wrapper, /<MapBottomSheet\b(?:(?!\/>)[\s\S])*\bheadlineScores=\{headlineScores\}/);
+});

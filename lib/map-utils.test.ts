@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { HeadlineScoreIndex } from "./headline-rating";
-import { MODEL_MARKER_PREFIX, isOffSeason, metricLabel, metricValue, parseConditionsString, resortsToGeoJSON, seasonalDefaultViewState, type MapMetric } from "./map-utils";
+import { MODEL_MARKER_PREFIX, isOffSeason, mapListText, metricLabel, metricValue, parseConditionsString, resortsToGeoJSON, seasonalDefaultViewState, type MapMetric } from "./map-utils";
 import type { ResortWithData, SnowReportSource } from "./types";
 
 test("isOffSeason and seasonalDefaultViewState use UTC months consistently across month boundaries", () => {
@@ -109,4 +109,30 @@ test("the verdict pill is named for the system the map's verdicts come from", ()
   const [scored, unscored] = resortsToGeoJSON([mapResort("scored"), mapResort("unscored")], DECEMBER, { scored: { score: 81, rating: "great" } }).features;
   assert.equal(metricValue(scored.properties, "headline"), "81");
   assert.equal(metricValue(unscored.properties, "headline"), "Fair");
+});
+
+test("the screen-reader list says what the pin and the popup show", () => {
+  const snow = (over: Record<string, unknown> = {}) => ({ snow_report: { base_depth: 31, new_snow_24h: 0, source: "snotel", ...over } });
+  const score = (over: Partial<HeadlineScoreIndex[string]> = {}): HeadlineScoreIndex => ({ alta: { date: "2026-12-09", score: 72, rating: "good", ...over } });
+  const text = (resort: ResortWithData, scores?: HeadlineScoreIndex | null) => mapListText(resort, DECEMBER, scores);
+
+  assert.equal(text(mapResort("alta", snow()), score()), "Snow Score 72 of 100, good. 31 inch base.");
+  assert.equal(text(mapResort("alta", snow({ source: "open_meteo" })), score()), "Snow Score 72 of 100, good. 31 inch base (model estimate).");
+  assert.equal(text(mapResort("alta"), score()), "Snow Score 72 of 100, good.");
+  // A score of 0 is a score.
+  assert.equal(text(mapResort("alta"), score({ score: 0, rating: "poor" })), "Snow Score 0 of 100, poor.");
+  // HeadlineBadge's two additions: the status the score counted, and the conditions rating only when it is ahead.
+  assert.equal(text(mapResort("alta", snow()), score({ score: 87, rating: "great", status: "PRE_SEASON" })), "Snow Score 87 of 100, great, pre-season. 31 inch base.");
+  assert.equal(text(mapResort("alta", { ...snow(), cond_rating: "great" }), score({ score: 44, rating: "fair" })), "Snow Score 44 of 100, fair. Conditions today: Great. 31 inch base.");
+
+  // No usable score: the sentence the list had before, whatever the reason.
+  const absent: (HeadlineScoreIndex | null | undefined)[] = [undefined, null, {}, { other: { score: 81, rating: "great" } }];
+  for (const none of absent) {
+    assert.equal(text(mapResort("alta", snow()), none), "fair conditions, 31 inch base.");
+    assert.equal(text(mapResort("alta", snow({ source: "open_meteo" })), none), "fair conditions, 31 inch base (model estimate).");
+    assert.equal(text(mapResort("alta"), none), "fair conditions.");
+  }
+
+  // Off-season wins over any verdict.
+  assert.equal(text(mapResort("alta", { ...snow(), lat: -33.4 }), score({ status: "OFF_SEASON" })), "Off-season.");
 });

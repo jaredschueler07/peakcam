@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import MapBottomSheet from "@/components/map/MapBottomSheet";
+import type { HeadlineScoreIndex } from "@/lib/headline-rating";
 import type { RadarFrame } from "@/lib/weather-radar";
 import type { ResortWithData } from "@/lib/types";
 
@@ -24,9 +25,11 @@ const MapView = dynamic(
 interface Props {
   resorts: ResortWithData[];
   radarFrames: RadarFrame[];
+  /** Today's light Snow Scores keyed by resort id; without them every verdict is the conditions rating. */
+  headlineScores?: HeadlineScoreIndex;
 }
 
-export function FullPageMap({ resorts, radarFrames }: Props) {
+export function FullPageMap({ resorts, radarFrames, headlineScores }: Props) {
   const router = useRouter();
   const [selectedResort, setSelectedResort] = useState<ResortWithData | null>(null);
   // null = not probed yet (render the map as usual so SSR/first paint is
@@ -126,6 +129,7 @@ export function FullPageMap({ resorts, radarFrames }: Props) {
           onResortSelect={handleResortSelect}
           onViewResort={handleViewResort}
           radarFrames={radarFrames}
+          headlineScores={headlineScores}
           variant="fullpage"
           onWebGLError={handleWebGLError}
         />
@@ -135,6 +139,7 @@ export function FullPageMap({ resorts, radarFrames }: Props) {
       {webglSupported !== false && selectedResort && (
         <MapBottomSheet
           resort={selectedResort}
+          headlineScores={headlineScores}
           onClose={() => setSelectedResort(null)}
           onViewResort={handleViewResort}
         />

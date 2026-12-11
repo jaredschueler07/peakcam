@@ -5,8 +5,8 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { ResortWithData, ConditionRating } from "@/lib/types";
-import { headlineRating, type HeadlineKind, type HeadlineScoreIndex } from "@/lib/headline-rating";
-import { headlineCaption, ratingWord } from "@/lib/rating-labels";
+import { conditionsOutranks, headlineRating, type HeadlineKind, type HeadlineScoreIndex } from "@/lib/headline-rating";
+import { conditionsTodayText, headlineCaption, headlineStatusText, ratingWord } from "@/lib/rating-labels";
 import { isModelEstimate } from "@/lib/snow-source";
 
 // ── Types ────────────────────────────────────────────────────
@@ -192,6 +192,30 @@ export function metricLabel(metric: MapMetric, basis: HeadlineKind): string {
     case "headline":
       return headlineCaption(basis);
   }
+}
+
+// ── Text equivalent of the map ───────────────────────────────
+
+/**
+ * What /map's screen-reader list says after a resort's name: what its pin and
+ * popup show, in words. The verdict comes first ("Snow Score 72 of 100,
+ * good."), with the same two additions as HeadlineBadge: the status the score
+ * counted, and the conditions rating when it is ahead of the score. A resort
+ * with no usable score keeps its conditions rating ("fair conditions, …").
+ */
+export function mapListText(resort: ResortWithData, now: Date, headlineScores?: HeadlineScoreIndex | null): string {
+  if (isOffSeason(resort.lat, now)) return "Off-season.";
+  const snow = resort.snow_report;
+  const base = snow?.base_depth != null ? `${snow.base_depth} inch base${isModelEstimate(snow.source) ? " (model estimate)" : ""}` : null;
+  const headline = headlineRating(resort, headlineScores?.[resort.id]);
+  if (headline?.kind !== "score") return `${resort.cond_rating} conditions${base ? `, ${base}` : ""}.`;
+  const status = headline.status ? `, ${headlineStatusText(headline.status).toLowerCase()}` : "";
+  const outranks = conditionsOutranks(headline, resort.cond_rating);
+  return [
+    `${headlineCaption(headline.kind)} ${headline.score} of 100, ${headline.rating}${status}.`,
+    outranks ? `${conditionsTodayText(outranks)}.` : null,
+    base ? `${base}.` : null,
+  ].filter(Boolean).join(" ");
 }
 
 // ── Bounding Box ─────────────────────────────────────────────
