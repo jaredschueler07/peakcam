@@ -5,25 +5,24 @@ import dynamic from "next/dynamic";
 import { X } from "lucide-react";
 import { useForecastTime } from "@/lib/use-forecast-time";
 import { hasFreshSnowForecast } from "@/lib/snow-forecast";
-import type { ResortWithData, ConditionRating } from "@/lib/types";
+import type { ResortWithData } from "@/lib/types";
+import { headlineRating, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import { isOffSeason, timeAgo, OFF_SEASON_COLOR } from "@/lib/map-utils";
-import { CONDITIONS_LABEL, conditionsTitle } from "@/lib/rating-labels";
 import { isModelEstimate } from "@/lib/snow-source";
+import { HeadlineBadge } from "@/components/ui/Badge";
 import { isDropInEnabled, isDropInResort } from "@/lib/drop-in-flag";
 const DropInLink = dynamic(() => import("@/components/drop-in/DropInLink"));
 import MapCamPreview from "./MapCamPreview";
 import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
 
-// Condition chip palette — matches MapPopupCard / ConditionBadge.
-const conditionChip: Record<ConditionRating, string> = {
-  great: "bg-great text-cream-50 border-forest-dk",
-  good:  "bg-good text-cream-50 border-forest-dk",
-  fair:  "bg-fair text-ink border-bark-dk",
-  poor:  "bg-poor text-cream-50 border-bark-dk",
-};
-
 interface MapBottomSheetProps {
   resort: ResortWithData;
+  /**
+   * Today's light Snow Scores keyed by resort id (the map's `headlineScores`).
+   * With a usable score for this resort the sheet's verdict is the Snow Score;
+   * without one, or without the index, it is the conditions rating.
+   */
+  headlineScores?: HeadlineScoreIndex;
   onClose: () => void;
   onViewResort: (slug: string) => void;
 }
@@ -34,6 +33,7 @@ interface MapBottomSheetProps {
 // tokens rendering only by the tailwind alias-layer coincidence).
 export default function MapBottomSheet({
   resort,
+  headlineScores,
   onClose,
   onViewResort,
 }: MapBottomSheetProps) {
@@ -76,9 +76,8 @@ export default function MapBottomSheet({
   const snow = resort.snow_report;
   const forecastTime = useForecastTime();
   const camCount = resort.cams.length;
-  const chipCls = conditionChip[resort.cond_rating] ?? "bg-cream-50 text-ink border-bark";
-  const ratingLabel =
-    resort.cond_rating.charAt(0).toUpperCase() + resort.cond_rating.slice(1);
+  // The one verdict, the same one the pin and the desktop popup show.
+  const headline = headlineRating(resort, headlineScores?.[resort.id]);
   const offSeason = isOffSeason(resort.lat, new Date());
   const updated = timeAgo(snow?.updated_at);
   // Spelled out, not the "Model" mark: a phone has no hover for its tooltip.
@@ -143,18 +142,10 @@ export default function MapBottomSheet({
                 >
                   Off-season
                 </span>
-              ) : (
-                <>
-                  {/* Caption: the word below is the conditions rating, not the Snow Score. */}
-                  <span className="pc-eyebrow whitespace-nowrap" style={{ fontSize: 9.5 }}>{CONDITIONS_LABEL}</span>
-                  <span
-                    title={conditionsTitle(resort.cond_rating)}
-                    className={`rounded-full border-[1.5px] px-2.5 py-1 text-[11px] font-bold uppercase tracking-[0.08em] leading-tight ${chipCls}`}
-                  >
-                    {ratingLabel}
-                  </span>
-                </>
-              )}
+              ) : headline ? (
+                /* Captioned with its system; the badge adds "Conditions today: …" under the chip when that rating is ahead of the score. */
+                <HeadlineBadge headline={headline} conditionsRating={resort.cond_rating} />
+              ) : null}
               {!offSeason && hasFreshSnowForecast(snow, forecastTime ?? NaN) && (
                 <span className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-ink bg-sky px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] leading-tight text-ink">
                   <span aria-hidden>❄</span> Snow forecast

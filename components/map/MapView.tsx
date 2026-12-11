@@ -797,6 +797,7 @@ export default function MapView({
           >
             <MapPopupCard
               resort={selectedResort}
+              headlineScores={headlineScores}
               onViewResort={handleViewResort}
             />
           </Popup>

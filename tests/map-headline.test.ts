@@ -8,20 +8,24 @@
 //  - The map opens on Base Depth, as before.
 //  - With no score index (the `headlineScores` prop absent or empty) every
 //    surface is the conditions-rating map it was.
+//  - The popup card and the phone sheet show the verdict through HeadlineBadge.
 //
 // MapView loads MapLibre and cannot be rendered here, so its expressions are
 // read from the source (lib/map-utils.test.ts covers the properties they
-// read). The controls and the legend's key are rendered.
-import { test } from "node:test";
+// read). The controls, the legend's key, the popup and the sheet are rendered.
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import MapBottomSheet from "../components/map/MapBottomSheet";
 import MapControls from "../components/map/MapControls";
 import MapLegend, { MapLegendKey } from "../components/map/MapLegend";
+import MapPopupCard from "../components/map/MapPopupCard";
+import type { HeadlineScoreIndex } from "../lib/headline-rating";
 import { conditionColor } from "../lib/map-utils";
 import { SCORE_RATING_LADDER } from "../lib/score";
-import type { ConditionRating } from "../lib/types";
+import type { ConditionRating, ResortWithData } from "../lib/types";
 
 const TIERS: ConditionRating[] = ["great", "good", "fair", "poor"];
 
@@ -81,6 +85,7 @@ test("MapView takes one optional score index and derives everything else from it
   assert.match(view, /const basis = useMemo\(\(\) => headlineBasis\(headlineScores\), \[headlineScores\]\);/);
   assert.match(view, /<MapLegend metric=\{metric\} basis=\{basis\} unscoredPins=\{unscoredPins\} \/>/);
   assert.match(view, /<MapControls\s+metric=\{metric\}\s+onMetricChange=\{setMetric\}\s+basis=\{basis\}/);
+  assert.match(view, /<MapPopupCard\s+resort=\{selectedResort\}\s+headlineScores=\{headlineScores\}/);
 });
 
 // ── MapControls: the pill's name ─────────────────────────────
@@ -152,7 +157,7 @@ test("with no scores the legend is the conditions-rating legend, with no ranges"
 });
 
 test("every mode has a cluster key that names the system and the rule", () => {
-  const rule = "A cluster takes the colour of the rating most of its resorts have.";
+  const rule = "A cluster takes the colour of its most common rating; a tie goes to the better one.";
   for (const metric of ["baseDepth", "snow24h"] as const) {
     // A ramp mode: the four rating colours are on the map only as clusters, so the key carries the swatches.
     const scored = key({ metric, basis: "score" });
@@ -189,4 +194,103 @@ test("the legend opens from a button and is closed at first", () => {
   const html = renderToStaticMarkup(createElement(MapLegend, { metric: "headline", basis: "score" }));
   assert.equal(visibleText(html), "Legend");
   assert.doesNotMatch(html, /map-legend-/);
+});
+
+// ── Popup card and phone sheet: the verdict ──────────────────
+
+/** 9 December: in season north of the equator, off-season south of it (lib/map-utils.ts isOffSeason). */
+const DECEMBER = Date.parse("2026-12-09T18:00:00Z");
+
+function mapResort(over: Record<string, unknown> = {}): ResortWithData {
+  return {
+    id: "id-alta",
+    slug: "alta",
+    name: "Alta",
+    state: "UT",
+    country: "US",
+    region: "Wasatch",
+    lat: 40.59,
+    lng: -111.64,
+    cond_rating: "fair",
+    cams: [],
+    snow_report: { base_depth: 36, new_snow_24h: 4, new_snow_48h: 6, trails_open: null, trails_total: null, conditions: null, snowing_now: false, source: "snotel", updated_at: "2026-12-09T12:00:00Z" },
+    ...over,
+  } as unknown as ResortWithData;
+}
+
+const SURFACES = [
+  {
+    name: "popup",
+    render: (resort: ResortWithData, headlineScores?: HeadlineScoreIndex) => renderToStaticMarkup(createElement(MapPopupCard, { resort, headlineScores })),
+    /** The header: everything before the stat strip. */
+    header: /^Alta Wasatch · UT (.*?) 36″ Base /,
+  },
+  {
+    name: "sheet",
+    render: (resort: ResortWithData, headlineScores?: HeadlineScoreIndex) => renderToStaticMarkup(createElement(MapBottomSheet, { resort, headlineScores, onClose() {}, onViewResort() {} })),
+    header: /^Alta Wasatch · UT (.*?) 36″ Base /,
+  },
+];
+
+function verdict(t: TestContext, surface: (typeof SURFACES)[number], resort: ResortWithData, headlineScores?: HeadlineScoreIndex) {
+  t.mock.timers.enable({ apis: ["Date"], now: DECEMBER });
+  const html = surface.render(resort, headlineScores);
+  t.mock.timers.reset();
+  const header = visibleText(html).match(surface.header);
+  assert.ok(header, `${surface.name}: the header moved: ${visibleText(html)}`);
+  const title = html.match(/<span class="[^"]*(?<![\w-])bg-(?:great|good|fair|poor)(?![\w/-])[^"]*" title="([^"]*)">/);
+  return { html, text: header[1], system: html.match(/data-rating-system="(score|conditions)"/)?.[1] ?? null, title: title?.[1].replace(/&#x27;/g, "'") ?? null };
+}
+
+for (const surface of SURFACES) {
+  test(`the map ${surface.name} leads with the Snow Score, captioned, and keeps the conditions rating in the tooltip`, (t) => {
+    const scored = verdict(t, surface, mapResort(), { "id-alta": { date: "2026-12-09", score: 81, rating: "great" } });
+    assert.equal(scored.text, "Snow Score 81 GREAT");
+    assert.equal(scored.system, "score");
+    // The conditions rating (Fair) is the lower word: no second line, no second chip.
+    assert.doesNotMatch(visibleText(scored.html), /Conditions|FAIR|Fair/);
+    assert.ok(scored.title?.startsWith("PeakCam Snow Score 81 of 100 (great), as of 2026-12-09. "), scored.title ?? "no chip");
+    assert.ok(scored.title?.endsWith(" Conditions rating from today's snow report: Fair."), scored.title ?? "no chip");
+    assert.equal(scored.html.match(/(?<![\w-])bg-(great|good|fair|poor)(?![\w/-])/g)?.length, 1, "one rating chip");
+  });
+
+  test(`the map ${surface.name} adds Conditions today only when that rating is ahead of the score, and the status the score counted`, (t) => {
+    const storm = verdict(t, surface, mapResort({ cond_rating: "great" }), { "id-alta": { date: "2026-12-09", score: 44, rating: "fair" } });
+    assert.equal(storm.text, "Snow Score 44 FAIR Conditions today: Great");
+    assert.match(storm.html, /data-testid="conditions-today"/);
+
+    const preSeason = verdict(t, surface, mapResort(), { "id-alta": { date: "2026-12-09", score: 87, rating: "great", status: "PRE_SEASON" } });
+    assert.equal(preSeason.text, "Snow Score · Pre-season 87 GREAT");
+  });
+
+  test(`the map ${surface.name} falls back to the conditions rating, captioned Conditions, without a usable score`, (t) => {
+    const others: HeadlineScoreIndex = { "id-snowbird": { date: "2026-12-09", score: 81, rating: "great" } };
+    for (const headlineScores of [undefined, {}, others]) {
+      const fallback = verdict(t, surface, mapResort(), headlineScores);
+      assert.equal(fallback.text, "Conditions FAIR");
+      assert.equal(fallback.system, "conditions");
+      assert.ok(fallback.title?.startsWith("Conditions rating: Fair. "), fallback.title ?? "no chip");
+      assert.doesNotMatch(visibleText(fallback.html), /Snow Score|\d+ (GREAT|GOOD|FAIR|POOR)/);
+    }
+  });
+
+  test(`the map ${surface.name} shows Off-season in place of any verdict`, (t) => {
+    // A Chilean resort in December, with a score row on file.
+    const andes = mapResort({ lat: -33.35, lng: -70.25, cond_rating: "poor" });
+    const off = verdict(t, surface, andes, { "id-alta": { date: "2026-12-09", score: 62, rating: "good", status: "OFF_SEASON" } });
+    assert.equal(off.text, "Off-season");
+    assert.equal(off.system, null);
+    assert.doesNotMatch(visibleText(off.html), /Snow Score|Conditions|62|GOOD|POOR|Closed for the season/);
+  });
+}
+
+test("the popup and the sheet draw their chip with the shared badge, not a palette of their own", () => {
+  for (const file of ["components/map/MapPopupCard.tsx", "components/map/MapBottomSheet.tsx"]) {
+    const source = code(file);
+    assert.match(source, /<HeadlineBadge headline=\{headline\} conditionsRating=\{resort\.cond_rating\} \/>/, file);
+    assert.match(source, /const headline = headlineRating\(resort, headlineScores\?\.\[resort\.id\]\);/, file);
+    assert.doesNotMatch(source, /bg-(great|good|fair|poor)\b/, file);
+    // The off-season branch comes first: the badge is never asked to render in the local summer.
+    assert.match(source, /\{offSeason \? \([\s\S]*?Off-season[\s\S]*?\) : headline \? \(/, file);
+  }
 });
