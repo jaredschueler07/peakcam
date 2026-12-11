@@ -433,7 +433,12 @@ export interface HubTopScore {
   slug: string;
   name: string;
   headline: Extract<HeadlineRating, { kind: "score" }>;
-  /** That resort's conditions rating: the secondary fact in the chip's tooltip. */
+  /**
+   * That resort's conditions rating: the secondary fact in the chip's tooltip.
+   * Null without a base depth, because the engine rates a missing depth "poor":
+   * the table under the strip has the same rule (lib/hub-lifts.ts
+   * hubDisplayRating, not imported: it would bring the API serializer here).
+   */
   conditionsRating: ConditionRating | null;
 }
 
@@ -445,7 +450,7 @@ export interface HubTopScore {
  * resort, as in maxStat. Kept out of HubSummary, which is rows only.
  */
 export function hubTopScore(
-  resorts: readonly { id: string; slug: string; name: string; cond_rating: ConditionRating | null }[],
+  resorts: readonly { id: string; slug: string; name: string; cond_rating: ConditionRating | null; snow_report: Pick<SnowReport, "base_depth"> | null }[],
   scores: HeadlineScoreIndex,
 ): HubTopScore | null {
   let best: HubTopScore | null = null;
@@ -453,7 +458,7 @@ export function hubTopScore(
     const headline = headlineRating(resort, scores[resort.id]);
     if (headline?.kind !== "score") continue;
     if (!best || headline.score > best.headline.score || (headline.score === best.headline.score && compareText(resort.name, best.name) < 0)) {
-      best = { slug: resort.slug, name: resort.name, headline, conditionsRating: resort.cond_rating };
+      best = { slug: resort.slug, name: resort.name, headline, conditionsRating: resort.snow_report?.base_depth == null ? null : resort.cond_rating };
     }
   }
   return best;

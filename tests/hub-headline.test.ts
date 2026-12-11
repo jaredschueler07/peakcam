@@ -167,6 +167,10 @@ test("a row with no base depth shows its score, and no conditions rating when it
   assert.doesNotMatch(byName.Snowbird.html, /Conditions rating from today/);
   assert.equal(byName.Brighton.text, "—");
   assert.match(byName.Brighton.html, /aria-label="No Snow Score yet"/);
+  // The tile above the table follows the same rule when that resort has the top score.
+  const top = tile(await page(t, "utah", resorts, async () => scoreIndex({ alta: [55, "good"], snowbird: [58, "good"] })));
+  assert.equal(top.text, "58 GOOD Snowbird");
+  assert.doesNotMatch(top.html, /Conditions rating from today/);
 });
 
 // ── No scores ────────────────────────────────────────────────

@@ -86,9 +86,10 @@ beforeEach((t) => {
 });
 
 test("the share card leads with the Snow Score and the day it is from", async () => {
-  reads.scores = async () => ({ r: stored(81, "great") });
+  // Two days older than the clock and the report (both Dec 9): the day printed is the score's own.
+  reads.scores = async () => ({ r: stored(81, "great", { date: "2026-12-07" }) });
   const html = await card();
-  assert.deepEqual(footer(html), ["SNOW SCORE · DEC 9", "81 GREAT", "BASE", "34\"", "TODAY", "Expect clear bluebird skies today."]);
+  assert.deepEqual(footer(html), ["SNOW SCORE · DEC 7", "81 GREAT", "BASE", "34\"", "TODAY", "Expect clear bluebird skies today."]);
   // Its one verdict: the conditions rating (Fair) is not on the card, and nothing is headed CONDITIONS.
   assert.doesNotMatch(words(html).join("\n"), /FAIR|CONDITIONS/);
   // The chip takes the score word's colour.

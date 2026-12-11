@@ -429,7 +429,7 @@ test("hubSummary ties go to the alphabetically-first resort", () => {
 });
 
 test("hubTopScore is the highest Snow Score with its resort, ties alphabetical, null when nothing is scored", () => {
-  const row = (slug: string, name: string, cond_rating: ConditionRating = "fair") => ({ id: `id-${slug}`, slug, name, cond_rating });
+  const row = (slug: string, name: string, cond_rating: ConditionRating = "fair") => ({ id: `id-${slug}`, slug, name, cond_rating, snow_report: { base_depth: 30 } });
   const resorts = [row("snowbird", "Snowbird"), row("alta", "Alta"), row("brighton", "Brighton", "great"), row("solitude", "Solitude", "great")];
   const scores = {
     "id-snowbird": { date: "2026-12-09", score: 81, rating: "great" },
@@ -442,6 +442,8 @@ test("hubTopScore is the highest Snow Score with its resort, ties alphabetical, 
     headline: { kind: "score", rating: "great", score: 81, date: "2026-12-09", status: null },
     conditionsRating: "fair",
   });
+  // No base depth: the engine rated the missing depth, so that word is not passed on.
+  assert.equal(hubTopScore([{ ...resorts[0], cond_rating: "poor", snow_report: { base_depth: null } }], scores)?.conditionsRating, null);
   // The status the score counted travels with it.
   assert.equal(hubTopScore(resorts, { "id-alta": { score: 60, rating: "good", status: "PRE_SEASON" } })?.headline.status, "PRE_SEASON");
   const tie = { "id-snowbird": { score: 70, rating: "good" }, "id-alta": { score: 70, rating: "good" } };
