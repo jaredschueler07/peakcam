@@ -12,11 +12,16 @@ import { readFileSync } from "node:fs";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { renderWithRouter } from "./helpers/render-with-router";
-import { FeaturedRow, type FeaturedScores } from "../components/browse/BrowsePage";
+import { BrowsePage, FeaturedRow, type FeaturedScores } from "../components/browse/BrowsePage";
 import { SummitResortCard } from "../components/browse/SummitResortCard";
 import type { HeadlineScoreInput } from "../lib/headline-rating";
 import { scoreRating } from "../lib/score";
 import type { ResortWithData } from "../lib/types";
+
+// BrowsePage's favourites hook builds a Supabase browser client while
+// rendering; any well-formed values do, nothing is fetched in a static render.
+process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://db.test";
+process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "anon-test";
 
 /** Markup with the tags and attributes removed: what a reader sees. */
 function visibleText(html: string): string {
@@ -251,6 +256,187 @@ test("the card paints no chip of its own", () => {
   assert.doesNotMatch(source, /bg-great|bg-good|bg-fair|bg-poor|conditionsTitle|CONDITIONS_LABEL/);
   // The off-season branch comes first: it wins over any verdict.
   assert.match(source, /\{offSeason \? \([\s\S]*?Off-season[\s\S]*?\) : headline \? \(/);
+});
+
+// ── Filters, the Best sort, the result count and the notice ──
+
+/** The browse section as the server sends it: the default "Popular" sort, no filter pressed. */
+function renderBrowse(t: TestContext, resorts: ResortWithData[], featured?: FeaturedScores | null): string {
+  t.mock.timers.enable({ apis: ["Date"], now: DECEMBER });
+  const html = renderWithRouter(createElement(BrowsePage, { resorts, featured }));
+  t.mock.timers.reset();
+  return html;
+}
+
+/** The grid's cards in order: each resort and its verdict. */
+function gridCards(html: string) {
+  return html.split('data-testid="resort-card"').slice(1).map((card) => ({ slug: card.match(/data-resort-slug="([^"]+)"/)?.[1], verdict: verdicts(card)[0]?.text ?? null }));
+}
+
+/** The toggle buttons with a word on them, in order: filter chips and sort buttons, not the cards' hearts. */
+function toggles(html: string) {
+  return [...html.matchAll(/<button type="button"([^>]*)>([\s\S]*?)<\/button>/g)]
+    .filter((m) => m[1].includes("aria-pressed="))
+    .map((m) => ({ label: visibleText(m[2]), title: unescape(m[1].match(/ title="([^"]*)"/)?.[1] ?? "") }))
+    .filter((toggle) => toggle.label !== "");
+}
+
+const filterBasis = (html: string) => html.match(/<span class="pc-eyebrow"[^>]*data-testid="rating-filter-basis">([^<]*)<\/span>/)?.[1];
+const goodsDescription = (html: string) => html.match(/<p id="goods-filter-desc" hidden="">([^<]*)<\/p>/)?.[1];
+const notices = (html: string) => [...html.matchAll(/<p class="([^"]*)" data-testid="snow-scores-unavailable">([^<]*)<\/p>/g)].map((m) => ({ className: m[1], text: unescape(m[2]) }));
+
+test("on the score basis the filter row, its definitions and the Best sort name the Snow Score", (t) => {
+  const html = renderBrowse(t, [resort("alta"), resort("snowbird")], featuredScores({ "id-alta": light(72) }));
+  assert.equal(filterBasis(html), "Snow Score");
+  assert.equal(goodsDescription(html), "Resorts whose Snow Score is Great or Good (55 or higher).");
+  assert.deepEqual(toggles(html), [
+    // The phone row, then the md+ row.
+    { label: "The Goods", title: "Snow Score Great or Good only" },
+    { label: "Fresh Snow", title: "" },
+    { label: "Live Cams", title: "" },
+    { label: "The Goods", title: "Snow Score Great or Good only" },
+    { label: "Any Score", title: "" },
+    { label: "Great", title: "Show resorts whose Snow Score is Great" },
+    { label: "Good", title: "Show resorts whose Snow Score is Good" },
+    { label: "Fair", title: "Show resorts whose Snow Score is Fair" },
+    { label: "Poor", title: "Show resorts whose Snow Score is Poor" },
+    // The sort labels are the ones it had; the tooltip says what "Best" and "Snow" read.
+    { label: "Popular", title: "" },
+    { label: "Best", title: "Highest Snow Score first" },
+    { label: "Snow", title: "Deepest base first" },
+    { label: "Name", title: "" },
+  ]);
+  assert.deepEqual(notices(html), []);
+});
+
+test("with no scores the filter row says what it said before the score led, and one line says why", (t) => {
+  const resorts = [resort("alta"), resort("snowbird")];
+  // No prop, the null app/page.tsx sends for an unreadable index, and an index with nothing in it.
+  for (const featured of [undefined, null, featuredScores({})]) {
+    const html = renderBrowse(t, resorts, featured);
+    assert.equal(filterBasis(html), "Conditions");
+    assert.equal(goodsDescription(html), "Resorts whose conditions rating is Great or Good.");
+    assert.deepEqual(toggles(html).map((toggle) => [toggle.label, toggle.title]), [
+      ["The Goods", "Conditions rating Great or Good only"],
+      ["Fresh Snow", ""],
+      ["Live Cams", ""],
+      ["The Goods", "Conditions rating Great or Good only"],
+      ["Any Condition", ""],
+      ["Great", "Show resorts whose conditions rating is Great"],
+      ["Good", "Show resorts whose conditions rating is Good"],
+      ["Fair", "Show resorts whose conditions rating is Fair"],
+      ["Poor", "Show resorts whose conditions rating is Poor"],
+      ["Popular", ""],
+      ["Best", "Best conditions rating first"],
+      ["Snow", "Deepest base first"],
+      ["Name", ""],
+    ]);
+    const [notice, ...more] = notices(html);
+    assert.deepEqual(more, [], "one line");
+    assert.equal(notice.text, "Snow Scores are unavailable right now; showing today's conditions rating.");
+    // First in the body at every width: the strip's wrapper is order-last on phones and order-first from md,
+    // where the notice's place in the source puts it ahead.
+    assert.match(notice.className, /(^|\s)order-first(\s|$)/);
+    assert.ok(html.indexOf('id="goods-filter-desc"') < html.indexOf("snow-scores-unavailable"), "after the filter bar");
+    assert.ok(html.indexOf("snow-scores-unavailable") < html.indexOf("Latest reports · "), "before the results");
+  }
+});
+
+test("the notice needs resorts to be about: an empty catalogue does not print it", (t) => {
+  assert.deepEqual(notices(renderBrowse(t, [], null)), []);
+});
+
+test("the tail of Popular, the Best order, is the Snow Score and not the conditions rating", (t) => {
+  // 2026-12-09: Apex and Manning Park led on conditions after overnight snow; Snowbird and Solitude had the snow on the ground.
+  const snow = (new_snow_24h: number) => ({ snow_report: { ...resort("x").snow_report!, new_snow_24h } });
+  const resorts = [
+    resort("apex-mountain", { cond_rating: "great", ...snow(7) }),
+    resort("blacktail", { cond_rating: "poor" }),
+    resort("manning-park", { cond_rating: "great", ...snow(6) }),
+    resort("snowbird", { cond_rating: "fair", ...snow(0) }),
+    resort("solitude", { cond_rating: "poor", ...snow(0) }),
+    resort("vail", { cond_rating: "poor" }),
+  ];
+  const scores = { "id-apex-mountain": light(44), "id-blacktail": light(6), "id-manning-park": light(51), "id-snowbird": light(81), "id-solitude": light(72), "id-vail": light(45) };
+  assert.deepEqual(gridCards(renderBrowse(t, resorts, featuredScores(scores))), [
+    { slug: "vail", verdict: "Snow Score 45 FAIR" }, // curated: Popular's own list still comes first
+    { slug: "snowbird", verdict: "Snow Score 81 GREAT" },
+    { slug: "solitude", verdict: "Snow Score 72 GOOD" },
+    { slug: "manning-park", verdict: "Snow Score 51 FAIR Conditions today: Great" },
+    { slug: "apex-mountain", verdict: "Snow Score 44 FAIR Conditions today: Great" },
+    { slug: "blacktail", verdict: "Snow Score 6 POOR" },
+  ]);
+  // No scores: the order and the words the page had before the score led.
+  assert.deepEqual(gridCards(renderBrowse(t, resorts, null)), [
+    { slug: "vail", verdict: "Conditions POOR" },
+    { slug: "apex-mountain", verdict: "Conditions GREAT" },
+    { slug: "manning-park", verdict: "Conditions GREAT" },
+    { slug: "snowbird", verdict: "Conditions FAIR" },
+    { slug: "blacktail", verdict: "Conditions POOR" },
+    { slug: "solitude", verdict: "Conditions POOR" },
+  ]);
+});
+
+test("in a mixed catalogue an unscored resort sorts in its own tier, behind the scored ones, then by new snow and name", (t) => {
+  const snow = (new_snow_24h: number | null) => ({ snow_report: { ...resort("x").snow_report!, new_snow_24h } });
+  const resorts = [
+    resort("no-verdict", { cond_rating: null, ...snow(9) }),
+    resort("unscored-good-dry", { cond_rating: "good", ...snow(null) }),
+    resort("unscored-good-b", { cond_rating: "good", ...snow(3) }),
+    resort("unscored-good-a", { cond_rating: "good", ...snow(3) }),
+    resort("tied-dry", { cond_rating: "great", ...snow(0) }),
+    resort("tied-deep", { cond_rating: "poor", ...snow(5) }),
+    resort("scored-fair", { cond_rating: "great" }),
+  ];
+  const html = renderBrowse(t, resorts, featuredScores({ "id-tied-dry": light(60), "id-tied-deep": light(60), "id-scored-fair": light(50) }));
+  assert.deepEqual(gridCards(html).map((card) => card.slug), ["tied-deep", "tied-dry", "unscored-good-a", "unscored-good-b", "unscored-good-dry", "scored-fair", "no-verdict"]);
+  // One scored resort is enough for the page's filters to be about the score; the unscored cards say Conditions themselves.
+  assert.equal(filterBasis(html), "Snow Score");
+  assert.equal(gridCards(html)[2].verdict, "Conditions GOOD");
+});
+
+test("the rating filters read the verdict, and nothing on the page reads the conditions rating in its place", () => {
+  // A static render cannot press a chip: the wiring is read from the source here,
+  // the rule is lib/headline-rating.test.ts, the clicks are tests/e2e/reliability-ux.spec.ts.
+  const source = readFileSync("components/browse/BrowsePage.tsx", "utf8");
+  assert.match(source, /if \(condFilter !== "all"\) list = list\.filter\(\(r\) => matchesHeadlineFilter\(headlines\.get\(r\.id\), condFilter\)\);/);
+  assert.match(source, /const headlines = useMemo\(\(\) => new Map\(resorts\.map\(\(r\) => \[r\.id, headlineRating\(r, scores\?\.\[r\.id\]\)\]\)\), \[resorts, scores\]\);/);
+  assert.match(source, /isFavorite, sort, headlines\]\);/, "the list is recomputed when the verdicts change");
+  assert.equal(source.match(/sort\(byBest\)/g)?.length, 1);
+  assert.equal(source.match(/return byBest\(a, b\);/g)?.length, 1, "Popular's tail is the same comparator");
+  // The only other read of the conditions rating is the strip badge's secondary fact.
+  assert.deepEqual([...source.matchAll(/\S*cond_rating\S*/g)].map((m) => m[0]), ["conditionsRating={resort.cond_rating}"]);
+  // The result count names the basis while "The Goods" is on.
+  assert.match(source, /Latest reports · \{filtered\.length\} of \{resorts\.length\}\{condFilter === "goods" \? ` · \$\{goodsFilterActive\(basis\)\}` : ""\}/);
+});
+
+test("the phone filter sheet speaks for the same basis as the page", () => {
+  // A native <dialog> in a portal: it renders in a browser only.
+  const source = readFileSync("components/browse/BrowsePage.tsx", "utf8");
+  const sheet = source.slice(source.indexOf("function FilterSheet("), source.indexOf("function AlertSignupBanner("));
+  assert.ok(sheet.length > 1000, "FilterSheet moved: update this test");
+  assert.match(source, /<FilterSheet\s+open=\{showFilterSheet\}[\s\S]*?\sbasis=\{basis\}[\s\S]*?\/>/);
+  assert.match(sheet, />\{headlineCaption\(basis\)\}<\/div>/);
+  assert.match(sheet, /<p id="goods-filter-hint"[^>]*>\{goodsFilterHint\(basis\)\}<\/p>/);
+  assert.match(sheet, /title=\{goodsFilterTitle\(basis\)\}/);
+  assert.match(sheet, /c === "all" \? anyRatingFilterLabel\(basis\) :/);
+  assert.match(sheet, /c === "all" \? undefined : ratingFilterTitle\(c, basis\)/);
+  assert.match(sheet, /title=\{sortTitle\(opt, basis\)\}/);
+  // No filter copy on the page is tied to one system.
+  assert.doesNotMatch(source, /Any Condition|Any Score|\bCONDITIONS_LABEL\b|\bSNOW_SCORE_LABEL\b/);
+});
+
+test("the analytics events keep their names and values: the chips changed meaning, not their strings", () => {
+  const source = readFileSync("components/browse/BrowsePage.tsx", "utf8");
+  assert.deepEqual([...source.matchAll(/\btrack(?:Filter|Search)\([^;]*\);/g)].map((m) => m[0]), [
+    "trackSearch(search.trim(), filtered.length);",
+    'trackFilter("state", stateFilter);',
+    'trackFilter("condition", condFilter);',
+    'trackFilter("fresh_snow", "true");',
+    'trackFilter("live_cams", "true");',
+  ]);
+  assert.equal(source.match(/\(\["all", "great", "good", "fair", "poor"\] as ConditionFilter\[\]\)/g)?.length, 2, "the sheet and the md+ row");
+  assert.match(source, /setCondFilter\(condFilter === "goods" \? "all" : "goods"\)/);
 });
 
 // ── app/page.tsx ─────────────────────────────────────────────

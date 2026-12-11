@@ -15,7 +15,7 @@ import { stageGuestLineup } from "@/components/auth/lineup-gate";
 import type { ResortWithData } from "@/lib/types";
 import type { RadarFrame } from "@/lib/weather-radar";
 import { pickFeatured } from "@/lib/featured-resorts";
-import { headlineBasis, headlineRating, type HeadlineScoreIndex } from "@/lib/headline-rating";
+import { compareHeadline, headlineBasis, headlineRating, matchesHeadlineFilter, type HeadlineFilter, type HeadlineKind, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import type { Quotable } from "@/lib/quotable";
 import { isModelEstimate } from "@/lib/snow-source";
 import type { PowderTickerRow } from "@/lib/powder-ticker";
@@ -26,7 +26,7 @@ import { HeadlineBadge } from "@/components/ui/Badge";
 // Shared with the 404 page, so it can't live in this "use client" module.
 import { POPULAR_RANK } from "@/lib/popular-resorts";
 import { isOffSeason } from "@/lib/map-utils";
-import { CONDITIONS_LABEL, GOODS_FILTER_ACTIVE, GOODS_FILTER_DESCRIPTION, GOODS_FILTER_HINT, GOODS_FILTER_TITLE, conditionFilterTitle } from "@/lib/rating-labels";
+import { SNOW_SCORES_UNAVAILABLE_NOTICE, anyRatingFilterLabel, bestSortTitle, goodsFilterActive, goodsFilterDescription, goodsFilterHint, goodsFilterTitle, headlineCaption, ratingFilterTitle } from "@/lib/rating-labels";
 import { trackSearch, trackFilter } from "@/lib/posthog";
 
 // MapLibre map — dynamic import, no SSR (requires window)
@@ -66,8 +66,11 @@ export interface FeaturedScores {
 
 type StateFilter = string;
 // "goods" is a one-tap shortcut for great OR good — the core "which resort has
-// the goods right now" job, surfaced as its own prominent chip.
-type ConditionFilter = "all" | "goods" | "great" | "good" | "fair" | "poor";
+// the goods right now" job, surfaced as its own prominent chip. The six values
+// filter on each resort's headline verdict (its Snow Score, or its conditions
+// rating when it has no usable score) and are also the analytics values, so
+// they keep their names.
+type ConditionFilter = HeadlineFilter;
 type SortOption = "popular" | "best" | "snow" | "name";
 
 const SORT_LABEL: Record<SortOption, string> = {
@@ -77,11 +80,18 @@ const SORT_LABEL: Record<SortOption, string> = {
   name:    "Name",
 };
 
-// ── Constants ────────────────────────────────────────────────────────────────
+/**
+ * What a sort puts first, as its button's tooltip, for the two whose label
+ * does not say: "Best" reads the page's headline rating, and "Snow" is the
+ * base depth, not the Snow Score.
+ */
+function sortTitle(sort: SortOption, basis: HeadlineKind): string | undefined {
+  if (sort === "best") return bestSortTitle(basis);
+  if (sort === "snow") return "Deepest base first";
+  return undefined;
+}
 
-const CONDITION_ORDER: Record<string, number> = {
-  great: 0, good: 1, fair: 2, poor: 3,
-};
+// ── Constants ────────────────────────────────────────────────────────────────
 
 /** Full-country state values (not US/CA abbreviations). */
 const SA_STATES = new Set(["Chile", "Argentina"]);
@@ -161,6 +171,7 @@ function FilterChip({
 function FilterSheet({
   open,
   onClose,
+  basis,
   condFilter,
   setCondFilter,
   freshSnow,
@@ -175,6 +186,8 @@ function FilterSheet({
 }: {
   open: boolean;
   onClose: () => void;
+  /** Which rating the page's filters read: the Snow Score, or the conditions rating when no resort is scored. */
+  basis: HeadlineKind;
   condFilter: ConditionFilter;
   setCondFilter: (c: ConditionFilter) => void;
   freshSnow: boolean;
@@ -198,25 +211,25 @@ function FilterSheet({
             <div className="w-10 h-1 bg-bark/40 rounded-full" />
           </div>
 
-          <div className="pc-eyebrow mb-2" style={{ color: "var(--pc-bark)" }}>{CONDITIONS_LABEL}</div>
+          <div className="pc-eyebrow mb-2" style={{ color: "var(--pc-bark)" }}>{headlineCaption(basis)}</div>
           {/* A phone has no hover for the chip's tooltip, so the sheet says it. */}
-          <p id="goods-filter-hint" className="text-bark text-xs mb-2">{GOODS_FILTER_HINT}</p>
+          <p id="goods-filter-hint" className="text-bark text-xs mb-2">{goodsFilterHint(basis)}</p>
           <div className="flex flex-wrap gap-2 mb-5">
             <FilterChip
               label="The Goods"
               icon={<Snowflake size={14} />}
               active={condFilter === "goods"}
               onClick={() => setCondFilter(condFilter === "goods" ? "all" : "goods")}
-              title={GOODS_FILTER_TITLE}
+              title={goodsFilterTitle(basis)}
               describedBy="goods-filter-hint"
             />
             {(["all", "great", "good", "fair", "poor"] as ConditionFilter[]).map((c) => (
               <FilterChip
                 key={c}
-                label={c === "all" ? "Any Condition" : c.charAt(0).toUpperCase() + c.slice(1)}
+                label={c === "all" ? anyRatingFilterLabel(basis) : c.charAt(0).toUpperCase() + c.slice(1)}
                 active={condFilter === c}
                 onClick={() => setCondFilter(condFilter === c ? "all" : c)}
-                title={c === "all" ? undefined : conditionFilterTitle(c)}
+                title={c === "all" ? undefined : ratingFilterTitle(c, basis)}
               />
             ))}
           </div>
@@ -233,7 +246,7 @@ function FilterSheet({
           <div className="pc-eyebrow mb-2" style={{ color: "var(--pc-bark)" }}>Sort by</div>
           <div className="flex flex-wrap gap-2 mb-6">
             {(["popular", "best", "snow", "name"] as SortOption[]).map((opt) => (
-              <FilterChip key={opt} label={SORT_LABEL[opt]} active={sort === opt} onClick={() => setSort(opt)} />
+              <FilterChip key={opt} label={SORT_LABEL[opt]} active={sort === opt} onClick={() => setSort(opt)} title={sortTitle(opt, basis)} />
             ))}
           </div>
 
@@ -495,6 +508,14 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
     (sort !== "popular" ? 1 : 0);
   const { user, isFavorite, toggle: toggleFav } = useFavorites();
 
+  // One verdict per resort for its card, the rating filters and the Best sort
+  // (lib/headline-rating.ts): the Snow Score, or the conditions rating for a
+  // resort with no usable score. `basis` is what the filters and their copy
+  // name: the Snow Score once any resort has one.
+  const scores = featured?.scores ?? null;
+  const basis = headlineBasis(scores);
+  const headlines = useMemo(() => new Map(resorts.map((r) => [r.id, headlineRating(r, scores?.[r.id])])), [resorts, scores]);
+
   // SA full-country labels first, then US/CA abbreviations alphabetically
   const availableStates = useMemo(() => {
     const states = [...new Set(resorts.map((r) => r.state))];
@@ -521,44 +542,34 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
     }
 
     if (stateFilter !== "All") list = list.filter((r) => r.state === stateFilter);
-    if (condFilter === "goods") {
-      list = list.filter((r) => r.cond_rating === "great" || r.cond_rating === "good");
-    } else if (condFilter !== "all") {
-      list = list.filter((r) => r.cond_rating === condFilter);
-    }
+    // "The Goods" and the four tier chips read the verdict's word, whichever
+    // system supplied it. Literal: a pre-season resort with a Good score stays
+    // in, under its caption.
+    if (condFilter !== "all") list = list.filter((r) => matchesHeadlineFilter(headlines.get(r.id), condFilter));
     if (hasLiveCams) list = list.filter((r) => r.cams.some((c) => c.is_active));
     if (freshSnow) list = list.filter((r) => (r.snow_report?.new_snow_24h ?? 0) >= 8);
     if (showFavoritesOnly) list = list.filter((r) => isFavorite(r.id));
 
+    // "Best": the headline verdict (tier, then a scored resort by its number,
+    // no verdict last), then 24h fresh snow desc so powder rises among equals,
+    // then name. With no scores this is the conditions-rating order it was.
+    const byBest = (a: ResortWithData, b: ResortWithData) =>
+      compareHeadline(headlines.get(a.id), headlines.get(b.id)) ||
+      (b.snow_report?.new_snow_24h ?? -1) - (a.snow_report?.new_snow_24h ?? -1) ||
+      a.name.localeCompare(b.name);
+
     if (sort === "popular") {
-      // Curated list first (in configured order), then the rest sorted
-      // by "best" (condition rank → 24h snow desc → name) as a tiebreaker.
+      // Curated list first (in configured order), then the rest by "best".
       list = [...list].sort((a, b) => {
         const aPop = POPULAR_RANK[a.slug];
         const bPop = POPULAR_RANK[b.slug];
         if (aPop != null && bPop != null) return aPop - bPop;
         if (aPop != null) return -1;
         if (bPop != null) return 1;
-        const condDiff =
-          (CONDITION_ORDER[a.cond_rating] ?? 99) - (CONDITION_ORDER[b.cond_rating] ?? 99);
-        if (condDiff !== 0) return condDiff;
-        const aSnow = a.snow_report?.new_snow_24h ?? -1;
-        const bSnow = b.snow_report?.new_snow_24h ?? -1;
-        if (aSnow !== bSnow) return bSnow - aSnow;
-        return a.name.localeCompare(b.name);
+        return byBest(a, b);
       });
     } else if (sort === "best") {
-      // Condition rank first (great → poor, unknown last),
-      // tiebreak by 24h fresh snow desc so powder rises inside each tier.
-      list = [...list].sort((a, b) => {
-        const condDiff =
-          (CONDITION_ORDER[a.cond_rating] ?? 99) - (CONDITION_ORDER[b.cond_rating] ?? 99);
-        if (condDiff !== 0) return condDiff;
-        const aSnow = a.snow_report?.new_snow_24h ?? -1;
-        const bSnow = b.snow_report?.new_snow_24h ?? -1;
-        if (aSnow !== bSnow) return bSnow - aSnow;
-        return a.name.localeCompare(b.name);
-      });
+      list = [...list].sort(byBest);
     } else if (sort === "snow") {
       list = [...list].sort(
         (a, b) => (b.snow_report?.base_depth ?? -1) - (a.snow_report?.base_depth ?? -1)
@@ -568,7 +579,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
     }
 
     return list;
-  }, [resorts, fuse, search, stateFilter, condFilter, hasLiveCams, freshSnow, showFavoritesOnly, isFavorite, sort]);
+  }, [resorts, fuse, search, stateFilter, condFilter, hasLiveCams, freshSnow, showFavoritesOnly, isFavorite, sort, headlines]);
 
   const handleClearSearch = useCallback(() => setSearch(""), []);
 
@@ -672,7 +683,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
           {/* What "The Goods" means, for both chips below: referenced by
               aria-describedby, so it is announced with the chip and never read
               in browse order. */}
-          <p id="goods-filter-desc" hidden>{GOODS_FILTER_DESCRIPTION}</p>
+          <p id="goods-filter-desc" hidden>{goodsFilterDescription(basis)}</p>
 
           {/* Mobile: single compact row — state, The Goods, everything else in the sheet */}
           <div className="flex md:hidden items-center gap-2">
@@ -693,7 +704,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
               icon={<Snowflake size={14} />}
               active={condFilter === "goods"}
               onClick={() => setCondFilter(condFilter === "goods" ? "all" : "goods")}
-              title={GOODS_FILTER_TITLE}
+              title={goodsFilterTitle(basis)}
               describedBy="goods-filter-desc"
             />
             <button
@@ -741,28 +752,29 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
 
             <span className="w-px h-5 bg-bark/40 mx-1 hidden sm:block" />
 
-            {/* Condition filters — "The Goods" (great+good) is the headline
+            {/* Rating filters — "The Goods" (great+good) is the headline
                 one-tap shortcut for the core user job, then the granular
-                rating chips. They filter on the conditions rating, not the
-                Snow Score the strip below ranks on, so the row says so. */}
+                rating chips. They filter on each resort's headline verdict,
+                the same rating its card shows, and the row names it: "Snow
+                Score", or "Conditions" when no resort is scored. */}
             <span className="inline-flex items-center gap-2">
-              <span className="pc-eyebrow" style={{ fontSize: 10 }}>{CONDITIONS_LABEL}</span>
+              <span className="pc-eyebrow" style={{ fontSize: 10 }} data-testid="rating-filter-basis">{headlineCaption(basis)}</span>
               <FilterChip
                 label="The Goods"
                 icon={<Snowflake size={14} />}
                 active={condFilter === "goods"}
                 onClick={() => setCondFilter(condFilter === "goods" ? "all" : "goods")}
-                title={GOODS_FILTER_TITLE}
+                title={goodsFilterTitle(basis)}
                 describedBy="goods-filter-desc"
               />
             </span>
             {(["all", "great", "good", "fair", "poor"] as ConditionFilter[]).map((c) => (
               <FilterChip
                 key={c}
-                label={c === "all" ? "Any Condition" : c.charAt(0).toUpperCase() + c.slice(1)}
+                label={c === "all" ? anyRatingFilterLabel(basis) : c.charAt(0).toUpperCase() + c.slice(1)}
                 active={condFilter === c}
                 onClick={() => setCondFilter(condFilter === c ? "all" : c)}
-                title={c === "all" ? undefined : conditionFilterTitle(c)}
+                title={c === "all" ? undefined : ratingFilterTitle(c, basis)}
               />
             ))}
 
@@ -797,6 +809,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
                       ? "bg-ink border-ink text-cream-50"
                       : "border-bark text-ink hover:border-ink hover:bg-cream-50"
                   }`}
+                  title={sortTitle(opt, basis)}
                 >
                   {SORT_LABEL[opt]}
                 </button>
@@ -822,6 +835,13 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
 
       {/* ── Body ──────────────────────────────────────────────── */}
       <div className="max-w-screen-2xl mx-auto flex flex-col px-4 py-5 md:py-8 md:px-8">
+        {/* No resort has a usable Snow Score (the index was unreadable or
+            empty): every chip, filter and sort above and below is on the
+            labelled conditions rating, and this line, right under the filter
+            bar at every width, says why. */}
+        {basis === "conditions" && resorts.length > 0 && (
+          <p className="order-first mb-5 text-sm text-bark" data-testid="snow-scores-unavailable">{SNOW_SCORES_UNAVAILABLE_NOTICE}</p>
+        )}
         <div className="order-last mt-8 md:order-first md:mt-0">
         <SouthernSeasonBanner
           saCount={saCount}
@@ -850,7 +870,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
         <div className="flex items-end justify-between gap-4 mb-5 md:mb-8 flex-wrap">
           <div>
             <div className="pc-eyebrow mb-1" style={{ color: "var(--pc-bark)" }}>
-              Latest reports · {filtered.length} of {resorts.length}{condFilter === "goods" ? ` · ${GOODS_FILTER_ACTIVE}` : ""}
+              Latest reports · {filtered.length} of {resorts.length}{condFilter === "goods" ? ` · ${goodsFilterActive(basis)}` : ""}
             </div>
             <h2 className="font-display font-black text-3xl md:text-6xl text-ink leading-[0.95] tracking-[-0.02em]">
               Today&apos;s <em className="text-alpen italic font-bold">conditions</em>.
@@ -886,6 +906,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
                     >
                       <SummitResortCard
                         resort={resort}
+                        score={scores?.[resort.id]}
                         favorited={isFavorite(resort.id)}
                         onToggleFavorite={user ? () => toggleFav(resort.id) : () => {
                           const staged = stageGuestLineup(
@@ -960,6 +981,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
       <FilterSheet
         open={showFilterSheet}
         onClose={() => setShowFilterSheet(false)}
+        basis={basis}
         condFilter={condFilter}
         setCondFilter={setCondFilter}
         freshSnow={freshSnow}
