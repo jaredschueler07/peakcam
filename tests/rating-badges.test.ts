@@ -268,7 +268,7 @@ function scoreDoc(rating: ConditionRating, score: number): ResortScoreHistoryPub
       tagline: `On 2026-12-08, Snowbird's PeakCam Snow Score is ${score} of 100 (${rating}).`,
       components: { depthVsNormal: component, recentSnow7d: component, forecast7d: component, snowQuality: component, operatingStatus: component },
       scoredBy: "algorithmic",
-      version: "score-v1",
+      version: "score-v2",
     },
     history: [],
     days: 30,
@@ -276,7 +276,7 @@ function scoreDoc(rating: ConditionRating, score: number): ResortScoreHistoryPub
     ladder: { great: 75, good: 55, fair: 35 },
     sentence: "",
     scoredBy: "algorithmic",
-    version: "score-v1",
+    version: "score-v2",
     methodologyUrl: "https://www.peakcam.io/methodology#score",
   } as unknown as ResortScoreHistoryPublic;
 }
@@ -285,6 +285,21 @@ test("the Snow Score chip sits beside its name and its tooltip names the score",
   const html = renderToStaticMarkup(createElement(ScoreCard, { doc: scoreDoc("great", 78), resortName: "Snowbird" }));
   assert.match(html, /<span class="pc-eyebrow"[^>]*>PeakCam Snow Score<\/span><span [^>]*data-testid="score-rating"[^>]*>great<\/span>/);
   assert.match(html, /data-testid="score-rating" title="PeakCam Snow Score 78 of 100 \(great\), as of 2026-12-08\. /);
+});
+
+test("a score held by the thin-base limit explains itself under its components; a plain sum adds no line", () => {
+  const doc = scoreDoc("fair", 54);
+  doc.today!.cap = { max: 54, uncapped: 61, reason: "the base is under 12 in." };
+  const held = renderToStaticMarkup(createElement(ScoreCard, { doc, resortName: "Snowbird" }));
+  const line = held.match(/<p[^>]*data-testid="score-cap"[^>]*>([\s\S]*?)<\/p>/);
+  assert.ok(line, "no line on the card");
+  assert.equal(visibleText(line[1]), "These add to 61. The score stops at 54 because the base is under 12 in.");
+  assert.ok(held.indexOf('data-testid="score-components"') < held.indexOf('data-testid="score-cap"'), "the sum follows the parts it adds");
+  for (const cap of [null, undefined]) {
+    const plain = scoreDoc("great", 78);
+    plain.today!.cap = cap as null;
+    assert.doesNotMatch(renderToStaticMarkup(createElement(ScoreCard, { doc: plain, resortName: "Snowbird" })), /score-cap/);
+  }
 });
 
 /** The card's line about the conditions rating as a reader sees it, or null when the card prints none. */

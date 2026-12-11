@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import MethodologyPage from "../app/methodology/page";
 import { RATING_RULE_COPY } from "../lib/conditions-engine";
 import { CONDITIONS_LABEL, SNOW_SCORE_LABEL, conditionsTodayText, headlineStatusText } from "../lib/rating-labels";
+import { THIN_BASE_IN, THIN_BASE_MAX_SCORE } from "../lib/score";
 import { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN } from "../lib/resort-copy";
 
 // /methodology is the published rule. lib/conditions-engine.test.ts pins
@@ -134,6 +135,14 @@ test("/methodology#headline says which rating leads, when the other stands in, a
   has(text, "no usable Snow Score, meaning none from the last three days that was computed with a snow report to read.");
   has(text, "In the resort's local warm half of the year an off-season chip replaces both.");
   has(text, "In the API, headline says which rating leads for a resort and carries its word. The Snow Score is score; the conditions rating is rating on a list row and snow.rating on the resort document.");
+});
+
+test("/methodology#score publishes the thin-base limit with the formula's own numbers", () => {
+  const text = pageText();
+  has(text, "Five components add up to it, up to the thin-base limit below,");
+  has(text, `A base under ${THIN_BASE_IN} inches holds the score at ${THIN_BASE_MAX_SCORE}, the top of fair, whatever the components add up to.`);
+  has(text, "A storm is no exception: a day the conditions rating calls great can still read fair here while the base is thin.");
+  has(text, "A resort with no base depth on file is not limited.");
 });
 
 test("/methodology#status says recommendableToday never reads the Snow Score", () => {

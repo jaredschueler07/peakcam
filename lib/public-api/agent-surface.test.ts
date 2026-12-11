@@ -309,6 +309,7 @@ test("the agent guides say which rating to lead with, when the score is computed
   // The NLWeb wrapper's own `score` is a match rank; one clause keeps it from being read as a Snow Score.
   assert.match(llms, /Each result's `score` there is NLWeb's match rank \(100 or 90\), not a Snow Score\./);
   // The release is announced where the deprecation policy says additions are announced.
+  assert.match(llms, /^- Also added 2026-12-10 \(API 1\.4\.0\), nothing renamed or removed: `cap` \(`max`, `uncapped`, `reason`, or null\) on a resort's Snow Score\. It comes with a formula change, `score-v2`/m);
   assert.match(llms, /^- Added 2026-12-10 \(API 1\.3\.0\), nothing renamed or removed: `headline` \(`system`, `rating`, `score`, `date`\) on every resort row, on the resort document and at the top level of the conditions document/m);
   assert.match(llms, /`rating`, `snow\.rating`, `score` and `recommendableToday` keep their values and meaning/);
 

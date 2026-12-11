@@ -2,7 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Cam, ResortScoreRow, ResortWithData, SnowReport } from "@/lib/types";
 import { ResortLightSchema, ResortSchema, ResortScoreHistorySchema, ResortScoreSchema, SnowReportListSchema } from "./schema";
-import { rankPowder, serializeResort, serializeResortLight, serializeResortList, serializeScore } from "./serialize";
+import { rankPowder, serializeResort, serializeResortLight, serializeResortList, serializeScore, serializeScoreLight } from "./serialize";
+import { THIN_BASE_IN, THIN_BASE_MAX_SCORE } from "@/lib/score";
+import { buildOpenApiDocument } from "./openapi";
+import { buildLlmsFull } from "./llms-full";
+import { buildJsonSchemas } from "./json-schemas";
 import { buildScoreDocument, rankByScore, scoreLeaders, serializeSnowReportList } from "./score";
 import { resortMarkdown } from "./markdown-page";
 
@@ -48,7 +52,7 @@ test("serializeScore: parses, recomputes a missing rating from the ladder, carri
   assert.equal(doc.score, 82);
   assert.equal(doc.rating, "great");
   assert.equal(doc.scoredBy, "algorithmic");
-  assert.equal(doc.version, "score-v1");
+  assert.equal(doc.version, "score-v2");
   assert.match(doc.tagline, /^As of Dec 20, Alta's PeakCam Snow Score is 82 of 100 \(great\): snow quality 15 of 15, operating status 10 of 10, depth vs normal 26\.9 of 30, /);
   assert.equal(doc.components.forecast7d.source, "model");
   // audit #5: every component carries the shared sourceKind beside its own source word; the stored row is not rewritten.
@@ -63,6 +67,29 @@ test("serializeScore: parses, recomputes a missing rating from the ladder, carri
   const unrated = ResortScoreSchema.parse(serializeScore(resort(), { ...ROW, score: "61" as unknown as number, rating: null }));
   assert.equal(unrated.score, 61);
   assert.equal(unrated.rating, "good");
+});
+
+test("a score the thin-base limit held carries `cap` and says so in its tagline; every other score has cap null", () => {
+  assert.equal(serializeScore(resort(), ROW).cap, null);
+  const thin = { ...COMPONENTS, depthVsNormal: { ...COMPONENTS.depthVsNormal, basis: "snowpack 118% of the station's 1991–2020 median for today (SNOTEL), base 11 in." } };
+  const held = ResortScoreSchema.parse(serializeScore(resort(), { ...ROW, score: 54, rating: "fair", components: thin }));
+  assert.deepEqual(held.cap, { max: 54, uncapped: 82, reason: "the base is under 12 in." });
+  assert.match(held.tagline, /^As of Dec 20, Alta's PeakCam Snow Score is 54 of 100 \(fair\), held there because the base is under 12 in\.: snow quality 15 of 15, /);
+  // The document's sentence and the list row agree with it.
+  const doc = ResortScoreHistorySchema.parse(buildScoreDocument(resort(), { today: { ...ROW, score: 54, rating: "fair", components: thin }, history: [] }, { now: NOW }));
+  assert.equal(doc.sentence, held.tagline);
+  assert.deepEqual(serializeScoreLight({ ...ROW, score: 54, rating: "fair", components: thin }), { date: "2026-12-20", score: 54, rating: "fair" });
+});
+
+test("the published texts quote the limit's own numbers", () => {
+  // The descriptions spell the numbers out, as they do the ladder's; this is the tie to lib/score.ts.
+  const openapi = JSON.stringify(buildOpenApiDocument());
+  for (const [name, text] of [["openapi", openapi], ["llms-full", buildLlmsFull()]] as const) {
+    assert.ok(text.includes(`a base under ${THIN_BASE_IN} in holds`) || text.includes(`A base under ${THIN_BASE_IN} in holds`), name);
+    assert.ok(text.includes(`at ${THIN_BASE_MAX_SCORE}`), name);
+  }
+  const files = buildJsonSchemas() as Record<string, { description?: string }>;
+  assert.match(files["score-cap"].description ?? "", new RegExp(`under ${THIN_BASE_IN} in holds the score at ${THIN_BASE_MAX_SCORE}`));
 });
 
 test("score on the resort document: present and null when the index is served, absent when it is not", () => {
@@ -180,7 +207,7 @@ test("snow-report list: sort by score, new snow or base, a state filter, and a d
 
 test("the markdown alternate carries the score tagline and the components link when the document has a score", () => {
   const withScore = resortMarkdown(serializeResort(resort(), { now: NOW, score: ROW }), { now: NOW });
-  assert.match(withScore, /\nSnow Score: As of Dec 20, Alta's PeakCam Snow Score is 82 of 100 \(great\): .* Algorithmic, formula score-v1; components and 30-day history at https:\/\/www\.peakcam\.io\/api\/v1\/resorts\/alta\/score-components\.\n/);
+  assert.match(withScore, /\nSnow Score: As of Dec 20, Alta's PeakCam Snow Score is 82 of 100 \(great\): .* Algorithmic, formula score-v2; components and 30-day history at https:\/\/www\.peakcam\.io\/api\/v1\/resorts\/alta\/score-components\.\n/);
   const without = resortMarkdown(serializeResort(resort(), { now: NOW, score: null }), { now: NOW });
   assert.ok(!without.includes("Snow Score:"));
 });

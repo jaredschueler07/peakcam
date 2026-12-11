@@ -212,6 +212,11 @@ export function ScoreCard({ doc, resortName, conditionsRating = null }: ScoreCar
                 );
               })}
             </ul>
+            {today.cap && (
+              <p className="mt-3 text-[13px] leading-snug text-ink" data-testid="score-cap">
+                These add to {today.cap.uncapped}. The score stops at {today.cap.max} because {today.cap.reason}
+              </p>
+            )}
             <p className="mt-3 text-[12px] text-bark">
               Algorithmic, formula {today.version}: great ≥ {doc.ladder.great}, good ≥ {doc.ladder.good}, fair ≥ {doc.ladder.fair}.{" "}
               <Link href="/methodology#score" className="underline underline-offset-2 hover:text-ink">

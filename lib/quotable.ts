@@ -458,6 +458,8 @@ export interface ScoreSentenceInput {
   score: number;
   rating: string;
   components: Record<string, { points: number; max: number; source: string }>;
+  /** Set when a limit held the score below what the components add to (lib/score.ts scoreCap). */
+  cap?: { reason: string } | null;
 }
 
 const SCORE_CLAUSE_LABELS: Record<string, string> = {
@@ -473,7 +475,9 @@ const SCORE_CLAUSE_LABELS: Record<string, string> = {
  * (good): depth vs normal 24 of 30, 7-day snow 17 of 25, 7-day forecast 10
  * of 20, snow quality 12 of 15, operating status 10 of 10." Dated by the
  * score's own day, never the render; components with nothing behind them
- * are left out rather than printed as zero.
+ * are left out rather than printed as zero. A score the thin-base limit held
+ * says so before the components, whose points add to more: "… is 54 of 100
+ * (fair), held there because the base is under 12 in.: depth vs normal …".
  */
 export function scoreSentence(resort: Pick<ResortWithData, "name" | "slug">, score: ScoreSentenceInput): Quotable {
   const clauses = Object.entries(score.components)
@@ -483,7 +487,7 @@ export function scoreSentence(resort: Pick<ResortWithData, "name" | "slug">, sco
   const segments: QuotableSegment[] = [
     { text: `As of ${formatOpeningDate(score.date)}, ` },
     { text: resort.name, href: `/resorts/${resort.slug}` },
-    { text: `'s PeakCam Snow Score is ${score.score} of 100 (${score.rating})` },
+    { text: `'s PeakCam Snow Score is ${score.score} of 100 (${score.rating})${score.cap ? `, held there because ${score.cap.reason}` : ""}` },
   ];
   segments.push({ text: clauses.length ? `: ${clauses.join(", ")}.` : "; no component has data behind it yet." });
   return finish(null, segments);

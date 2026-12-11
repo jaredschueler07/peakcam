@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { RATING_RULE_COPY, RATING_THRESHOLDS } from "@/lib/conditions-engine";
 import { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN } from "@/lib/resort-copy";
+import { THIN_BASE_IN, THIN_BASE_MAX_SCORE } from "@/lib/score";
 import { SITE_URL } from "@/lib/site";
 
 const PAGE_URL = `${SITE_URL}/methodology`;
@@ -302,7 +303,7 @@ export default function MethodologyPage() {
           formula and computed twice a day, the evening score replacing the morning&apos;s. It is
           algorithmic: no editor touches it, and every score row and API
           document says so (<code className="font-mono text-[13px]">scoredBy: &quot;algorithmic&quot;</code>).
-          Five components add up to it, and each one carries the points it earned, its maximum, a
+          Five components add up to it, up to the thin-base limit below, and each one carries the points it earned, its maximum, a
           one-line basis you can quote and the source it rests on, so &ldquo;why 72&rdquo; is always
           answerable on the resort page and in the API (
           <code className="font-mono text-[13px]">/api/v1/resorts/&#123;slug&#125;/score-components</code>).
@@ -343,6 +344,15 @@ export default function MethodologyPage() {
             say why it is not higher.
           </li>
         </ul>
+        <p className="mb-4">
+          <strong>The thin-base limit.</strong> A base under {THIN_BASE_IN} inches holds the score at{" "}
+          {THIN_BASE_MAX_SCORE}, the top of fair, whatever the components add up to. Percent of normal
+          compares a date with the same date in other years, so in early December a resort can be well
+          ahead of normal with very little snow on the ground; the limit keeps that from reading as good
+          skiing. A storm is no exception: a day the conditions rating calls great can still read fair
+          here while the base is thin. The components keep their points, and the resort page and the API
+          both say when the limit applied. A resort with no base depth on file is not limited.
+        </p>
         <p className="mb-4">
           The score&apos;s four-tier label uses the same words as the conditions rating, cut at fixed
           points: <strong>great</strong> at 75 and above, <strong>good</strong> at 55, <strong>fair</strong> at 35,

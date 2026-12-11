@@ -18,6 +18,13 @@
 //   operatingStatus  10  the P6 derived status: OPEN full, PRE_SEASON and
 //                        CLOSED_TODAY half, OFF_SEASON and UNKNOWN none
 //
+// One limit sits on top of the sum (score-v2, 2026-12-10): a base under
+// THIN_BASE_IN holds the score at the top of the fair band. The components
+// measure a season against itself and the weather around it, so 137 % of
+// normal in early December, or a big forecast, could call 2 in of snow
+// "good". The components keep their points; scoreCap() says when the limit
+// bit and what they add to without it.
+//
 // The scales are anchored on lib/conditions-engine.ts RATING_THRESHOLDS so
 // the score and the four-tier rating agree on what counts as a lot of snow:
 // 6 in in 24 h (the engine's "great" line) is half marks for recent snow and
@@ -38,7 +45,7 @@ import type { ResortStatus } from "./conditions-contract";
 import { SNOW_DAY_MIN_IN, addDays, daysBetween, deriveNewSnow, normalizeRows, type DailyRow } from "./snow-history";
 import type { ConditionRating } from "./types";
 
-export const SCORE_VERSION = "score-v1";
+export const SCORE_VERSION = "score-v2";
 export const SCORED_BY = "algorithmic" as const;
 /** Days of history the sparkline and the score-components document carry. */
 export const SCORE_HISTORY_DAYS = 30;
@@ -64,6 +71,18 @@ export const SCORE_COMPONENT_LABELS: Record<ScoreComponentId, string> = {
 
 /** Score at or above each cutoff earns the label; below `fair` is `poor`. */
 export const SCORE_RATING_LADDER = { great: 75, good: 55, fair: 35 } as const;
+
+/**
+ * A base under this many inches cannot score better than fair. It is the
+ * engine's own line: below it, two inches of new snow do not lift the
+ * conditions rating out of poor. Unlike that rating's "great", there is no
+ * exception for a big storm: ten inches on bare ground is still a thin base.
+ */
+export const THIN_BASE_IN = RATING_THRESHOLDS.fair.earlySeasonMinDepth;
+/** The most a thin base can score: the top of the fair band. */
+export const THIN_BASE_MAX_SCORE = SCORE_RATING_LADDER.good - 1;
+/** Why a score was held, as a clause: "held there because …". */
+export const THIN_BASE_REASON = `the base is under ${THIN_BASE_IN} in.`;
 
 export type ScoreSource = "snotel" | "model" | "operator" | "profile" | "derived" | "none";
 /** Where a snow report's numbers come from, as the depth and recent-snow components label them. */
@@ -347,6 +366,38 @@ export function scoreRating(score: number): ConditionRating {
   return "poor";
 }
 
+/** What the components add to, as a whole score: the score before the thin-base limit. */
+function componentTotal(components: ScoreComponents): number {
+  const sum = SCORE_COMPONENT_IDS.reduce((s, id) => s + components[id].points, 0);
+  return Math.max(0, Math.min(100, Math.round(sum)));
+}
+
+/** True when the report's base is known and too thin to score better than fair. An unknown base is not a thin one. */
+export function isThinBase(d: ScoreInput["depth"]): boolean {
+  // Rounded as the basis prints it, so "base 12 in." is never called under 12.
+  return d.source !== "none" && d.baseDepthIn != null && round1(d.baseDepthIn) < THIN_BASE_IN;
+}
+
+export interface ScoreCap {
+  /** The limit the score was held at. */
+  max: number;
+  /** What the components add to without it. */
+  uncapped: number;
+  /** A clause: "the base is under 12 in." */
+  reason: string;
+}
+
+/**
+ * The limit that held a score, or null when the score is the plain sum.
+ * Derived from a stored row, not stored in it: the thin-base limit is the only
+ * thing that can leave a score at THIN_BASE_MAX_SCORE under a larger sum. Any
+ * other gap (a row with a component missing) is not explained here.
+ */
+export function scoreCap(score: number, components: ScoreComponents): ScoreCap | null {
+  const uncapped = componentTotal(components);
+  return score === THIN_BASE_MAX_SCORE && uncapped > score ? { max: THIN_BASE_MAX_SCORE, uncapped, reason: THIN_BASE_REASON } : null;
+}
+
 export function computeScore(input: ScoreInput): ScoreResult {
   const components: ScoreComponents = {
     depthVsNormal: depthComponent(input.depth),
@@ -355,8 +406,8 @@ export function computeScore(input: ScoreInput): ScoreResult {
     snowQuality: snowQualityComponent(input.quality, input.recent, input.depth),
     operatingStatus: statusComponent(input.status),
   };
-  const sum = SCORE_COMPONENT_IDS.reduce((s, id) => s + components[id].points, 0);
-  const score = Math.max(0, Math.min(100, Math.round(sum)));
+  const total = componentTotal(components);
+  const score = isThinBase(input.depth) ? Math.min(total, THIN_BASE_MAX_SCORE) : total;
   return { date: input.date, score, rating: scoreRating(score), components, scoredBy: SCORED_BY, version: SCORE_VERSION };
 }
 

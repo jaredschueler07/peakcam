@@ -1341,6 +1341,16 @@ test("get_score returns today's score with components, the 30-day history and a 
   assert.match(text(bad), /did you mean/i);
 });
 
+test("get_score says what held a score on a thin base, and adds no such line to a plain one", async () => {
+  const base = catalog();
+  const id = base.resorts.find((r) => r.slug === "alta")!.id;
+  const data = fixtureData({ catalog: async () => ({ ...base, scores: { ...base.scores, [id]: { ...base.scores![id], score: 54, rating: "fair" as const } } }) });
+  const held = text(await callWith(data, "get_score", { slug: "alta" }));
+  assert.match(held, /^# Alta Snow Score: 54 of 100 \(fair\)/);
+  assert.match(held, /\nThe points add to 82; the score stops at 54 because the base is under 12 in\.\n/);
+  assert.doesNotMatch(text(await call("get_score", { slug: "alta" })), /the score stops at/);
+});
+
 test("get_score on a data source without scoreHistory answers available: false without throwing", async () => {
   const tools = buildTools(fixtureData({ scoreHistory: undefined, catalog: async () => ({ ...catalog(), scores: undefined }) }));
   const tool = tools.find((t) => t.name === "get_score")!;
