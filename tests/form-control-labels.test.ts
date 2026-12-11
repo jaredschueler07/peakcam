@@ -156,3 +156,33 @@ test("the detailed report names its four chip groups and labels the notes field"
   assert.ok(html.includes(`<textarea id="${label[1]}"`), "the label points at the textarea");
   assert.doesNotMatch(html, /text-bark\/75/, "the hint is not dimmed below 4.5:1");
 });
+
+test("the two rider-report cards share a page without sharing an id", () => {
+  const html = renderToStaticMarkup(createElement(ConditionVoter, { resortId: "r", resortSlug: "alta", liveConditions: null }))
+    + renderToStaticMarkup(createElement(UserConditionsForm, { resortId: "r", resortSlug: "alta" }));
+  const ids = [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(ids.length, 7, "two vote captions, four report captions and the notes field");
+  assert.equal(new Set(ids).size, ids.length, ids.join(", "));
+});
+
+// ── Ids in server-rendered next/dynamic components ─────────────────────────
+
+/** The module files a source loads with `next/dynamic` and still renders on the server. */
+function serverRenderedDynamicImports(file: string): string[] {
+  const source = withoutComments(readFileSync(file, "utf8"));
+  return [...source.matchAll(/\bdynamic\(\s*\(\)\s*=>\s*import\("([^"]+)"\)/g)].flatMap((call) => {
+    // To the end of this call: the options object, when there is one, closes it.
+    const rest = source.slice(call.index, source.indexOf(");\n", call.index));
+    if (/ssr:\s*false/.test(rest)) return [];
+    const path = call[1].startsWith("@/") ? call[1].slice(2) : join(file, "..", call[1]);
+    return [`${path}.tsx`];
+  });
+}
+
+test("a component next/dynamic renders on the server takes no id from useId()", () => {
+  // next/dynamic puts a preload node beside the component on the server only, so useId() counts
+  // differently there and the browser reports a hydration mismatch on every id it made.
+  const loaded = [...tsxFiles("app"), ...tsxFiles("components")].flatMap(serverRenderedDynamicImports);
+  for (const expected of ["components/resort/ConditionVoter.tsx", "components/resort/UserConditionsForm.tsx"]) assert.ok(loaded.includes(expected), `the scan no longer sees ${expected}`);
+  assert.deepEqual(loaded.filter((path) => /\buseId\(/.test(withoutComments(readFileSync(path, "utf8")))), []);
+});

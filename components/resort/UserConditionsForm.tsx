@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useId } from "react";
+import { useState, useEffect } from "react";
 import {
   CloudSnow,
   CheckCircle2,
@@ -67,8 +67,10 @@ function OptionRow<T extends string>({
   onSelect: (v: T) => void;
 }) {
   // The caption names the chip group and aria-pressed carries the selection,
-  // which was colour-only before.
-  const labelId = useId();
+  // which was colour-only before. The id is fixed, not useId(): the resort
+  // page loads this form with next/dynamic, where the server and the browser
+  // generate different ids.
+  const labelId = `rider-report-${label.toLowerCase().replace(/\W+/g, "-")}`;
   return (
     <div className="mb-3">
       <p id={labelId} className="text-bark text-xs font-medium mb-2">{label}</p>
@@ -118,7 +120,6 @@ export function UserConditionsForm({ resortId, resortSlug, onSubmitted }: Props)
   const [wind, setWind] = useState<UserWind | null>(null);
   const [trail, setTrail] = useState<UserTrailConditions | null>(null);
   const [notes, setNotes] = useState("");
-  const notesId = useId();
 
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -238,9 +239,9 @@ export function UserConditionsForm({ resortId, resortSlug, onSubmitted }: Props)
             <div className="mb-4 mt-1">
               {/* A real label: the placeholder alone gave the field no name. The
                   hint is full-strength bark; at 75 % it was under 4.5:1. */}
-              <label htmlFor={notesId} className="block text-bark text-xs font-medium mb-2">Notes (optional)</label>
+              <label htmlFor="rider-report-notes" className="block text-bark text-xs font-medium mb-2">Notes (optional)</label>
               <textarea
-                id={notesId}
+                id="rider-report-notes"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value.slice(0, 500))}
                 placeholder="Anything else riders should know? (e.g. grooming quality, hazards, lift lines)"
