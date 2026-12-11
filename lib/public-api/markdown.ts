@@ -19,7 +19,8 @@ import type {
   SnowPublic,
   Station,
 } from "./schema";
-import { CONDITIONS_RATING_LABEL } from "@/lib/rating-labels";
+import { headlineLines, leadingScore } from "./headline-text";
+import { CONDITIONS_RATING_LABEL, CONDITIONS_TODAY_LABEL } from "@/lib/rating-labels";
 import { camElevationText } from "@/lib/cam-name";
 import { pctOfNormalNullText } from "@/lib/resort-copy";
 
@@ -133,7 +134,8 @@ export function snowProvenance(snow: SnowPublic): string {
   return `Latest report: ${sourceLabel(snow.source)}${station ? `, station ${station}` : ""}, ${formatInstant(snow.reportedAt)}.`;
 }
 
-export function snowSection(snow: SnowPublic | null): string[] {
+/** `ratingLabel` names the conditions rating's row: "Conditions today" where a Snow Score leads the document. */
+export function snowSection(snow: SnowPublic | null, ratingLabel: string = CONDITIONS_RATING_LABEL): string[] {
   if (!snow) return ["No snow report on file for this resort."];
   const rows: Array<[string, string]> = [
     ["New snow 24 h", formatMeasurement(snow.newSnow24h)],
@@ -144,7 +146,7 @@ export function snowSection(snow: SnowPublic | null): string[] {
     ["SWE % of normal", snow.pctOfNormal.value == null ? pctOfNormalNullText(snow.pctOfNormalStatus, "n/a") : formatMeasurement(snow.pctOfNormal)],
     ["7-day SWE trend", snow.trend7d.value ?? "n/a"],
     ["Outlook", snow.outlook ? snow.outlook.replace(/_/g, " ") : "n/a"],
-    [CONDITIONS_RATING_LABEL, snow.rating ?? "n/a"],
+    [ratingLabel, snow.rating ?? "n/a"],
   ];
   const lines = [snowProvenance(snow), "", "| Metric | Value |", "| --- | --- |", ...rows.map(([k, v]) => `| ${k} | ${v} |`)];
   if (snow.tags.length) lines.push("", `Tags: ${snow.tags.join(", ")}`);
@@ -189,16 +191,18 @@ export interface ResortMarkdownOptions {
 
 /**
  * The compact markdown report for one resort, built from `serializeResort()`
- * output. Heading, where it is, season status, the snow table with its
- * provenance sentence, the cams, and the attribution footer.
+ * output. Heading, the headline rating, where it is, season status, the snow
+ * table with its provenance sentence, the cams, and the attribution footer.
  */
 export function resortMarkdown(resort: ResortPublic, options: ResortMarkdownOptions = {}): string {
   const { maxCams = 12, cams = "list" } = options;
   const live = resort.cams.filter((c) => c.live === true).length;
   const base = resort.location.baseElevationFt != null ? ` · base ${resort.location.baseElevationFt.toLocaleString("en-US")} ft` : "";
+  const headline = headlineLines(resort);
   const lines: string[] = [
     `# ${resort.name} snow report`,
     "",
+    ...(headline.length ? [...headline, ""] : []),
     `${resort.location.region}, ${resort.location.state}, ${resort.location.country}${base}`,
     `Season: ${seasonSummary(resort.season)}`,
     `PeakCam page (cite this): ${resort.canonicalUrl}`,
@@ -206,7 +210,7 @@ export function resortMarkdown(resort: ResortPublic, options: ResortMarkdownOpti
     "",
     "## Snow",
     "",
-    ...snowSection(resort.snow),
+    ...snowSection(resort.snow, leadingScore(resort.headline) ? CONDITIONS_TODAY_LABEL : CONDITIONS_RATING_LABEL),
     "",
     `## Cams (${resort.cams.length}, ${live} live)`,
     "",

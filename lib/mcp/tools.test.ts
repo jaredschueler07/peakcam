@@ -448,7 +448,7 @@ test("find_powder ranks measured snow, labels sources and links canonical URLs",
   // P7: each row carries today's score when one is stored, null otherwise.
   assert.deepEqual(doc.results[0].score, { date: "2026-12-20", score: 82, rating: "great" });
   assert.equal(doc.results[3].score, null);
-  assert.match(text(res), /score 82 \(great, 2026-12-20\)/);
+  assert.match(text(res), /· Snow Score 82 \(great, 2026-12-20\) ·/);
   assert.equal(doc.results[3].newSnow24h.source, "open_meteo");
   assert.equal(doc.generatedAt, NOW.toISOString());
   const md = text(res);
@@ -599,7 +599,7 @@ test("search_resorts matches names, slugs, regions and typos, with state and cou
   const breck = await call("search_resorts", { query: "breck" });
   const rows = (breck.structuredContent as { resorts: Array<{ slug: string }>; count: number }).resorts;
   assert.equal(rows[0].slug, "breckenridge");
-  assert.match(text(breck), /1\. \*\*Breckenridge\*\* \(`breckenridge`, CO, US\) — 24 h 9 in · base 38 in · SNOTEL/);
+  assert.match(text(breck), /1\. \*\*Breckenridge\*\* \(`breckenridge`, CO, US\) — Snow Score 61 \(good, 2026-12-19\) · 24 h 9 in · base 38 in · SNOTEL/);
 
   const typo = (await call("search_resorts", { query: "Portilo" })).structuredContent as { resorts: Array<{ slug: string }> };
   assert.equal(typo.resorts[0]?.slug, "ski-portillo");
@@ -678,12 +678,15 @@ test("compare_resorts builds a side-by-side table and refuses unknown slugs", as
   assert.equal(doc.resorts[1].camCount, MAX_CAMS + 3);
   assert.equal(doc.resorts[1].cams, undefined, "compare entries carry counts, not cam lists");
   const md = text(res);
-  assert.match(md, /\| Resort \| Score \| 24 h \| 48 h \| Base \| SWE % normal \| Conditions rating \| Season \| Source \| Cams live \|/);
+  // Both systems are named: the Snow Score leads and the conditions rating has its demoted name.
+  assert.match(md, /\| Resort \| Snow Score \| 24 h \| 48 h \| Base \| SWE % normal \| Conditions today \| Season \| Source \| Cams live \|/);
   // audit #10: Alta's lift feed shows 7 lifts open, so its season reads open here as it does on the conditions contract (it read "unknown" from the dates alone).
   assert.match(md, /\| \[Alta\]\(https:\/\/www\.peakcam\.io\/resorts\/alta\) \| 82 \(great\) \| 12 in \| 20 in \| 60 in \| 118 % \| great \| open \| SNOTEL 2026-12-20 12:00 UTC \| 15\/15 \|/);
   // review r2-5: the percent cell says why it is empty, as get_resort's table does (it was a bare n/a here).
   assert.match(md, /\| \[Ski Portillo\]\(https:\/\/www\.peakcam\.io\/resorts\/ski-portillo\) \| n\/a \| 3 in \| 4 in \| 20 in \| n\/a \(no station\) \| great \| closed \| model 2026-12-20 12:00 UTC \| 1\/1 \|/);
-  assert.match(md, /Score = PeakCam Snow Score 0–100 as of 2026-12-20/);
+  assert.match(md, /Snow Score = PeakCam's 0–100 rating as of 2026-12-20, the one to lead with .*; Conditions today = the conditions rating from today's snow report alone, so the two can differ\./);
+  // The footnote dates the newest scores; a score from another day says which.
+  assert.match(md, /\| \[Breckenridge\]\([^)]+\) \| 61 \(good, 2026-12-19\) \|/);
   // P7: the score rides on every compare entry; a null one says "no current score", not "not served".
   const scored = doc.resorts as Array<{ slug: string; score?: { score: number; rating: string; date: string } | null }>;
   assert.equal(scored[1].score?.score, 82);
@@ -1104,6 +1107,23 @@ test("ask routes a question to a tool, quotes a dated sentence and cites the res
   assert.equal(answer.asOf, "2026-12-20T12:00:00.000Z");
   assert.equal((answer.data as { slug: string }).slug, "breckenridge");
   assert.match(text(res), /Routed to get_resort_conditions/);
+});
+
+test("get_resort_conditions leads with the Snow Score, then Conditions today", async () => {
+  const alta = text(await call("get_resort_conditions", { slug: "alta" }));
+  assert.match(alta, /^# Alta snow report\n\nSnow Score: 82 of 100 \(great\), as of 2026-12-20\. The rating peakcam\.io leads with\.\nConditions today: Great\. From today's snow report alone\.\n\n/);
+  assert.match(alta, /^\| Conditions today \| great \|$/m);
+  // Good score, great conditions, recommended: nothing disagrees, so no note.
+  assert.doesNotMatch(alta, /This gate reads/);
+  const portillo = text(await call("get_resort_conditions", { slug: "ski-portillo" }));
+  assert.match(portillo, /^# Ski Portillo snow report\n\nNo usable Snow Score today, so the conditions rating leads: great\.\n\n/);
+  assert.match(portillo, /^\| Conditions rating \| great \|$/m);
+  // A poor conditions rating withholds the verdict on a day the score is great: the line says which rating it read.
+  const base = catalog();
+  const resorts = base.resorts.map((r) => (r.slug === "alta" ? { ...r, snow_report: { ...r.snow_report!, auto_cond_rating: "poor" as const } } : r));
+  const poor = buildTools(fixtureData({ catalog: async () => ({ ...base, resorts }) })).find((t) => t.name === "get_resort_conditions")!;
+  const md = text(await poor.handler(poor.inputSchema.parse({ slug: "alta" })));
+  assert.match(md, /^- Recommendable today: no — .*; PeakCam conditions rating is poor\. This gate reads the conditions rating, not the Snow Score, which is 82 of 100 \(great\)\.$/m);
 });
 
 test("ask declines unanswerable questions, offers suggestions and logs them without PII", async () => {

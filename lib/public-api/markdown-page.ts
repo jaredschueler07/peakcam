@@ -39,6 +39,9 @@ import type { ForecastAccuracyPublic, ForecastPublic, MonthlyClimatologyPublic, 
 import { modelLabel } from "@/lib/forecast/open-meteo-models";
 import { pctOfNormalNullText } from "@/lib/resort-copy";
 import { camElevationText } from "@/lib/cam-name";
+import { SNOW_SCORE_LABEL } from "@/lib/rating-labels";
+import { scoreLeadersSentence } from "@/lib/quotable";
+import { conditionsClause, conditionsLeadLine, leadingScore, recommendationNote } from "./headline-text";
 
 export const MARKDOWN_CONTENT_TYPE = "text/markdown; charset=utf-8";
 
@@ -236,8 +239,10 @@ function tierCell(f: Field<unknown>): string {
  * The "Status and freshness" section: the dated status sentence, one table
  * row per populated field with value, source, observation time and tier,
  * the verdict with its reasons, and the schema the JSON validates against.
+ * With the resort's `headline`, a verdict that points the other way from the
+ * Snow Score says in one sentence which rating it read.
  */
-export function conditionsSection(view: ResortConditionsView, apiUrl: string, baseUrl: string = SITE_URL): string[] {
+export function conditionsSection(view: ResortConditionsView, apiUrl: string, baseUrl: string = SITE_URL, headline: ResortPublic["headline"] = null): string[] {
   const c: ConditionsContract = view.contract;
   const lines: string[] = ["## Status and freshness", "", `**${c.status.value ?? "UNKNOWN"}** — ${view.sentence}`, ""];
   // For the snow-report fields the time is PeakCam's last read of the source, not the reading's own (audit #4).
@@ -255,7 +260,8 @@ export function conditionsSection(view: ResortConditionsView, apiUrl: string, ba
           : baseLabel;
     lines.push(`| ${mdCell(label)} | ${mdCell(`${String(f.value)}${unit}`)} | ${mdCell(f.source)} | ${mdCell(f.observedAt ?? "static")} | ${mdCell(tierCell(f))} |`);
   }
-  lines.push("", `Recommendable today: ${c.recommendableToday ? "yes" : "no"}. ${c.reasons.join("; ")}.`);
+  const note = recommendationNote(c, headline);
+  lines.push("", `Recommendable today: ${c.recommendableToday ? "yes" : "no"}. ${c.reasons.join("; ")}.${note ? ` ${note}` : ""}`);
   if (c.depthDisagreement) lines.push("", c.depthDisagreement.note);
   lines.push(
     "",
@@ -293,7 +299,8 @@ export function resortSummarySentence(resort: ResortPublic, opts: MarkdownPageOp
   }
   if (snow.rating) {
     const tags = snow.tags.length ? `; ${snow.tags.join(", ")}` : "";
-    sentence += ` Conditions rating: ${snow.rating}${tags}.`;
+    // Beside a Snow Score the rating takes its demoted name, "Conditions today: Fair".
+    sentence += ` ${conditionsClause(snow.rating, resort.headline)}${tags}.`;
   }
   if (snow.narrative) sentence += ` ${snow.narrative.replace(/\.{2,}$/, ".")}`;
   return sentence;
@@ -316,12 +323,24 @@ function snowTable(snow: NonNullable<ResortPublic["snow"]>): string {
   ].join("\n");
 }
 
+/** P7: the score tagline is dated by its own day and lists the components; the JSON link carries the 30-day history. Null without a score. */
+function snowScoreLine(resort: ResortPublic): string | null {
+  return resort.score ? `${SNOW_SCORE_LABEL}: ${resort.score.tagline} Algorithmic, formula ${resort.score.version}; components and 30-day history at ${resort.apiUrl}/score-components.` : null;
+}
+
+/** The headline rating under the H1, as on the page: the Snow Score, or a line saying the conditions rating stands in for it. Empty when no scores were loaded. */
+function headlineBlock(resort: ResortPublic): string[] {
+  const line = leadingScore(resort.headline) ? snowScoreLine(resort) : conditionsLeadLine(resort);
+  return line ? [line, ""] : [];
+}
+
 export function resortMarkdown(resort: ResortPublic, opts: MarkdownPageOptions = {}): string {
   const place = stateLabel(resort.location.state);
   const snow = resort.snow;
   const lines: string[] = [
     `# ${resort.name}, ${place}: snow report and webcams`,
     "",
+    ...headlineBlock(resort),
     resortSummarySentence(resort, opts),
     "",
   ];
@@ -340,10 +359,11 @@ export function resortMarkdown(resort: ResortPublic, opts: MarkdownPageOptions =
 
   lines.push(seasonLine(resort.season), "");
 
-  // P7: the score tagline is dated by its own day and lists the components; the JSON link carries the 30-day history.
-  if (resort.score) lines.push(`Snow Score: ${resort.score.tagline} Algorithmic, formula ${resort.score.version}; components and 30-day history at ${resort.apiUrl}/score-components.`, "");
+  // A score that does not lead (computed with no snow report to read) stays down here, under the line that says so.
+  const trailingScore = leadingScore(resort.headline) ? null : snowScoreLine(resort);
+  if (trailingScore) lines.push(trailingScore, "");
 
-  if (opts.conditions) lines.push(...conditionsSection(opts.conditions, resort.apiUrl, opts.baseUrl));
+  if (opts.conditions) lines.push(...conditionsSection(opts.conditions, resort.apiUrl, opts.baseUrl, resort.headline));
 
   if (resort.measuredNow && resort.measuredNow.length > 0) {
     lines.push("## What the instruments say", "");
@@ -454,6 +474,7 @@ export function snowReportMarkdown(resort: ResortPublic, extras: SnowReportMarkd
   const lines: string[] = [
     `# ${resort.name} snow report: ${measured ? "measured" : "model-estimated"} conditions`,
     "",
+    ...headlineBlock(resort),
     resortSummarySentence(resort, extras),
     "",
   ];
@@ -467,7 +488,7 @@ export function snowReportMarkdown(resort: ResortPublic, extras: SnowReportMarkd
     lines.push("## Today's numbers", "", "No snow report yet this season.", "");
   }
   lines.push(seasonLine(resort.season), "");
-  if (extras.conditions) lines.push(...conditionsSection(extras.conditions, resort.apiUrl, base));
+  if (extras.conditions) lines.push(...conditionsSection(extras.conditions, resort.apiUrl, base, resort.headline));
   lines.push(`## Last ${extras.history.length || 7} days`, "", ...historyTable(extras.history, measured), "");
   lines.push("## Forecast", "", ...forecastTable(extras.forecast, resort.location.country), "");
   const n = extras.userReportCount48h;
@@ -576,6 +597,46 @@ export function topMeasured24h(list: ResortListPublic, limit = 10): ResortLightP
     .slice(0, limit);
 }
 
+/**
+ * Resorts with a leading Snow Score, highest first, at most `limit`. A resort
+ * the list calls pre-season or closed for the season is left out, as on the
+ * homepage strip: its score can be high before a lift turns.
+ */
+export function topSnowScores(list: ResortListPublic, limit = 10): ResortLightPublic[] {
+  return list.resorts
+    .filter((r) => leadingScore(r.headline) && r.operatingStatus !== "PRE_SEASON" && r.operatingStatus !== "OFF_SEASON")
+    .sort((a, b) => b.headline!.score! - a.headline!.score! || a.name.localeCompare(b.name, "en"))
+    .slice(0, limit);
+}
+
+/** "## Best Snow Scores today" for the index document; empty when no resort has one (or no scores were loaded). */
+function snowScoresSection(list: ResortListPublic, base: string): string[] {
+  const top = topSnowScores(list);
+  if (!top.length) return [];
+  const leaders = top.map((r) => ({ name: r.name, slug: r.slug, score: r.headline!.score!, date: r.headline!.date ?? "" }));
+  return [
+    `## Best ${SNOW_SCORE_LABEL}s today`,
+    "",
+    `${scoreLeadersSentence(leaders).text} The ${SNOW_SCORE_LABEL} (0 to 100) is the rating PeakCam leads with: ${base}/methodology#headline`,
+    "",
+    `| # | Resort | ${SNOW_SCORE_LABEL} | 24 h | Base | Markdown |`,
+    "| --- | --- | --- | --- | --- | --- |",
+    ...top.map(
+      (r, i) =>
+        `| ${i + 1} | [${r.name}](${r.canonicalUrl}), ${stateLabel(r.location.state)} | ${r.headline!.score} (${r.headline!.rating}) | ${snowCell(r, "newSnow24h")} | ${snowCell(r, "baseDepth")} | ${r.canonicalUrl}/index.md |`,
+    ),
+    "",
+    `Resorts that are pre-season or closed for the season are left out. Every resort by ${SNOW_SCORE_LABEL}: ${base}/api/v1/snow-report?sort=score`,
+    "",
+  ];
+}
+
+/** An inches cell that marks a model number: this table mixes station-measured and model-estimated resorts. */
+function snowCell(r: ResortLightPublic, key: "newSnow24h" | "baseDepth"): string {
+  const value = r.snow?.[key];
+  return value == null ? "n/a" : `${inches(value)}${r.snow!.source === "open_meteo" ? " (model)" : ""}`;
+}
+
 export function indexMarkdown(list: ResortListPublic, opts: MarkdownPageOptions = {}): string {
   const base = opts.baseUrl ?? SITE_URL;
   const when = formatMountainTime(list.generatedAt || opts.now || new Date());
@@ -594,6 +655,7 @@ export function indexMarkdown(list: ResortListPublic, opts: MarkdownPageOptions 
     "",
     dated,
     "",
+    ...snowScoresSection(list, base),
     "## Most new snow in the last 24 hours (measured only)",
     "",
   ];

@@ -27,7 +27,8 @@ import { PCT_OF_NORMAL_RULE, buildPctOfNormalPage } from "@/lib/percent-of-norma
 import { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN, pctOfNormalNullText } from "@/lib/resort-copy";
 import { answerQuestion } from "@/lib/ask/answer";
 import { MAX_QUESTION_LENGTH } from "@/lib/ask/router";
-import { CONDITIONS_RATING_LABEL } from "@/lib/rating-labels";
+import { CONDITIONS_TODAY_LABEL, SNOW_SCORE_LABEL } from "@/lib/rating-labels";
+import { headlineRowText, leadingScore, recommendationNote, scoreRowText } from "@/lib/public-api/headline-text";
 
 import {
   AskAnswerSchema,
@@ -201,7 +202,8 @@ function lightRow(index: number, r: ReturnType<typeof serializeResortLight>): st
     : "no snow report";
   // audit #10: an open season that is not running today says so on the row.
   const today = r.operatingStatus === "CLOSED_TODAY" ? ", closed today" : "";
-  return `${index + 1}. **${r.name}** (\`${r.slug}\`, ${r.location.state}, ${r.location.country}) — ${snow} · season ${r.seasonStatus}${today} · ${r.liveCamCount}/${r.camCount} cams live · ${r.canonicalUrl}`;
+  const headline = headlineRowText(r);
+  return `${index + 1}. **${r.name}** (\`${r.slug}\`, ${r.location.state}, ${r.location.country}) — ${headline ? `${headline} · ` : ""}${snow} · season ${r.seasonStatus}${today} · ${r.liveCamCount}/${r.camCount} cams live · ${r.canonicalUrl}`;
 }
 
 /**
@@ -293,6 +295,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
       const { measuredNow: layerRows, ...contract } = envelope;
       const trimmed = { ...doc, measuredNow: doc.measuredNow ?? layerRows, cams: doc.cams.slice(0, MAX_CAMS), schemaVersion: contract.schemaVersion, schemaUrl: contract.schemaUrl, sentence: contract.sentence, meta: contract.meta, data: mcpConditionsData(contract.data) };
       const c = envelope.data;
+      const verdictNote = recommendationNote(c, doc.headline);
       // `checked`: a snow-report field, whose age is the time since PeakCam last read the source, not the age of the reading.
       const fieldLine = (label: string, f: { value: unknown; source: string; freshness: { tier: string; ageHours: number | null } }, unit = "", checked = false) =>
         f.value == null ? null : `- ${label}: ${f.value}${unit} (${f.source}, ${f.freshness.tier}${f.freshness.ageHours != null ? (checked ? `, checked ${f.freshness.ageHours} h ago` : `, ${f.freshness.ageHours} h old`) : ""})`;
@@ -310,7 +313,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
           fieldLine("Temperature", c.tempF, " °F"),
           fieldLine("Wind", c.windMph, " mph"),
         ].filter((l): l is string => l != null),
-        `- Recommendable today: ${c.recommendableToday ? "yes" : "no"} — ${c.reasons.join("; ")}`,
+        `- Recommendable today: ${c.recommendableToday ? "yes" : "no"} — ${c.reasons.join("; ")}${verdictNote ? `. ${verdictNote}` : ""}`,
         ...(c.depthDisagreement ? [`- Depth disagreement: ${c.depthDisagreement.note}`] : []),
         "",
       ];
@@ -378,7 +381,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
           ? doc.results.map((r) => {
               const m = r[primary];
               const station = formatStation(m.station);
-              return `${r.rank}. **${r.name}** (\`${r.slug}\`, ${r.state}, ${r.country}) — ${formatMeasurement(m)} in ${window} · ${window === "24h" ? "48 h" : "24 h"} ${formatMeasurement(r[secondary])} · base ${formatMeasurement(r.baseDepth)} · ${r.score ? `score ${r.score.score} (${r.score.rating}, ${r.score.date}) · ` : ""}${sourceLabel(m.source)}${station ? ` (${station})` : ""}, ${formatInstant(m.measuredAt)} · ${r.canonicalUrl}`;
+              return `${r.rank}. **${r.name}** (\`${r.slug}\`, ${r.state}, ${r.country}) — ${formatMeasurement(m)} in ${window} · ${window === "24h" ? "48 h" : "24 h"} ${formatMeasurement(r[secondary])} · base ${formatMeasurement(r.baseDepth)} · ${r.score ? `${scoreRowText(r.score)} · ` : ""}${sourceLabel(m.source)}${station ? ` (${station})` : ""}, ${formatInstant(m.measuredAt)} · ${r.canonicalUrl}`;
             })
           : ["No resort passed these filters. Loosen minInches or drop the state filter; it may also simply not have snowed."]),
         "",
@@ -396,7 +399,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
   const compareResorts = defineTool({
     name: "compare_resorts",
     title: "Compare resorts",
-    description: `Side-by-side latest snow, today's Snow Score (0–100 with a rating; get_score explains it), season status and cam counts for 2–${MAX_COMPARE} resorts. Every slug must resolve; an unknown one returns suggestions.`,
+    description: `Side-by-side Snow Score (0–100 with a rating, the one PeakCam leads with; get_score explains it), latest snow, the conditions rating from today's snow report (\`snow.rating\`), season status and cam counts for 2–${MAX_COMPARE} resorts. Every slug must resolve; an unknown one returns suggestions.`,
     inputSchema: z.object({
       slugs: z.array(SlugInput).min(2).max(MAX_COMPARE).describe(`2–${MAX_COMPARE} resort slugs.`),
     }),
@@ -423,13 +426,15 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
         const { cams, ...rest } = doc;
         return { ...rest, camCount: cams.length, liveCamCount: cams.filter((c) => c.live === true).length };
       });
-      const header = `| Resort | Score | 24 h | 48 h | Base | SWE % normal | ${CONDITIONS_RATING_LABEL} | Season | Source | Cams live |`;
+      const header = `| Resort | ${SNOW_SCORE_LABEL} | 24 h | 48 h | Base | SWE % normal | ${CONDITIONS_TODAY_LABEL} | Season | Source | Cams live |`;
+      const scoredDay = entries.map((e) => leadingScore(e.headline)?.date ?? "").filter(Boolean).sort().reverse()[0];
       const rows = entries.map((e) => {
         const s = e.snow;
-        const score = e.score ? `${e.score.score} (${e.score.rating})` : "n/a";
+        // A score computed with no snow report to read does not lead, so the cell is n/a. The footnote carries the newest score day; a cell from another day says its own.
+        const lead = leadingScore(e.headline);
+        const score = lead ? `${lead.score} (${lead.rating}${lead.date && lead.date !== scoredDay ? `, ${lead.date}` : ""})` : "n/a";
         return `| [${e.name}](${e.canonicalUrl}) | ${score} | ${formatMeasurement(s?.newSnow24h)} | ${formatMeasurement(s?.newSnow48h)} | ${formatMeasurement(s?.baseDepth)} | ${s && s.pctOfNormal.value == null ? pctOfNormalNullText(s.pctOfNormalStatus, "n/a") : formatMeasurement(s?.pctOfNormal)} | ${s?.rating ?? "n/a"} | ${e.season.status} | ${s ? `${sourceLabel(s.source, true)} ${formatInstant(s.reportedAt)}` : "none"} | ${e.liveCamCount}/${e.camCount} |`;
       });
-      const scoredDay = entries.map((e) => e.score?.date ?? "").filter(Boolean).sort().reverse()[0];
       const lines = [
         `Comparison as of ${formatInstant(catalog.now.toISOString())}:`,
         "",
@@ -437,7 +442,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ...rows,
         "",
-        `SNOTEL = station-measured; model = Open-Meteo estimate. SWE % normal is n/a without a station reading, when the station reports no SWE or has no 1991–2020 median for the date, when SWE is under ${PCT_OF_NORMAL_MIN_SWE_IN} in, or when the figure is outside ${PCT_OF_NORMAL_MIN}–${PCT_OF_NORMAL_MAX} %; the cell says which. Score = PeakCam Snow Score 0–100${scoredDay ? ` as of ${scoredDay}` : ""} (get_score lists the components).`,
+        `SNOTEL = station-measured; model = Open-Meteo estimate. SWE % normal is n/a without a station reading, when the station reports no SWE or has no 1991–2020 median for the date, when SWE is under ${PCT_OF_NORMAL_MIN_SWE_IN} in, or when the figure is outside ${PCT_OF_NORMAL_MIN}–${PCT_OF_NORMAL_MAX} %; the cell says which. ${SNOW_SCORE_LABEL} = PeakCam's 0–100 rating${scoredDay ? ` as of ${scoredDay}` : ""}, the one to lead with (get_score lists the components); ${CONDITIONS_TODAY_LABEL} = the conditions rating from today's snow report alone, so the two can differ.`,
       ];
       return ok(lines.join("\n"), { count: entries.length, resorts: entries, generatedAt: catalog.now.toISOString() });
     },
@@ -1502,7 +1507,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
     name: "get_score",
     title: "Snow Score",
     description:
-      "PeakCam's 0–100 Snow Score for one resort, scored once a day by a fixed formula (scoredBy is always `algorithmic`): `today` carries the score, its four-tier rating (great ≥ 75, good ≥ 55, fair ≥ 35, else poor; the same words as the conditions rating), a dated tagline to quote and five components, each with points, max, a one-line basis and its source: depth vs the station's 1991–2020 normal (30), new snow over the last 7 days (25), the blended 7-day forecast (20), snow quality from days since snow, the 3-day high and the surface tags (15), and the operating status (10). `history` is one point per scored day over the last 30 days. Use it for \"how good is X right now and why\", \"score X out of 100\", \"is X better than last week\"; for a ranking use find_powder, compare_resorts or /api/v1/snow-report?sort=score. `available: false` before the first scoring run.",
+      "PeakCam's 0–100 Snow Score for one resort, the rating PeakCam leads with: one score a day by a fixed formula, computed about 07:45 and again about 19:45 US Central, the evening run replacing the morning's (scoredBy is always `algorithmic`). `today` carries the score, its four-tier rating (great ≥ 75, good ≥ 55, fair ≥ 35, else poor; the same words as the conditions rating), a dated tagline to quote and five components, each with points, max, a one-line basis and its source: depth vs the station's 1991–2020 normal (30), new snow over the last 7 days (25), the blended 7-day forecast (20), snow quality from days since snow, the 3-day high and the surface tags (15), and the operating status (10). `history` is one point per scored day over the last 30 days. Use it for \"how good is X right now and why\", \"score X out of 100\", \"is X better than last week\"; for a ranking use find_powder, compare_resorts or /api/v1/snow-report?sort=score. `available: false` before the first scoring run.",
     inputSchema: z.object({ slug: SlugInput }),
     outputSchema: ResortScoreHistorySchema,
     async handler({ slug }) {
