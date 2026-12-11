@@ -339,8 +339,11 @@ test("a scored nearby card's footer still wraps instead of crushing the link", (
 
 test("the page takes the hero's and the neighbours' verdicts from the one light index, and sends no raw score rows to the browser", () => {
   const source = readFileSync("app/resorts/[slug]/page.tsx", "utf8");
-  // The index the card's document already reads, made light once.
-  assert.match(source, /const headlineScores = toHeadlineScoreIndex\(scoreIndex\);/);
+  // One index read: the card's document takes its raw row, and the shared loader makes the light index from the same rows.
+  assert.equal(source.match(/getLatestScoresIndex\(\)/g)?.length, 1);
+  assert.match(source, /const scoreRead = getLatestScoresIndex\(\);/);
+  assert.match(source, /\bscoreRead\.catch\(\(\) => null\),/);
+  assert.match(source, /\bloadHeadlineScores\(\(\) => scoreRead\),/);
   assert.match(source, /headlineScore=\{headlineScores\[resort\.id\] \?\? null\}/);
   assert.match(source, /summarizeNearby\(nearbyResorts\(resort, allResorts\), \(r\) => headlineScores\[r\.id\]\)/);
   // The raw rows carry every component's basis text (about 241 KB for the catalogue).

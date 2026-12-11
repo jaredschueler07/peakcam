@@ -28,7 +28,8 @@ type ScoreIndexReader = () => Promise<Readonly<Record<string, ResortScoreRow>> |
  *
  * The read is getLatestScoresIndex(): the newest row per resort at most 3 days
  * old, cached for 15 minutes. A page that calls this therefore revalidates
- * every 900 s, whatever its own `revalidate` says. `read` is for tests.
+ * every 900 s, whatever its own `revalidate` says. `read` is for tests, and for
+ * the resort page, which needs the raw rows too and shares one read.
  */
 export async function loadHeadlineScores(read: ScoreIndexReader = getLatestScoresIndex): Promise<HeadlineScoreIndex> {
   try {
