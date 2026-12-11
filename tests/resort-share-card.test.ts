@@ -7,10 +7,9 @@
 // markup from rows written below and nothing reaches the network.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-import { join } from "node:path";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { loadRoute, replaceModule } from "./helpers/load-route";
 import { computeScore, type ScoreInput } from "../lib/score";
 import type { ResortScoreRow, ResortWithData } from "../lib/types";
 
@@ -19,22 +18,17 @@ const DECEMBER = Date.parse("2026-12-09T18:00:00Z");
 
 const reads: { resort: ResortWithData | null; scores: () => Promise<Record<string, ResortScoreRow>> } = { resort: null, scores: async () => ({}) };
 
-const load = createRequire(join(process.cwd(), "tests", "resort-share-card.test.ts"));
-function replace(request: string, exports: object) {
-  const id = load.resolve(request);
-  load.cache[id] = { id, filename: id, loaded: true, exports } as unknown as NodeJS.Module;
-}
-replace("next/og", {
+replaceModule("next/og", {
   ImageResponse: class {
     constructor(readonly element: ReactElement) {}
   },
 });
-replace("../lib/supabase.ts", {
+replaceModule("./lib/supabase.ts", {
   getResortBySlug: async () => reads.resort,
   getLatestArchivedStill: async () => null,
   getLatestScoresIndex: () => reads.scores(),
 });
-const { default: OgImage } = load("../app/resorts/[slug]/opengraph-image.tsx") as { default: (props: { params: Promise<{ slug: string }> }) => Promise<unknown> };
+const OgImage = loadRoute<{ params: Promise<{ slug: string }> }>("app/resorts/[slug]/opengraph-image.tsx");
 
 function resort(over: Partial<ResortWithData> = {}): ResortWithData {
   return {

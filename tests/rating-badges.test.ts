@@ -457,6 +457,7 @@ const HEADLINE_CAPTION = /\bheadlineCaption(?:WithStatus)?\(/;
 const HEADLINE_CHIP_HEADERS: Record<string, RegExp | RegExp[]> = {
   // The last column; the cell renders the chip only for a Snow Score (the fallback there is conditionsText()).
   "components/snow-report/SnowReportPage.tsx": /<SortHeader\b(?=[^>]*\slabel=\{SNOW_SCORE_LABEL\})(?=[^>]*\sfield="score")[^>]*\/>/,
+  "components/hubs/HubSummaryStrip.tsx": /<dt\b[^>]*>Top Snow Score<\/dt>/,
 };
 
 /**
@@ -620,7 +621,8 @@ const CHIP_LABELS: Record<string, string[]> = {
 const HEADER_LABELLED: Record<string, RegExp | RegExp[]> = {
   // The hub wrapper itself; the two hub files below carry the header.
   "components/hubs/HubRatingPill.tsx": /<ConditionBadge\b[^>]*\sbare\b/,
-  "components/hubs/HubResortTable.tsx": /<th\b[^>]*>\s*\{CONDITIONS_LABEL\}\s*<\/th>/,
+  // The column is headed by the system its verdicts come from; the bare pill is its conditions state (tests/hub-headline.test.ts).
+  "components/hubs/HubResortTable.tsx": /<th\b[^>]*>\s*\{headlineCaption\(basis\)\}\s*<\/th>/,
   "components/hubs/HubSummaryStrip.tsx": /<dt\b[^>]*>Best conditions<\/dt>/,
   "components/snow-report/SnowReportPage.tsx": [
     // Desktop column header: "Conditions", or "Conditions today" beside a Snow Score column (a word there, no pill); props in either order.

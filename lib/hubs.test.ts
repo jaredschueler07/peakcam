@@ -19,6 +19,7 @@ import {
   resolveHub,
   hubSlugCollisions,
   hubSummary,
+  hubTopScore,
   neighbouringStates,
   neighbouringStateHubs,
   type HubResortLike,
@@ -425,6 +426,31 @@ test("hubSummary ties go to the alphabetically-first resort", () => {
   assert.equal(summary.deepestBase?.slug, "breckenridge");
   assert.equal(summary.mostNewSnow24h?.slug, "breckenridge");
   assert.equal(summary.bestRating, "good");
+});
+
+test("hubTopScore is the highest Snow Score with its resort, ties alphabetical, null when nothing is scored", () => {
+  const row = (slug: string, name: string, cond_rating: ConditionRating = "fair") => ({ id: `id-${slug}`, slug, name, cond_rating });
+  const resorts = [row("snowbird", "Snowbird"), row("alta", "Alta"), row("brighton", "Brighton", "great"), row("solitude", "Solitude", "great")];
+  const scores = {
+    "id-snowbird": { date: "2026-12-09", score: 81, rating: "great" },
+    "id-alta": { date: "2026-12-09", score: 72, rating: "good" },
+    "id-elsewhere": { date: "2026-12-09", score: 99, rating: "great" },
+  };
+  assert.deepEqual(hubTopScore(resorts, scores), {
+    slug: "snowbird",
+    name: "Snowbird",
+    headline: { kind: "score", rating: "great", score: 81, date: "2026-12-09", status: null },
+    conditionsRating: "fair",
+  });
+  // The status the score counted travels with it.
+  assert.equal(hubTopScore(resorts, { "id-alta": { score: 60, rating: "good", status: "PRE_SEASON" } })?.headline.status, "PRE_SEASON");
+  const tie = { "id-snowbird": { score: 70, rating: "good" }, "id-alta": { score: 70, rating: "good" } };
+  assert.equal(hubTopScore(resorts, tie)?.slug, "alta");
+  assert.equal(hubTopScore([...resorts].reverse(), tie)?.slug, "alta");
+  // An unscored "great" resort is not a Snow Score; a score of 0 is one.
+  assert.equal(hubTopScore(resorts, {}), null);
+  assert.equal(hubTopScore([], scores), null);
+  assert.equal(hubTopScore(resorts, { "id-alta": { score: 0, rating: "poor" } })?.headline.score, 0);
 });
 
 test("hubSummary off-season and empty inputs report nothing rather than 0″ at Vail", () => {

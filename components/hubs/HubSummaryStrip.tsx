@@ -1,6 +1,8 @@
 import Link from "next/link";
-import type { HubResortStat, HubSummary } from "@/lib/hubs";
+import type { HubResortStat, HubSummary, HubTopScore } from "@/lib/hubs";
+import { headlineStatusText } from "@/lib/rating-labels";
 import { isModelEstimate } from "@/lib/snow-source";
+import { HeadlineChip } from "@/components/ui/Badge";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import { formatUtcDate } from "@/lib/format-date";
 import { HubRatingPill } from "./HubRatingPill";
@@ -10,10 +12,13 @@ interface Props {
   /** "Last sensor sync" / "Last model sync" / "Last data sync" — lib/hub-copy.ts hubSyncLabel. */
   syncLabel: string;
   offSeason: boolean;
+  /** lib/hubs.ts hubTopScore. Null or absent (no resort here has a usable score): the tile is "Best conditions". */
+  topScore?: HubTopScore | null;
 }
 
 const stat = "rounded-[18px] border-[1.5px] border-ink bg-cream-50 px-4 py-3 shadow-stamp-sm";
 const big = "font-display text-2xl font-black leading-none text-ink";
+const resortLink = "mt-1 block truncate text-sm font-bold text-forest underline-offset-2 hover:underline";
 
 function ResortStat({ value, name, slug, source, empty }: { value: number | null; name?: string; slug?: string; source?: HubResortStat["source"]; empty: string }) {
   if (value == null || !slug) return <span className="text-sm text-bark">{empty}</span>;
@@ -21,7 +26,7 @@ function ResortStat({ value, name, slug, source, empty }: { value: number | null
     <>
       <span className={big}>{value}″</span>
       {isModelEstimate(source) && <>{" "}<ModelBadge /></>}
-      <Link href={`/resorts/${slug}`} className="mt-1 block truncate text-sm font-bold text-forest underline-offset-2 hover:underline">
+      <Link href={`/resorts/${slug}`} className={resortLink}>
         {name}
       </Link>
     </>
@@ -35,7 +40,7 @@ function ResortStat({ value, name, slug, source, empty }: { value: number | null
  * has no client render to upgrade it in, and a locale string here would differ
  * between the ISR server and a browser (see lib/format-date.ts).
  */
-export function HubSummaryStrip({ summary, syncLabel, offSeason }: Props) {
+export function HubSummaryStrip({ summary, syncLabel, offSeason, topScore = null }: Props) {
   return (
     <dl className="grid grid-cols-2 gap-3 md:grid-cols-5" aria-label="Summary">
       <div className={stat}>
@@ -66,12 +71,25 @@ export function HubSummaryStrip({ summary, syncLabel, offSeason }: Props) {
           />
         </dd>
       </div>
-      <div className={stat}>
-        <dt className="pc-eyebrow">Best conditions</dt>
-        <dd className="mt-2">
-          <HubRatingPill rating={summary.bestRating} offSeason={offSeason} size="md" />
-        </dd>
-      </div>
+      {topScore && !offSeason ? (
+        <div className={stat}>
+          <dt className="pc-eyebrow">Top Snow Score</dt>
+          <dd className="mt-2">
+            <HeadlineChip headline={topScore.headline} conditionsRating={topScore.conditionsRating} />
+            {topScore.headline.status && <span className="mt-1 block text-xs text-bark">{headlineStatusText(topScore.headline.status)}</span>}
+            <Link href={`/resorts/${topScore.slug}`} className={resortLink}>
+              {topScore.name}
+            </Link>
+          </dd>
+        </div>
+      ) : (
+        <div className={stat}>
+          <dt className="pc-eyebrow">Best conditions</dt>
+          <dd className="mt-2">
+            <HubRatingPill rating={summary.bestRating} offSeason={offSeason} size="md" />
+          </dd>
+        </div>
+      )}
       <div className={stat}>
         <dt className="pc-eyebrow">{syncLabel}</dt>
         <dd className="mt-1.5 font-mono text-sm font-bold text-ink">

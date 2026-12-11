@@ -10,7 +10,9 @@ import {
   buildHubMetaDescription,
   buildHubParagraphs,
   FEATURED_HUB_CAMS_CAPTION,
+  FEATURED_HUB_CAMS_CAPTION_BY_SCORE,
   featuredHubCams,
+  featuredHubCamsCaption,
   hubCamStats,
   hubLatitude,
   hubOffSeason,
@@ -25,6 +27,7 @@ import {
 } from "./hub-copy";
 import { REGION_HUB_MIN_COUNT, groupByRegion, groupByState, listHubs, resolveHub, stateHub, type Hub, type RegionHub } from "./hubs";
 import { camLive } from "./cam-health";
+import type { HeadlineScoreIndex } from "./headline-rating";
 import type { Cam, ResortWithData, SnowReport } from "./types";
 
 const WINTER = new Date("2026-01-15T12:00:00Z");
@@ -330,6 +333,39 @@ test("featuredHubCams never features a YouTube cam that has not been health-chec
   for (const { cam } of featuredHubCams([fresh, fine, ...coloradoResorts()])) assert.equal(camLive(cam), true, cam.id);
 });
 
+/** Vail and Breckenridge are the fixture's "good" resorts, Wolf Creek its "great" one, Eldora is iframe-only and Keystone has no cams. */
+const COLORADO_SCORES: HeadlineScoreIndex = {
+  "id-breckenridge": { date: "2026-01-15", score: 71, rating: "good" },
+  "id-vail": { date: "2026-01-15", score: 76, rating: "great" },
+  "id-keystone": { date: "2026-01-15", score: 80, rating: "great" },
+};
+
+test("featuredHubCams ranks on the Snow Score when it is given one, unscored resorts after every scored one", () => {
+  const resorts = coloradoResorts();
+  const featured = featuredHubCams(resorts, 3, COLORADO_SCORES);
+  // Keystone scores highest and has no cam. Wolf Creek is "great" on conditions with no score: it follows the scored two.
+  assert.deepEqual(featured.map((item) => item.resort.slug), ["vail", "breckenridge", "wolf-creek"]);
+  assert.equal(featuredHubCamsCaption(featured, COLORADO_SCORES), FEATURED_HUB_CAMS_CAPTION_BY_SCORE);
+  assert.equal(FEATURED_HUB_CAMS_CAPTION_BY_SCORE, "The first live YouTube cam from the resorts with the highest Snow Score that have one. Nothing plays until you ask.");
+
+  // A score moves a "poor" resort to the front; equal scores keep the order the page had without them.
+  const poor = makeResort({ slug: "climber", cond_rating: "poor", snow_report: makeSnow({ base_depth: 1 }) });
+  assert.equal(featuredHubCams([...resorts, poor], 1, { ...COLORADO_SCORES, "id-climber": { score: 77, rating: "great" } })[0].resort.slug, "climber");
+  const level = Object.fromEntries(resorts.map((resort) => [resort.id, { score: 60, rating: "good" }]));
+  assert.deepEqual(featuredHubCams(resorts, 3, level), featuredHubCams(resorts));
+  assert.deepEqual(featuredHubCams(resorts, 3, {}), featuredHubCams(resorts));
+});
+
+test("the featured-cams caption names the score only when the score ranked the tiles", () => {
+  const resorts = coloradoResorts();
+  // No index, an index for other resorts, or a score only at a resort with no cam: the tiles are in rating order.
+  const indexes: HeadlineScoreIndex[] = [{}, { "id-elsewhere": { score: 90, rating: "great" } }, { "id-keystone": COLORADO_SCORES["id-keystone"] }];
+  for (const scores of indexes) {
+    assert.equal(featuredHubCamsCaption(featuredHubCams(resorts, 3, scores), scores), FEATURED_HUB_CAMS_CAPTION);
+  }
+  assert.equal(featuredHubCamsCaption([]), FEATURED_HUB_CAMS_CAPTION);
+});
+
 test("hubCamStats, hubProvenance and hubSyncLabel count what the data says", () => {
   const resorts = coloradoResorts();
   assert.deepEqual(hubCamStats(resorts), { withCams: 4, total: 6, liveVideo: 5 });
@@ -421,6 +457,19 @@ test("paragraphs: a state hub in season covers regions, cams, provenance and the
   // More regions than the sentence shows: the list is truncated with "and others".
   const spread = coloradoResorts().map((resort, i) => ({ ...resort, region: `Region ${i}` }));
   assert.match(buildHubParagraphs(COLORADO, spread, WINTER)[0], /across 5 regions: Region 0 \(1\), Region 1 \(1\), Region 2 \(1\), Region 3 \(1\) and others\./);
+});
+
+test("paragraphs: with scores the count of great and good resorts is the Snow Score's, and only the Snow Score's", () => {
+  const live = (scores?: HeadlineScoreIndex) => buildHubParagraphs(COLORADO, coloradoResorts(), WINTER, scores)[2];
+  const numbers = live().replace(/ Conditions rate .*$/, "");
+  assert.equal(live(COLORADO_SCORES), `${numbers} The Snow Score is great at 2 resorts and good at 1 resort.`);
+  // Scored, none of them good: no sentence, and not the other system's count in its place.
+  assert.equal(live({ "id-vail": { score: 41, rating: "fair" } }), numbers);
+  // No usable score in the hub: today's sentence, unchanged.
+  assert.equal(live({}), live());
+  assert.equal(live({ "id-elsewhere": { score: 90, rating: "great" } }), live());
+  // Off-season a score is not quoted at all.
+  assert.doesNotMatch(buildHubParagraphs(COLORADO, offSeason(coloradoResorts()), SUMMER, COLORADO_SCORES).join(" "), /Snow Score/);
 });
 
 test("paragraphs: provenance branches for all-sensor, all-model and outside-US hubs", () => {

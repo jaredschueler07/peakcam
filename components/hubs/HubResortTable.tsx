@@ -1,10 +1,12 @@
 import Link from "next/link";
 import type { ResortWithData } from "@/lib/types";
+import { headlineRating, type HeadlineKind, type HeadlineScoreIndex, type HeadlineScoreInput } from "@/lib/headline-rating";
 import { isOffSeason } from "@/lib/map-utils";
 import { regionHubPath, slugifyHub, stateHubPath, stateLabel } from "@/lib/hubs";
 import { hasOpenLifts, hubDisplayRating, liftsCellLabel, liftsCellText, liftsFootnote, liftsMobileText, opensToday, type HubLiftsIndex } from "@/lib/hub-lifts";
-import { CONDITIONS_LABEL } from "@/lib/rating-labels";
+import { conditionsText, headlineCaption, headlineStatusText } from "@/lib/rating-labels";
 import { isModelEstimate } from "@/lib/snow-source";
+import { HeadlineChip } from "@/components/ui/Badge";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import { HubRatingPill } from "./HubRatingPill";
 import { OpenPerFeedChip } from "./OpenPerFeedChip";
@@ -20,6 +22,8 @@ interface Props {
   now: Date;
   /** Current operator lift counts by resort id (lib/hub-lifts.ts); absent rows show a dash. */
   lifts?: HubLiftsIndex;
+  /** The page's light Snow Score index (lib/headline-scores.ts). Empty or absent: the last column is the conditions rating. */
+  scores?: HeadlineScoreIndex;
 }
 
 const num = "font-mono text-[13px] font-bold tabular-nums";
@@ -54,13 +58,41 @@ function PlaceCell({ resort, placeColumn, linkedRegionSlugs }: Pick<Props, "plac
 }
 
 /**
+ * The row's one verdict under the column's header. Under "Snow Score" a resort
+ * with no usable score says which other rating it shows, as text, so the
+ * column's chips are all scores. A row with no base depth has no conditions
+ * rating to show (hubDisplayRating); its score, when it has one, stands.
+ */
+function VerdictCell({ resort, score, basis, offSeason }: { resort: ResortWithData; score?: HeadlineScoreInput; basis: HeadlineKind; offSeason: boolean }) {
+  const rating = hubDisplayRating(resort.cond_rating, resort.snow_report?.base_depth);
+  const headline = offSeason ? null : headlineRating({ cond_rating: rating }, score);
+  if (offSeason || basis === "conditions") return <HubRatingPill rating={rating} offSeason={offSeason} />;
+  if (!headline) {
+    return (
+      <span aria-label="No Snow Score yet" className="font-mono text-[13px] text-bark">
+        —
+      </span>
+    );
+  }
+  if (headline.kind === "conditions") return <span className="whitespace-nowrap text-xs text-bark-dk">{conditionsText(headline.rating)}</span>;
+  return (
+    <>
+      <HeadlineChip headline={headline} conditionsRating={rating} />
+      {headline.status && <span className="mt-1 block text-xs text-bark">{headlineStatusText(headline.status)}</span>}
+    </>
+  );
+}
+
+/**
  * Every resort in the hub, one row each. A Server Component: the order is
  * decided once per ISR render, there is nothing to hydrate, and the rows are
  * what crawlers index. No sort controls on purpose — the sortable version of
  * this table is /snow-report; this one exists to rank a place.
  */
-export function HubResortTable({ resorts, placeColumn, linkedRegionSlugs, now, lifts = {} }: Props) {
+export function HubResortTable({ resorts, placeColumn, linkedRegionSlugs, now, lifts = {}, scores = {} }: Props) {
   const liftsNote = liftsFootnote(resorts.map((r) => lifts[r.id]));
+  // The column is headed by the system its verdicts come from: the Snow Score once any in-season row has one.
+  const basis: HeadlineKind = resorts.some((r) => !isOffSeason(r.lat, now) && headlineRating(r, scores[r.id])?.kind === "score") ? "score" : "conditions";
   return (
     <>
     <div className="overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp">
@@ -86,7 +118,7 @@ export function HubResortTable({ resorts, placeColumn, linkedRegionSlugs, now, l
               Cams
             </th>
             <th scope="col" className="pc-eyebrow px-4 py-3 text-right">
-              {CONDITIONS_LABEL}
+              {headlineCaption(basis)}
             </th>
           </tr>
         </thead>
@@ -142,7 +174,7 @@ export function HubResortTable({ resorts, placeColumn, linkedRegionSlugs, now, l
                   )}
                 </td>
                 <td className="px-4 py-3 text-right">
-                  <HubRatingPill rating={hubDisplayRating(resort.cond_rating, snow?.base_depth)} offSeason={isOffSeason(resort.lat, now)} />
+                  <VerdictCell resort={resort} score={scores[resort.id]} basis={basis} offSeason={isOffSeason(resort.lat, now)} />
                 </td>
               </tr>
             );
