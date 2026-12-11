@@ -6,16 +6,11 @@ import {
   CONDITIONS_LABEL,
   CONDITIONS_RATING_LABEL,
   CONDITIONS_TODAY_LABEL,
-  GOODS_FILTER_ACTIVE,
-  GOODS_FILTER_DESCRIPTION,
-  GOODS_FILTER_HINT,
-  GOODS_FILTER_TITLE,
   SNOW_SCORE_GOOD_MIN,
   SNOW_SCORE_LABEL,
   SNOW_SCORES_UNAVAILABLE_NOTICE,
   anyRatingFilterLabel,
   bestSortTitle,
-  conditionFilterTitle,
   conditionsText,
   conditionsTitle,
   conditionsTodayText,
@@ -69,21 +64,6 @@ test("a Snow Score tooltip carries the number, the word and the day, and says it
   for (const noDate of [snowScoreTitle(41, "fair"), snowScoreTitle(41, "fair", null)]) {
     assert.ok(noDate.startsWith("PeakCam Snow Score 41 of 100 (fair). "), noDate);
     assert.doesNotMatch(noDate, /as of/);
-  }
-});
-
-test("the filter tooltips say the chips filter on the conditions rating", () => {
-  assert.equal(GOODS_FILTER_TITLE, "Conditions rating Great or Good only");
-  assert.equal(conditionFilterTitle("fair"), "Show resorts whose conditions rating is Fair");
-});
-
-test("\"The Goods\" is defined in words a tooltip is not needed for, and names the conditions rating", () => {
-  assert.equal(GOODS_FILTER_DESCRIPTION, "Resorts whose conditions rating is Great or Good.");
-  assert.equal(GOODS_FILTER_HINT, "The Goods: resorts whose conditions rating is Great or Good.");
-  assert.equal(GOODS_FILTER_ACTIVE, "Conditions: Great or Good only");
-  for (const copy of [GOODS_FILTER_DESCRIPTION, GOODS_FILTER_HINT, GOODS_FILTER_ACTIVE]) {
-    assert.match(copy, /conditions/i);
-    assert.doesNotMatch(copy, /score|live|real-time|right now/i);
   }
 });
 
@@ -173,14 +153,6 @@ test("on the conditions basis the filter copy is the text it had before the scor
     assert.match(copy, /condition/i);
     assert.doesNotMatch(copy, /score|live|real-time|right now/i, copy);
   }
-});
-
-test("the first names of the filter copy are the conditions-basis values, for callers that have not moved", () => {
-  assert.equal(GOODS_FILTER_TITLE, goodsFilterTitle("conditions"));
-  assert.equal(GOODS_FILTER_DESCRIPTION, goodsFilterDescription("conditions"));
-  assert.equal(GOODS_FILTER_HINT, goodsFilterHint("conditions"));
-  assert.equal(GOODS_FILTER_ACTIVE, goodsFilterActive("conditions"));
-  for (const rating of ["great", "good", "fair", "poor"]) assert.equal(conditionFilterTitle(rating), ratingFilterTitle(rating, "conditions"));
 });
 
 test("the hint is the description after the filter's name, on either basis", () => {

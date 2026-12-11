@@ -158,16 +158,6 @@ export function bestSortTitle(kind: HeadlineKind): string {
 /** The one line a page shows near its filters when the score index is unreadable or empty and every verdict is the fallback. */
 export const SNOW_SCORES_UNAVAILABLE_NOTICE = `${SNOW_SCORE_LABEL}s are unavailable right now; showing today's conditions rating.`;
 
-// The conditions-basis values under their first names, for callers that have
-// not moved to the basis-aware functions above. New code calls the functions.
-export const GOODS_FILTER_TITLE = goodsFilterTitle("conditions");
-export const GOODS_FILTER_DESCRIPTION = goodsFilterDescription("conditions");
-export const GOODS_FILTER_HINT = goodsFilterHint("conditions");
-export const GOODS_FILTER_ACTIVE = goodsFilterActive("conditions");
-export function conditionFilterTitle(rating: string): string {
-  return ratingFilterTitle(rating, "conditions");
-}
-
 /** Tooltip for a Snow Score chip: the number, its word, its day and what it is not. */
 export function snowScoreTitle(score: number, rating: string, date?: string | null): string {
   return `PeakCam ${SNOW_SCORE_LABEL} ${score} of 100 (${ratingWord(rating).toLowerCase()})${date ? `, as of ${date}` : ""}. Also counts the last 7 days of snow, the 7-day forecast and lift status. Separate from the conditions rating.`;
