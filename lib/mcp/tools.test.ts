@@ -1135,6 +1135,32 @@ test("ask names the Snow Score on a single-resort and a compare answer, and noth
   }
 });
 
+test("a compare answer explains and dates only the Snow Scores it prints", async () => {
+  const compare = async (question: string, over: Partial<PublicApiCatalog>) => {
+    const ask = buildTools(fixtureData({ catalog: async () => ({ ...catalog(), ...over }) })).find((t) => t.name === "ask")!;
+    return AskAnswerSchema.parse((await ask.handler(ask.inputSchema.parse({ question }))).structuredContent).sentence;
+  };
+  const without = (slug: string) => RESORTS.map((r) => (r.slug === slug ? { ...r, snow_report: null } : r));
+  // Alta's score is not printed beside "has no snow report", so nothing explains it, and its day does not count as a second one.
+  const noScore = await compare("Compare Alta and Ski Portillo", { resorts: without("alta") });
+  assert.match(noScore, /Alta has no snow report; Ski Portillo reports /);
+  assert.doesNotMatch(noScore, /Snow Score/);
+  assert.match(await compare("Compare Alta and Breckenridge", { resorts: without("alta") }), /Breckenridge \(Snow Score 61, good\) reports .* The Snow Score is PeakCam's own 0–100 rating, as of Dec 19\.$/);
+});
+
+test("a compared Snow Score says when its resort is pre-season", async () => {
+  // Breckenridge opens the day after Christmas and no lift feed says otherwise.
+  const opening = { ...OPENINGS.find((o) => o.resort_id === "id-breckenridge")!, projected_open: "2026-12-26", confirmed_open: null };
+  const from = buildTools(fixtureData({ catalog: async () => ({ ...catalog(), openings: new Map([["id-breckenridge", opening]]) }) }));
+  const run = async (name: string, input: Record<string, unknown>) => {
+    const tool = from.find((t) => t.name === name)!;
+    return tool.handler(tool.inputSchema.parse(input));
+  };
+  const answer = AskAnswerSchema.parse((await run("ask", { question: "Compare Alta and Breckenridge" })).structuredContent).sentence;
+  assert.match(answer, /Alta \(Snow Score 82, great, Dec 20\) reports .*; Breckenridge \(Snow Score 61, good, Dec 19, pre-season\) reports /);
+  assert.match(text(await run("compare_resorts", { slugs: ["alta", "breckenridge"] })), /\| \[Breckenridge\]\([^)]+\) \| 61 \(good, 2026-12-19, pre-season\) \|/);
+});
+
 test("get_resort_conditions leads with the Snow Score, then Conditions today", async () => {
   const alta = text(await call("get_resort_conditions", { slug: "alta" }));
   assert.match(alta, /^# Alta snow report\n\nSnow Score: 82 of 100 \(great\), as of 2026-12-20\. The rating peakcam\.io leads with\.\nConditions today: Great\. From today's snow report alone\.\n\n/);

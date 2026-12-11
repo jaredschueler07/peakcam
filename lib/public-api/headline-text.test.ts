@@ -149,6 +149,10 @@ test("the resort and snow-report alternates open with the Snow Score and call th
   // A score computed without a snow report is still served, below the lead, as `score` is.
   const noReport = resortMarkdown(serializeResort(resort(), { now: NOW, score: NO_REPORT_ROW }), { now: NOW });
   assert.ok(noReport.indexOf("\nSnow Score: ") > noReport.indexOf("\nSeason: "));
+  // With no snow report today either, no line says that score is unusable, so it is left out: "22 of 100 (poor)" would read as a verdict.
+  const nothing = resortMarkdown(serializeResort(resort({ snow_report: null }), { now: NOW, score: NO_REPORT_ROW }), { now: NOW });
+  assert.match(nothing, /PeakCam has no snow report for Snowbird yet\./);
+  assert.doesNotMatch(nothing, /Snow Score|22 of 100/);
   // Scores not loaded: the document is what it was before the headline existed.
   const unscored = resortMarkdown(serializeResort(resort(), { now: NOW }), { now: NOW });
   assert.ok(unscored.startsWith("# Snowbird, Utah: snow report and webcams\n\nAs of "));
@@ -174,6 +178,21 @@ test("the compact report names the rating row by whichever rating leads", () => 
   assert.match(compactMarkdown(serializeResort(resort(), { now: NOW, score: null })), /\n\| Conditions rating \| fair \|\n/);
 });
 
+test("/index.md leaves out a resort that is out of season for its hemisphere, whatever its status says", () => {
+  const at = (id: string, name: string, lat: number) => resort({ id, slug: id, name, lat, snow_report: report({ resort_id: id }) });
+  const resorts = [at("corralco", "Corralco", -38.4), at("alta", "Alta", 40.59)];
+  const row = (id: string, score: number): ResortScoreRow => ({ ...ROW, resort_id: id, score, rating: score >= 75 ? "great" : "good" });
+  const scores = { corralco: row("corralco", 84), alta: row("alta", 72) };
+  // No closing date on file for either resort: December leaves Corralco "unknown", July leaves Alta "open" from November.
+  const openings = new Map([["alta", { ...OPENED, resort_id: "alta" }]]);
+  const december = serializeResortList(resorts, { now: NOW, openings, scores });
+  assert.equal(december.resorts.find((r) => r.slug === "corralco")?.operatingStatus, "UNKNOWN");
+  assert.deepEqual(topSnowScores(december).map((r) => r.slug), ["alta"]);
+  const july = serializeResortList(resorts, { now: new Date("2027-07-15T18:00:00Z"), openings, scores });
+  assert.notEqual(july.resorts.find((r) => r.slug === "alta")?.operatingStatus, "OFF_SEASON");
+  assert.deepEqual(topSnowScores(july).map((r) => r.slug), ["corralco"]);
+});
+
 test("/index.md lists the best Snow Scores, without resorts that are between seasons", () => {
   const named = (id: string, name: string, over: Partial<ResortWithData> = {}) => resort({ id, slug: id, name, snow_report: report({ resort_id: id }), ...over });
   const resorts = [
@@ -197,7 +216,7 @@ test("/index.md lists the best Snow Scores, without resorts that are between sea
   assert.ok(md.includes("| 1 | [Snowbird](https://www.peakcam.io/resorts/snowbird), Utah | 81 (great) | 0 in | 32 in | https://www.peakcam.io/resorts/snowbird/index.md |"));
   // A model number is marked in this mixed table.
   assert.ok(md.includes("| 3 | [Model Hill](https://www.peakcam.io/resorts/model), Utah | 60 (good) | 4 in (model) | 32 in (model) |"));
-  assert.ok(md.includes("Resorts that are pre-season or closed for the season are left out. Every resort by Snow Score: https://www.peakcam.io/api/v1/snow-report?sort=score"));
+  assert.ok(md.includes("Resorts that are pre-season, closed for the season or out of season are left out. Every resort by Snow Score: https://www.peakcam.io/api/v1/snow-report?sort=score"));
   assert.ok(!md.includes("Shames"));
   assert.ok(md.indexOf("## Best Snow Scores today") < md.indexOf("## Most new snow in the last 24 hours"));
 

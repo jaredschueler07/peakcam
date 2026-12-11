@@ -40,6 +40,7 @@ import { modelLabel } from "@/lib/forecast/open-meteo-models";
 import { pctOfNormalNullText } from "@/lib/resort-copy";
 import { camElevationText } from "@/lib/cam-name";
 import { SNOW_SCORE_LABEL } from "@/lib/rating-labels";
+import { isOffSeason } from "@/lib/map-utils";
 import { scoreLeadersSentence } from "@/lib/quotable";
 import { betweenSeasonsText, conditionsClause, conditionsLeadLine, leadingScore, recommendationNote } from "./headline-text";
 
@@ -361,8 +362,10 @@ export function resortMarkdown(resort: ResortPublic, opts: MarkdownPageOptions =
 
   lines.push(seasonLine(resort.season), "");
 
-  // A score that does not lead (computed with no snow report to read) stays down here, under the line that says so.
-  const trailingScore = leadingScore(resort.headline) ? null : snowScoreLine(resort);
+  // A score that does not lead (computed with no snow report to read) stays down here, and only where the
+  // opening line says the conditions rating leads: with no snow report today nothing says so, and a bare
+  // "22 of 100 (poor)" would read as a verdict on the snow.
+  const trailingScore = !leadingScore(resort.headline) && conditionsLeadLine(resort) ? snowScoreLine(resort) : null;
   if (trailingScore) lines.push(trailingScore, "");
 
   if (opts.conditions) lines.push(...conditionsSection(opts.conditions, resort.apiUrl, opts.baseUrl, resort.headline));
@@ -602,11 +605,16 @@ export function topMeasured24h(list: ResortListPublic, limit = 10): ResortLightP
 /**
  * Resorts with a leading Snow Score, highest first, at most `limit`. A resort
  * the list calls pre-season or closed for the season is left out, as on the
- * homepage strip: its score can be high before a lift turns.
+ * homepage strip: its score can be high before a lift turns. So is one out of
+ * season for its hemisphere on the list's own day (the strip's other gate):
+ * most resorts have no closing date on file, so in July their status is
+ * "unknown", or still "open", and only the calendar rules them out.
  */
 export function topSnowScores(list: ResortListPublic, limit = 10): ResortLightPublic[] {
+  const listed = new Date(list.generatedAt);
+  const day = Number.isNaN(listed.getTime()) ? new Date() : listed;
   return list.resorts
-    .filter((r) => leadingScore(r.headline) && r.operatingStatus !== "PRE_SEASON" && r.operatingStatus !== "OFF_SEASON")
+    .filter((r) => leadingScore(r.headline) && r.operatingStatus !== "PRE_SEASON" && r.operatingStatus !== "OFF_SEASON" && !isOffSeason(r.location.lat, day))
     .sort((a, b) => b.headline!.score! - a.headline!.score! || a.name.localeCompare(b.name, "en"))
     .slice(0, limit);
 }
@@ -628,7 +636,7 @@ function snowScoresSection(list: ResortListPublic, base: string): string[] {
         `| ${i + 1} | [${r.name}](${r.canonicalUrl}), ${stateLabel(r.location.state)} | ${r.headline!.score} (${r.headline!.rating}) | ${snowCell(r, "newSnow24h")} | ${snowCell(r, "baseDepth")} | ${r.canonicalUrl}/index.md |`,
     ),
     "",
-    `Resorts that are pre-season or closed for the season are left out. Every resort by ${SNOW_SCORE_LABEL}: ${base}/api/v1/snow-report?sort=score`,
+    `Resorts that are pre-season, closed for the season or out of season are left out. Every resort by ${SNOW_SCORE_LABEL}: ${base}/api/v1/snow-report?sort=score`,
     "",
   ];
 }

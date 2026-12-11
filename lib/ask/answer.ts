@@ -19,7 +19,7 @@ import type { PublicApiCatalog } from "@/lib/public-api/data";
 import { PUBLIC_API_ATTRIBUTION, PUBLIC_API_LICENSE_URL } from "@/lib/public-api/headers";
 import type { AskAnswerPublic, AskResortRef, CamListPublic, PowderListPublic, ResortPublic, ResortStatusPublic, SeasonPublic } from "@/lib/public-api/schema";
 import { resortCanonicalUrl } from "@/lib/public-api/serialize";
-import { leadingScore, snowScoreAnswerSentence } from "@/lib/public-api/headline-text";
+import { betweenSeasonsText, leadingScore, snowScoreAnswerSentence } from "@/lib/public-api/headline-text";
 import { SNOW_SCORE_LABEL } from "@/lib/rating-labels";
 import { SITE_URL } from "@/lib/site";
 import { stateLabel } from "@/lib/hubs";
@@ -221,26 +221,31 @@ function historySentence(doc: { name: string; source: string | null; station: { 
  * The Snow Score sits with the resort's name, outside "reports …": it is
  * PeakCam's number, not the station's. One closing sentence says what the
  * score is and dates it when the scores share a day; otherwise each carries
- * its own. A resort with no leading score says nothing about a rating.
+ * its own. Only the scores the sentence prints count for that: a resort with
+ * no snow report, or no leading score, says nothing about a rating.
  */
 function compareSentence(doc: { resorts: Array<Omit<ResortPublic, "cams">> }): { text: string; asOf: string | null } {
   const asOf = doc.resorts.reduce<string | null>((best, r) => {
     const t = r.snow?.reportedAt ?? null;
     return t && (!best || t > best) ? t : best;
   }, null);
-  const scoreDays = [...new Set(doc.resorts.flatMap((r) => leadingScore(r.headline)?.date ?? []))];
-  const sharedDay = scoreDays.length === 1 ? scoreDays[0] : null;
+  const printed = doc.resorts.flatMap((r) => (r.snow && leadingScore(r.headline)) || []);
+  const scoreDays = new Set(printed.map((lead) => lead.date));
+  const sharedDay = scoreDays.size === 1 ? (printed[0].date ?? null) : null;
   const parts = doc.resorts.map((r) => {
     const s = r.snow;
     if (!s) return `${r.name} has no snow report`;
     const lead = leadingScore(r.headline);
-    const name = lead ? `${r.name} (${SNOW_SCORE_LABEL} ${lead.score}, ${lead.rating}${lead.date && !sharedDay ? `, ${formatOpeningDate(lead.date)}` : ""})` : r.name;
+    const between = betweenSeasonsText(r.season.operatingStatus);
+    const name = lead
+      ? `${r.name} (${[`${SNOW_SCORE_LABEL} ${lead.score}`, lead.rating, lead.date && !sharedDay ? formatOpeningDate(lead.date) : null, between].filter(Boolean).join(", ")})`
+      : r.name;
     const bits: string[] = [];
     if (s.newSnow24h.value != null) bits.push(`${inches(s.newSnow24h.value)} in 24 h`);
     if (s.baseDepth.value != null) bits.push(`base ${inches(s.baseDepth.value)}`);
     return `${name} ${bits.length ? `reports ${bits.join(", ")}` : "reports no depth or new-snow values"} (${sourceLabel(s.source)}, season ${r.season.status})`;
   });
-  const scored = scoreDays.length ? ` The ${SNOW_SCORE_LABEL} is PeakCam's own 0–100 rating${sharedDay ? `, as of ${formatOpeningDate(sharedDay)}` : ""}.` : "";
+  const scored = printed.length ? ` The ${SNOW_SCORE_LABEL} is PeakCam's own 0–100 rating${sharedDay ? `, as of ${formatOpeningDate(sharedDay)}` : ""}.` : "";
   return { text: `${asOf ? `As of ${formatMountainTime(asOf)}, ` : ""}${parts.join("; ")}.${scored}`, asOf };
 }
 

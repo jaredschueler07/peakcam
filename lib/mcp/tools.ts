@@ -28,7 +28,7 @@ import { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN, pctOfNo
 import { answerQuestion } from "@/lib/ask/answer";
 import { MAX_QUESTION_LENGTH } from "@/lib/ask/router";
 import { CONDITIONS_TODAY_LABEL, SNOW_SCORE_LABEL } from "@/lib/rating-labels";
-import { headlineRowText, leadingScore, recommendationNote, scoreRowText } from "@/lib/public-api/headline-text";
+import { betweenSeasonsText, headlineRowText, leadingScore, recommendationNote, scoreRowText } from "@/lib/public-api/headline-text";
 
 import {
   AskAnswerSchema,
@@ -432,7 +432,8 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
         const s = e.snow;
         // A score computed with no snow report to read does not lead, so the cell is n/a. The footnote carries the newest score day; a cell from another day says its own.
         const lead = leadingScore(e.headline);
-        const score = lead ? `${lead.score} (${lead.rating}${lead.date && lead.date !== scoredDay ? `, ${lead.date}` : ""})` : "n/a";
+        // "pre-season" goes with it: a score can be high before a lift turns (headline-text.ts betweenSeasonsText).
+        const score = lead ? `${lead.score} (${[lead.rating, lead.date && lead.date !== scoredDay ? lead.date : null, betweenSeasonsText(e.season.operatingStatus)].filter(Boolean).join(", ")})` : "n/a";
         return `| [${e.name}](${e.canonicalUrl}) | ${score} | ${formatMeasurement(s?.newSnow24h)} | ${formatMeasurement(s?.newSnow48h)} | ${formatMeasurement(s?.baseDepth)} | ${s && s.pctOfNormal.value == null ? pctOfNormalNullText(s.pctOfNormalStatus, "n/a") : formatMeasurement(s?.pctOfNormal)} | ${s?.rating ?? "n/a"} | ${e.season.status} | ${s ? `${sourceLabel(s.source, true)} ${formatInstant(s.reportedAt)}` : "none"} | ${e.liveCamCount}/${e.camCount} |`;
       });
       const lines = [
