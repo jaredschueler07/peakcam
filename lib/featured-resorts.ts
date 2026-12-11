@@ -22,7 +22,7 @@
  * today) can be stale by the next morning's page, and this module adds no query.
  */
 
-import { headlineBasis, headlineRating, type HeadlineScoreInput } from "@/lib/headline-rating";
+import { compareHeadline, headlineBasis, headlineRating, type HeadlineScoreInput } from "@/lib/headline-rating";
 import { isOffSeason } from "@/lib/map-utils";
 import type { ScoreLeader } from "@/lib/quotable";
 import type { ResortWithData } from "@/lib/types";
@@ -32,7 +32,6 @@ export const FEATURED_LIMIT = 4;
 /** How many resorts the sentence names when the strip itself shows none. */
 const FALLBACK_LEADERS = 3;
 
-const CONDITION_ORDER: Record<string, number> = { great: 0, good: 1, fair: 2, poor: 3 };
 
 type FeaturedResort = Pick<ResortWithData, "id" | "lat" | "cond_rating" | "snow_report" | "cams">;
 
@@ -65,9 +64,9 @@ export function isFeaturedCandidate(resort: FeaturedResort, now: Date, score?: P
 
 /**
  * The strip's resorts, best first, at most `limit`. Once any resort has a
- * score the order is today's Snow Score, as the chip prints it (a resort
- * without one sorts last), otherwise the condition rating; new snow in 24 h
- * breaks ties either way.
+ * score the order is today's Snow Score, as the chip prints it; resorts
+ * without one come last, by conditions rating. With no scores at all the
+ * conditions rating is the whole order. New snow in 24 h breaks ties.
  * Returns [] when none of the picks is better than "poor" (by score) or at
  * least "good" (by rating): an all-poor strip says nothing.
  */
@@ -79,19 +78,20 @@ export function pickFeatured<T extends FeaturedResort>(
 ): T[] {
   const candidates = resorts.filter((r) => isFeaturedCandidate(r, now, scores?.[r.id]));
   const newSnow = (r: T) => r.snow_report?.new_snow_24h ?? 0;
-  if (headlineBasis(scores) === "score") {
-    const scored = (r: T) => {
-      const headline = headlineRating(r, scores?.[r.id]);
-      return headline?.kind === "score" ? headline : null;
-    };
-    const points = (r: T) => scored(r)?.score ?? -1;
-    const sorted = [...candidates].sort((a, b) => points(b) - points(a) || newSnow(b) - newSnow(a)).slice(0, limit);
-    return sorted.some((r) => (scored(r)?.rating ?? "poor") !== "poor") ? sorted : [];
-  }
+  const verdict = (r: T) => headlineRating(r, scores?.[r.id]);
+  const scored = (r: T) => {
+    const headline = verdict(r);
+    return headline?.kind === "score" ? headline : null;
+  };
+  const points = (r: T) => scored(r)?.score ?? -1;
   const sorted = [...candidates]
-    .sort((a, b) => (CONDITION_ORDER[a.cond_rating] ?? 99) - (CONDITION_ORDER[b.cond_rating] ?? 99) || newSnow(b) - newSnow(a))
+    .sort((a, b) => points(b) - points(a) || compareHeadline(verdict(a), verdict(b)) || newSnow(b) - newSnow(a))
     .slice(0, limit);
-  return sorted.some((r) => r.cond_rating === "great" || r.cond_rating === "good") ? sorted : [];
+  const worthShowing =
+    headlineBasis(scores) === "score"
+      ? sorted.some((r) => (scored(r)?.rating ?? "poor") !== "poor")
+      : sorted.some((r) => r.cond_rating === "great" || r.cond_rating === "good");
+  return worthShowing ? sorted : [];
 }
 
 /**

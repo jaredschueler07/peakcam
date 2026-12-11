@@ -99,6 +99,21 @@ test("the strip ranks on the numbers its chips print, and an index with no real 
   assert.deepEqual(pickFeatured([resort("great", { cond_rating: "great" })], { great: undefined }, NOVEMBER).map((r) => r.id), ["great"]);
 });
 
+test("by score: resorts without one fill the strip by conditions rating, then new snow", () => {
+  const resorts = [
+    resort("poor-snowing", { cond_rating: "poor", snow_report: { new_snow_24h: 9 } }),
+    resort("great", { cond_rating: "great" }),
+    resort("fair", { cond_rating: "fair" }),
+    resort("scored"),
+  ];
+  assert.deepEqual(pickFeatured(resorts, { scored: light(56, "good") }, NOVEMBER).map((r) => r.id), ["scored", "great", "fair", "poor-snowing"]);
+});
+
+test("an index whose every entry is unusable ranks the strip by conditions rating", () => {
+  const resorts = [resort("great", { cond_rating: "great" }), resort("fair", { cond_rating: "fair" })];
+  assert.deepEqual(pickFeatured(resorts, { great: { score: Number.NaN, rating: "great" }, fair: { score: 80, rating: "epic" } }, NOVEMBER).map((r) => r.id), ["great", "fair"]);
+});
+
 test("the input array is not reordered and the limit is honoured", () => {
   const resorts = [resort("a", { cond_rating: "fair" }), resort("b", { cond_rating: "great" }), resort("c", { cond_rating: "good" })];
   const before = resorts.map((r) => r.id);
