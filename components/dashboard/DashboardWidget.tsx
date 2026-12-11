@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Camera, ChevronLeft, ChevronRight, Mountain } from "lucide-react";
+import { MAP_TILE_CREDITS, mapTileUrl } from "@/lib/map-tile";
 import { availableCameras, cameraPreview, cameraPreviews } from "@/lib/cam-preview";
 import { camDisplayName } from "@/lib/cam-name";
 import { isOffSeason } from "@/lib/map-utils";
@@ -24,18 +25,6 @@ function formatInches(n: number | null | undefined): string {
 function appendCacheBust(src: string, tick: number): string {
   if (!tick) return src;
   return `${src}${src.includes("?") ? "&" : "?"}_t=${tick}`;
-}
-
-function slippyTileUrl(lat: number | undefined, lng: number | undefined, zoom = 11): string | null {
-  if (typeof lat !== "number" || typeof lng !== "number" || !Number.isFinite(lat) || !Number.isFinite(lng)) {
-    return null;
-  }
-  const clampedLat = Math.max(-85, Math.min(85, lat));
-  const n = 2 ** zoom;
-  const x = Math.min(n - 1, Math.max(0, Math.floor(((lng + 180) / 360) * n)));
-  const latRad = (clampedLat * Math.PI) / 180;
-  const y = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n);
-  return `https://a.basemaps.cartocdn.com/rastertiles/voyager/${zoom}/${x}/${y}@2x.png`;
 }
 
 function useInView(rootMargin = "200px") {
@@ -230,7 +219,7 @@ function ZeroCamFallback({
   resort: Resort;
   snow: SnowReport | null;
 }) {
-  const tileUrl = useMemo(() => slippyTileUrl(resort.lat, resort.lng, 11), [resort.lat, resort.lng]);
+  const tileUrl = useMemo(() => mapTileUrl(resort.lat, resort.lng, process.env.NEXT_PUBLIC_MAPTILER_KEY), [resort.lat, resort.lng]);
   const [tileFailed, setTileFailed] = useState(false);
 
   const metrics: Array<{ label: string; value: string }> = [];
@@ -272,18 +261,18 @@ function ZeroCamFallback({
       </div>
 
       {tileUrl && !tileFailed && (
-        // CARTO's free basemap tiles require visible attribution to CARTO and
-        // OpenStreetMap on every render (same wording as MapView). z-20 lifts
-        // the links above ResortBody's stretched link, like the cam switcher.
+        // MapTiler asks for both credits, visible and linked, wherever its tiles
+        // show. z-20 lifts the links above ResortBody's stretched link, like the
+        // cam switcher.
         <p className="relative z-20 mt-auto self-end rounded bg-cream-50/85 px-1 font-mono text-[8px] leading-tight text-ink/70">
-          ©{" "}
-          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer" className="underline hover:text-ink">
-            OpenStreetMap
-          </a>{" "}
-          ©{" "}
-          <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer" className="underline hover:text-ink">
-            CARTO
-          </a>
+          {MAP_TILE_CREDITS.map((credit, i) => (
+            <Fragment key={credit.href}>
+              {i > 0 && " "}
+              <a href={credit.href} target="_blank" rel="noopener noreferrer" className="underline hover:text-ink">
+                © {credit.name}
+              </a>
+            </Fragment>
+          ))}
         </p>
       )}
 
