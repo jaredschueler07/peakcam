@@ -502,10 +502,10 @@ cached catalogue (`getAllResorts()`, 1 h) plus `resort_openings` and
 
 | Route | What | Cache |
 | --- | --- | --- |
-| `GET /api/v1/resorts` | Light list: every active resort, headline numbers, rating, season status (`seasonStatus`) with today's `operatingStatus` beside it (both from `deriveSeasonState()` in `lib/conditions-contract.ts`, the same `deriveStatus` as `/conditions`), cam counts | ISR 900 s |
-| `GET /api/v1/resorts/{slug}` | Full document: location, snow report per field with provenance (`source`, `observedAt` for the reading, `fetchedAt` for PeakCam's last read), season, cams | ISR 900 s |
+| `GET /api/v1/resorts` | Light list: every active resort, base depth and new snow, today's Snow Score (`score`), the conditions rating (`rating`), `headline` (which of the two leads), season status (`seasonStatus`) with today's `operatingStatus` beside it (both from `deriveSeasonState()` in `lib/conditions-contract.ts`, the same `deriveStatus` as `/conditions`), cam counts | ISR 900 s |
+| `GET /api/v1/resorts/{slug}` | Full document: location, snow report per field with provenance (`source`, `observedAt` for the reading, `fetchedAt` for PeakCam's last read), today's Snow Score with its components, `headline`, season, cams | ISR 900 s |
 | `GET /api/v1/resorts/{slug}/cams` | Active cams: `live` health, still URL, `capturedAt` (PeakCam captures only) | ISR 900 s |
-| `GET /api/v1/resorts/{slug}/conditions` | P6 conditions contract v2: versioned envelope (`schemaVersion` 1.0.0, `schemaUrl` → `/.well-known/schemas/resort-conditions-v1.json`), `data` with every field as `{value, source, observedAt, confidence, freshness: {tier, ageHours}}`, derived `status` (OPEN / CLOSED_TODAY / PRE_SEASON / OFF_SEASON / UNKNOWN, never defaulting to open), `recommendableToday` + `reasons`, `depthDisagreement`, `measuredNow`, a quotable `sentence`; `lib/public-api/conditions.ts` over `lib/conditions-contract.ts` | 900 s |
+| `GET /api/v1/resorts/{slug}/conditions` | P6 conditions contract v2: versioned envelope (`schemaVersion` 1.0.0, `schemaUrl` → `/.well-known/schemas/resort-conditions-v1.json`), `data` with every field as `{value, source, observedAt, confidence, freshness: {tier, ageHours}}`, derived `status` (OPEN / CLOSED_TODAY / PRE_SEASON / OFF_SEASON / UNKNOWN, never defaulting to open), `recommendableToday` + `reasons`, `depthDisagreement`, `measuredNow`, a quotable `sentence`, and `headline` at the top level (never inside `data`); `lib/public-api/conditions.ts` over `lib/conditions-contract.ts` | 900 s |
 | `GET /api/v1/resorts/{slug}/forecast?point=summit\|base` | Blended 14-day forecast (median across models, 25th/75th band, `modelCount` per day, summary) + every model run in provider units; `credits` and `X-Attribution` carry the Open-Meteo CC BY 4.0 line (P4) | 900 s |
 | `GET /api/v1/resorts/{slug}/forecast-accuracy` | Per-model 90-day verification: day-1/3/7 MAE (cm), bias ratio, samples, rank, `truthBasis`, `measuredDays` (P4) | 900 s |
 | `GET /api/v1/powder?window=24h\|48h&state=&minInches=&source=&limit=` | Ranked new snow; `source=snotel` = measured only | ISR 900 s per URL |
@@ -596,6 +596,29 @@ was renamed or removed.
   `season.operatingStatus`, `season.statusBasis`, `season.openedOn`, `season.projectionPassed` and
   `operatingStatus` on the list rows come from `deriveSeasonState()`; see "Operator status" below.
 
+**Additive change, 2026-12-10** (`PUBLIC_API_VERSION` 1.3.0; the Snow Score is the site's headline rating).
+Nothing was renamed or removed, and `rating`, `snow.rating`, `score` and `recommendableToday` keep their
+values.
+
+- `headline` (`{system, rating, score, date}` or null; schema files `headline.json`, `headline-system.json`) on
+  the resort document, on every list row and at the top level of the conditions envelope. `system` is
+  `snow_score`, or `conditions` for a resort with no usable score: no row at most 3 days old, or a row that
+  was scored with no snow report to read (its `score` is still served). `headlineFor()` in
+  `lib/public-api/serialize.ts` asks the helper the pages ask (`lib/headline-rating.ts` over
+  `lib/headline-score-rows.ts`), so the API and a card cannot name different ratings. It is absent only
+  where the score table is not served, like `score`. It is not part of the conditions `data` object:
+  `CONDITIONS_SCHEMA_VERSION` stays `1.0.0`.
+- It is the computed value all year. The off-season chip and the "Pre-season" / "Closed for the season"
+  captions are the site's; a client reads `season.operatingStatus` for that.
+- The descriptions of `score`, `rating`, `snow.rating` and `recommendableToday` say which rating leads and
+  which one the verdict reads (the conditions rating, never the Snow Score).
+- The words around it are `lib/public-api/headline-text.ts`, used by the markdown alternates, the internal
+  tools' text and `/ask`: the Snow Score line comes first, then "Conditions today: Fair". Where
+  `recommendableToday` and the Snow Score point different ways (withheld for a poor conditions rating beside
+  a good or great score, or given beside a poor one) one sentence says which rating the verdict reads.
+- The release date is written in `lib/public-api/llms-full.ts` ("Versioning and deprecation"). Change it
+  there, in `agent-surface.test.ts` and above if the merge lands on another day.
+
 Code: `lib/public-api/{schema,serialize,headers,openapi,data}.ts`, routes under
 `app/api/v1/` and `app/.well-known/api-catalog/`. `proxy.ts` excludes
 `api/v1/` and `api/mcp` (now the 410 route) from the Supabase session refresh. Station names and
@@ -655,6 +678,12 @@ curl -s https://www.peakcam.io/.well-known/schemas/resort-conditions-v1.json | j
 curl -s 'https://www.peakcam.io/api/v1/ask?q=is+alta+open+today' | jq '{tool, sentence, status: .data.data.status.value}'
 curl -s https://www.peakcam.io/resorts/alta/index.md | sed -n '/## Status and freshness/,/## What the instruments say/p' | head -20
 curl -s https://www.peakcam.io/resorts/alta | grep -o 'data-testid="resort-status" data-status="[A-Z_]*"'
+# Headline rating (1.3.0): the same object on the three documents
+for p in resorts/alta resorts/alta/conditions; do curl -s "https://www.peakcam.io/api/v1/$p" | jq -c .headline; done
+curl -s https://www.peakcam.io/api/v1/resorts | jq -c '.resorts[] | select(.slug=="alta") | .headline'
+curl -s https://www.peakcam.io/api/v1/resorts | jq -c '[.resorts[].headline.system] | group_by(.) | map({(.[0] // "none"): length}) | add'   # mostly snow_score
+curl -s 'https://www.peakcam.io/api/v1/ask?q=how+much+snow+at+alta' | jq -r .sentence   # ends "PeakCam Snow Score: N of 100 (word), as of <day>."
+curl -s https://www.peakcam.io/index.md | sed -n '/^## Best Snow Scores today/,/^## Most new snow/p' | head -8
 ```
 
 Unmatched `/ask` questions land in `agent_memory` (`entity = 'ask:unmatched'`, `source_agent`
@@ -761,6 +790,25 @@ documents. The read path (`getLatestScoresIndex()`) treats the newest row at mos
 "today", so a missed run shows yesterday's score dated as such, never nothing; everything fails
 soft to `available: false` / `score: null` while the table is empty.
 
+**The site's headline rating depends on this job.** Since the 1.3.0 release the Snow Score is the one rating a
+card, a map marker, a rating filter and the API's `headline` lead with, and the conditions rating is the
+labelled fallback. What to expect when the job is late or stopped:
+
+- One or two missed runs: the newest row still leads, with its own date. Nothing on the page is wrong.
+- No row for a resort in 3 days: that resort falls back to the conditions rating ("Conditions", and
+  `headline.system: "conditions"`). When every resort does at once, `score-sync` has stopped: read
+  `scripts/score-sync.log` on the mini.
+- The table cannot be read: every verdict falls back, and the homepage says "Snow Scores are unavailable right
+  now; showing today's conditions rating." The snow numbers are not affected.
+
+The two runs write the same `(resort_id, date)` row, so the 19:45 run replaces the 07:45 score. The syncs in
+between move the conditions rating first: a midday storm reads "Conditions today: Great" beside the morning's
+score until the evening run. Count what leads right now:
+
+```bash
+curl -s https://www.peakcam.io/api/v1/resorts | jq '[.resorts[].headline] | {snow_score: map(select(.system=="snow_score")) | length, conditions: map(select(.system=="conditions")) | length, newest: (map(.date // empty) | max), oldest: (map(.date // empty) | min)}'
+```
+
 | Job | What it does | Schedule | Notes |
 | --- | --- | --- | --- |
 | `com.peakcam.score-sync` (`npm run score-sync`) | Per resort: the newest `snow_reports` row of the day (publishable % of normal, 24/48 h, tags), `snowpack_daily` back 14 days (7-day new-snow sum, days since a ≥ 1 in day, 3-day high), the summit (else base) forecast runs issued that day blended with `lib/forecast/blend.ts` (7-day total, model count, first-day high for model resorts), `deriveStatus` over `resort_openings` + `latest_operator_status` (today only; past days rest on the dates) → `computeScore` → upsert `resort_scores` | 07:45 and 19:45 local | ~4 PostgREST reads per resort, 150 ms apart, ≈ 2 min for 148 resorts. `--dry-run` reads with the anon key and writes nothing; `--resort slug`; `--backfill N` scores the N days ending today (one set of reads per resort, N rows). Exit 1 only when every resort failed. |
@@ -787,7 +835,7 @@ curl -s https://www.peakcam.io/api/v1/powder?limit=3 | jq '.results[] | {slug, s
 curl -s https://www.peakcam.io/.well-known/schemas/score-components.json | jq '."$id", .title'
 curl -s https://www.peakcam.io/api/v1/batch -H 'content-type: application/json' -d '{"requests":[{"path":"/api/v1/resorts/alta/score-components"},{"path":"/api/v1/snow-report?sort=score&state=UT"}]}' | jq '.results[] | {path, status}'
 curl -s https://www.peakcam.io/resorts/alta | grep -o 'data-testid="score-card" data-score="[0-9a-z]*" data-rating="[a-z]*"'
-curl -s https://www.peakcam.io/resorts/alta/index.md | grep '^Snow Score:'
+curl -s https://www.peakcam.io/resorts/alta/index.md | grep '^Snow Score:'   # the first line under the title; "No usable Snow Score today, …" when the conditions rating leads
 curl -s https://www.peakcam.io/ | grep -o 'data-testid="featured-score-sentence"'
 ```
 
