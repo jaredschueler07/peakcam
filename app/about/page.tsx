@@ -88,7 +88,7 @@ export default function About() {
             <li><span className="text-ink font-medium">Live webcams</span> — summit, base, and village cams from every major resort, click-to-play so your bandwidth stays yours</li>
             <li><span className="text-ink font-medium">Snow conditions</span> — base depth, 24h and 48h snowfall pulled from SNOTEL &amp; weather-station networks, resort reports, and labeled weather-model estimates where no station sits nearby</li>
             <li><span className="text-ink font-medium">Weather forecasts</span> — five-day NWS outlooks and multi-model Open-Meteo snow blends, no paywall</li>
-            <li><span className="text-ink font-medium">Condition ratings</span> — at-a-glance scores so you can compare mountains without opening six tabs</li>
+            <li><span className="text-ink font-medium">Snow Score</span> — one number from 0 to 100 for every mountain, so you can compare them without opening six tabs</li>
             <li><span className="text-ink font-medium">Powder alerts</span> — when a storm dumps, we surface the resorts with the most fresh snow front and center</li>
           </ul>
 

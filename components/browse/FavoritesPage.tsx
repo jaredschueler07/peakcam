@@ -88,15 +88,15 @@ export function FavoritesPage({ resorts, scores = {} }: Props) {
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-            {favoriteResorts.map((resort) => {
-              const card = {
-                resort,
-                score: scores[resort.id],
-                favorited: isFavorite(resort.id),
-                onToggleFavorite: () => handleToggleFavorite(resort.id),
-              };
-              return <SummitResortCard key={resort.id} {...card} />;
-            })}
+            {favoriteResorts.map((resort) => (
+              <SummitResortCard
+                key={resort.id}
+                resort={resort}
+                score={scores[resort.id]}
+                favorited={isFavorite(resort.id)}
+                onToggleFavorite={() => handleToggleFavorite(resort.id)}
+              />
+            ))}
           </div>
         )}
       </main>

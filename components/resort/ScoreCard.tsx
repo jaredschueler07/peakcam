@@ -177,7 +177,7 @@ export function ScoreCard({ doc, resortName, conditionsRating = null }: ScoreCar
               {conditionsRating !== today.rating && (
                 <>
                   {" "}
-                  <Link href="/methodology#score" className="underline underline-offset-2 hover:text-ink">
+                  <Link href="/methodology#headline" className="underline underline-offset-2 hover:text-ink">
                     How the two differ
                   </Link>
                   .

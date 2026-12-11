@@ -300,7 +300,7 @@ test("the card always says what today's snow report rates on its own, and explai
   assert.ok(differs, "no line on the card");
   assert.ok(differs.text.startsWith("Today's snow report on its own rates Fair. That is the conditions rating (new snow, base depth, percent of normal); "), differs.text);
   assert.match(differs.text, /the Snow Score also counts the last 7 days of snow, the 7-day forecast and whether the lifts are turning, so the two can differ\. How the two differ \.$/);
-  assert.match(differs.html, /<a[^>]*href="\/methodology#score"[^>]*>How the two differ<\/a>/);
+  assert.match(differs.html, /<a[^>]*href="\/methodology#headline"[^>]*>How the two differ<\/a>/);
 
   // The other direction: a storm morning under a thin week (Apex on 2026-12-09, Great against 44).
   const below = scoreCardNote(scoreDoc("fair", 44), "great");
