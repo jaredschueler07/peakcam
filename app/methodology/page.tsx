@@ -106,6 +106,11 @@ export default function MethodologyPage() {
           both.
         </p>
         <p className="mb-4">
+          The score is computed at about 7:45 a.m. U.S. Central and again at about 7:45 p.m., and
+          the evening score replaces the morning&apos;s. Snow that arrives in between shows first
+          in the new-snow numbers and in &ldquo;Conditions today.&rdquo;
+        </p>
+        <p className="mb-4">
           In the API, <code className="font-mono text-[13px]">headline</code> says which rating
           leads for a resort and carries its word. The Snow Score is{" "}
           <code className="font-mono text-[13px]">score</code>; the conditions rating is{" "}
@@ -294,9 +299,8 @@ export default function MethodologyPage() {
         <H2 id="score">The Snow Score</H2>
         <p className="mb-4">
           The PeakCam Snow Score is one number from 0 to 100 per resort per day, set by a fixed
-          formula. It is computed at about 7:45 a.m. U.S. Central and again at about 7:45 p.m., and
-          the evening score replaces the morning&apos;s, so snow that arrives in between shows in the
-          new-snow numbers first. It is algorithmic: no editor touches it, and every score row and API
+          formula and computed twice a day, the evening score replacing the morning&apos;s. It is
+          algorithmic: no editor touches it, and every score row and API
           document says so (<code className="font-mono text-[13px]">scoredBy: &quot;algorithmic&quot;</code>).
           Five components add up to it, and each one carries the points it earned, its maximum, a
           one-line basis you can quote and the source it rests on, so &ldquo;why 72&rdquo; is always

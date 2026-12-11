@@ -109,7 +109,8 @@ test("/methodology#score no longer calls 100% of normal the rating's good line (
   has(text, "Each is always shown under its own name, and the Snow Score leads.");
   // One row per day, written by two runs (launchd 07:45 and 19:45 Central): "once a day" was not true.
   assert.doesNotMatch(text, /scored once a day/);
-  has(text, "It is computed at about 7:45 a.m. U.S. Central and again at about 7:45 p.m., and the evening score replaces the morning's");
+  has(text, "one number from 0 to 100 per resort per day, set by a fixed formula and computed twice a day, the evening score replacing the morning's.");
+  has(text, "The score is computed at about 7:45 a.m. U.S. Central and again at about 7:45 p.m., and the evening score replaces the morning's.");
 });
 
 test("/methodology#headline says which rating leads, when the other stands in, and how the API names them", () => {
