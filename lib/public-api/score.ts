@@ -135,7 +135,8 @@ export function serializeSnowReportList(
   const state = filters.state?.trim().toLowerCase() || null;
   const kept = state ? resorts.filter((r) => r.state.trim().toLowerCase() === state) : [...resorts];
   const rows = kept.map((r) => serializeResortLight(r, { ...options, now, opening: options.openings?.get(r.id) ?? null, operator: options.operators?.[r.id] ?? null })).sort(compareRows(sort));
-  const leaders = scoreLeaders(kept, options.scores);
+  // The leaders are the first rows of the score order, ties and all, so the sentence never names other resorts than the rows it heads.
+  const leaders = [...rows].sort(compareRows("score")).flatMap((r) => (r.score ? [{ name: r.name, slug: r.slug, score: r.score.score, date: r.score.date }] : [])).slice(0, 3);
   const scoredAsOf = rows.map((r) => r.score?.date ?? null).filter((d): d is string => d != null).sort().reverse()[0] ?? null;
   return {
     sort,

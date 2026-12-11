@@ -239,7 +239,7 @@ test("a model estimate observes nothing, and a station report whose day is not k
 
 test("the published schemas document measuredAt as the fetch time and keep the additive time fields out of `required`", () => {
   const doc = buildOpenApiDocument() as { info: { version: string }; components: { schemas: Record<string, { required?: string[]; properties: Record<string, { description?: string; properties?: Record<string, { description?: string }>; anyOf?: Array<{ required?: string[]; properties?: Record<string, { description?: string }> }> }> }> } };
-  assert.equal(doc.info.version, "1.3.0");
+  assert.equal(doc.info.version, "1.4.0");
   for (const id of ["Measurement", "TrendMeasurement"]) {
     const schema = doc.components.schemas[id];
     assert.ok(schema.required?.includes("measuredAt"), `${id} still requires measuredAt`);

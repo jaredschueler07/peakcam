@@ -10,7 +10,7 @@
 
 import type { Cam, ConditionRating, OperatorStatusRow, Resort, ResortScoreRow, ResortStationJoined, ResortWithData, SnowReport } from "@/lib/types";
 import { SITE_URL } from "@/lib/site";
-import { SCORE_VERSION, parseStoredComponents, scoreRating } from "@/lib/score";
+import { SCORE_VERSION, parseStoredComponents, scoreCap, scoreRating } from "@/lib/score";
 import { scoreSentence } from "@/lib/quotable";
 import { headlineRating } from "@/lib/headline-rating";
 import { toHeadlineScore } from "@/lib/headline-score-rows";
@@ -512,13 +512,15 @@ export function serializeScore(resort: Pick<ResortWithData, "name" | "slug">, ro
   const score = Math.max(0, Math.min(100, Math.round(Number(row.score))));
   const rating = row.rating ?? scoreRating(score);
   const components = parseStoredComponents(row.components);
+  const cap = scoreCap(score, components);
   return {
     date: row.date,
     score,
     rating,
-    tagline: scoreSentence(resort, { date: row.date, score, rating, components }).text,
+    tagline: scoreSentence(resort, { date: row.date, score, rating, components, cap }).text,
     // sourceKind is added on read: the stored resort_scores.components jsonb and SCORE_VERSION are untouched.
     components: Object.fromEntries(Object.entries(components).map(([id, c]) => [id, { ...c, sourceKind: sourceKindOf(c.source) }])) as ResortScorePublic["components"],
+    cap,
     scoredBy: "algorithmic",
     version: SCORE_VERSION,
   };

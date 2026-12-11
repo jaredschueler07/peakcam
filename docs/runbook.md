@@ -55,7 +55,7 @@ service-role key in that checkout's `.env.local`, and log to the path in the las
 | `com.peakcam.stations-sync` | `npx tsx scripts/stations-sync.ts` | hourly (3,600) | `stations`, `resort_stations`, `station_observations` (migration 026); never `snow_reports` | `scripts/stations-sync.log` |
 | `com.peakcam.forecast-sync` | `npx tsx scripts/forecast-sync.ts` | 01:05, 09:05, 17:05 Central (`StartCalendarInterval` ×3, no `RunAtLoad`) | `forecast_runs`, `forecast_daily` (027); ~240 Open-Meteo calls a run; retention pass in the 01:05 Central run only (`isPruneRun`, starts before 12:00 UTC) | `scripts/forecast-sync.log` |
 | `com.peakcam.forecast-score` | `npx tsx scripts/forecast-score.ts` | daily 07:30 (`StartCalendarInterval`) | `forecast_scores` (027), graded against SNOTEL depth deltas over 90 days | `scripts/forecast-score.log` |
-| `com.peakcam.score-sync` | `npx tsx scripts/score-sync.ts` | 07:45 and 19:45 (`StartCalendarInterval` ×2, `RunAtLoad`) | `resort_scores` (028): one 0–100 Snow Score row per resort per day with five components (`lib/score.ts`), idempotent on `(resort_id, date)`; **to deploy** (P7, 2026-10-20, see "Snow Score") | `scripts/score-sync.log` |
+| `com.peakcam.score-sync` | `npx tsx scripts/score-sync.ts` | 07:45 and 19:45 (`StartCalendarInterval` ×2, `RunAtLoad`) | `resort_scores` (028): one 0–100 Snow Score row per resort per day with five components and a thin-base limit (`lib/score.ts`), idempotent on `(resort_id, date)`; **to deploy** (P7, 2026-10-20, see "Snow Score") | `scripts/score-sync.log` |
 | `com.peakcam.operator-sync` | `npx tsx scripts/operator-sync.ts` | every 30 minutes, 07:05 to 16:35 Central (`StartCalendarInterval` ×20) | `operator_status` (032), read from each operator's own lift-status page with Liftie's parsers (see "Operator status"); exit 1 only when every resort fails | `scripts/operator-sync.log` |
 | `com.peakcam.cam-stills` | `npx tsx scripts/cam-capture-stills.ts` | every 15 min (900, `RunAtLoad`) | bucket `cam-stills`, `cams.still_url`, `cam_stills` (archive_allowed cams; 48 h / 6-h buckets to 30 d / keepers a year) | `scripts/cam-capture-stills.log` |
 | `com.peakcam.cam-timelapse` | `npx tsx scripts/cam-timelapse.ts` | every 6 h (21,600, `RunAtLoad`) | bucket `cam-timelapses`, `cam_timelapses` (031): the 24 h MP4 + poster per archive-allowed cam, storm reels | `scripts/cam-timelapse.log` |
@@ -620,6 +620,11 @@ values.
 - The release date is written in `lib/public-api/llms-full.ts` ("Versioning and deprecation"). Change it
   there, in `agent-surface.test.ts` and above if the merge lands on another day.
 
+**Additive change, 2026-12-10** (`PUBLIC_API_VERSION` 1.4.0; the thin-base limit). `cap` (`{max, uncapped,
+reason}` or null; schema file `score-cap.json`) on a resort's Snow Score, wherever the score carries its
+components. It is worked out on read (`scoreCap()` in `lib/score.ts`), so `resort_scores` keeps its shape. The
+values that move are the scores themselves: see "score-v2" under "Snow Score" below. Same date note as above.
+
 Code: `lib/public-api/{schema,serialize,headers,openapi,data}.ts`, routes under
 `app/api/v1/` and `app/.well-known/api-catalog/`. `proxy.ts` excludes
 `api/v1/` and `api/mcp` (now the 410 route) from the Supabase session refresh. Station names and
@@ -812,7 +817,7 @@ curl -s https://www.peakcam.io/api/v1/resorts | jq '[.resorts[].headline] | {sno
 
 | Job | What it does | Schedule | Notes |
 | --- | --- | --- | --- |
-| `com.peakcam.score-sync` (`npm run score-sync`) | Per resort: the newest `snow_reports` row of the day (publishable % of normal, 24/48 h, tags), `snowpack_daily` back 14 days (7-day new-snow sum, days since a ≥ 1 in day, 3-day high), the summit (else base) forecast runs issued that day blended with `lib/forecast/blend.ts` (7-day total, model count, first-day high for model resorts), `deriveStatus` over `resort_openings` + `latest_operator_status` (today only; past days rest on the dates) → `computeScore` → upsert `resort_scores` | 07:45 and 19:45 local | ~4 PostgREST reads per resort, 150 ms apart, ≈ 2 min for 148 resorts. `--dry-run` reads with the anon key and writes nothing; `--resort slug`; `--backfill N` scores the N days ending today (one set of reads per resort, N rows). Exit 1 only when every resort failed. |
+| `com.peakcam.score-sync` (`npm run score-sync`) | Per resort: the newest `snow_reports` row of the day (publishable % of normal, 24/48 h, tags), `snowpack_daily` back 14 days (7-day new-snow sum, days since a ≥ 1 in day, 3-day high), the summit (else base) forecast runs issued that day blended with `lib/forecast/blend.ts` (7-day total, model count, first-day high for model resorts), `deriveStatus` over `resort_openings` + `latest_operator_status` (today only; a past day keeps the status its stored row recorded, and rests on the dates when it has no row) → `computeScore` → upsert `resort_scores` | 07:45 and 19:45 local | ~4 PostgREST reads per resort, 150 ms apart, ≈ 2 min for 148 resorts. `--dry-run` reads with the anon key and writes nothing; `--resort slug`; `--backfill N` scores the N days ending today (one set of reads per resort, N rows). Exit 1 only when every resort failed. |
 
 Deploy on the mini (user `maestro_admin`, checkout `/Users/maestro_admin/peakcam/peakcam`),
 after the merge has reached `main` and `git pull` there:
@@ -839,6 +844,26 @@ curl -s https://www.peakcam.io/resorts/alta | grep -o 'data-testid="score-card" 
 curl -s https://www.peakcam.io/resorts/alta/index.md | grep '^Snow Score:'   # the first line under the title; "No usable Snow Score today, …" when the conditions rating leads
 curl -s https://www.peakcam.io/ | grep -o 'data-testid="featured-score-sentence"'
 ```
+
+**`score-v2` (2026-12-10): the thin-base limit.** A report with a known base under 12 in (`THIN_BASE_IN`, the
+conditions engine's `fair.earlySeasonMinDepth`) scores 54 at most (`THIN_BASE_MAX_SCORE`, the top of fair).
+Before it, Whistler Blackcomb read 55 "good" on 2 in (the weather model's figure) and Aspen Mountain 61 "good" on
+11 in. The formula changes no other score. Over the 45 days to 2026-12-10 it would have moved 81 of the 800 scores at good or better, at most
+six resorts on one day. A row is capped when it is written, so after the merge the mini has to pull and re-score;
+until then the site shows v1 scores under a v2 label:
+
+```bash
+ssh mini 'zsh -l -c "cd /Users/maestro_admin/peakcam/peakcam && git pull --ff-only && npx tsx scripts/score-sync.ts --dry-run --resort aspen-mountain | tail -5"'   # the first line says score-v2; a 54 whose points add to more was held by the limit
+ssh mini 'zsh -l -c "cd /Users/maestro_admin/peakcam/peakcam && npx tsx scripts/score-sync.ts --backfill 30 | tail -3"'                                        # rewrites the 30-day window for every resort
+curl -s https://www.peakcam.io/api/v1/resorts/aspen-mountain/score-components | jq '.today | {score, rating, cap, tagline}'   # allow 15 min after the write, then ask twice: the first reply can be the cached one
+```
+
+The backfill keeps each past day's operating status as its stored row recorded it, because the lift feed cannot be
+read afterwards. (Re-deriving it from the dates would have moved about 840 past rows in the 30 days to 2026-12-10,
+against about 60 that the limit moves.) So a corrected opening date does not reach days already scored. The snow
+report and the forecast are read again, and a past day takes its last ones, which can be newer than what the 19:45
+run saw: expect small shifts on a few days. Skipping the backfill is safe: today's row is right from the next
+scheduled run, and only the sparkline and the API's `history` keep the old numbers for up to 30 days.
 
 Re-scoring after a formula change: bump `SCORE_VERSION` in `lib/score.ts`, merge, then
 `npx tsx scripts/score-sync.ts --backfill 30` on the mini rewrites the window (the upsert

@@ -8,6 +8,10 @@ import {
   SCORE_VERSION,
   SCORE_WEIGHTS,
   STATUS_POINTS,
+  THIN_BASE_IN,
+  THIN_BASE_MAX_SCORE,
+  THIN_BASE_MODEL_REASON,
+  THIN_BASE_REASON,
   buildScoreInput,
   componentClauses,
   computeScore,
@@ -15,9 +19,12 @@ import {
   depthComponent,
   forecastComponent,
   interpolate,
+  isThinBase,
   parseStoredComponents,
+  recordedStatus,
   recentSnowComponent,
   reportScoreSource,
+  scoreCap,
   scoreRating,
   snowQualityComponent,
   statusComponent,
@@ -47,7 +54,7 @@ function input(over: Partial<ScoreInput> = {}): ScoreInput {
 test("the five weights are 30/25/20/15/10 and add to 100", () => {
   assert.deepEqual(SCORE_WEIGHTS, { depthVsNormal: 30, recentSnow7d: 25, forecast7d: 20, snowQuality: 15, operatingStatus: 10 });
   assert.equal(SCORE_COMPONENT_IDS.reduce((s, id) => s + SCORE_WEIGHTS[id], 0), 100);
-  assert.equal(SCORE_VERSION, "score-v1");
+  assert.equal(SCORE_VERSION, "score-v2");
 });
 
 test("the rating ladder is great ≥ 75, good ≥ 55, fair ≥ 35, else poor, on the cond_rating labels", () => {
@@ -68,7 +75,7 @@ test("every component's max is its weight and a full house scores 100 / great", 
   assert.equal(r.score, 100);
   assert.equal(r.rating, "great");
   assert.equal(r.scoredBy, "algorithmic");
-  assert.equal(r.version, "score-v1");
+  assert.equal(r.version, "score-v2");
   assert.equal(r.date, "2026-12-20");
 });
 
@@ -142,9 +149,11 @@ test("depth with a withheld percentage: same points, and the basis says withheld
   assert.deepEqual(depthComponent({ baseDepthIn: 40, pctOfNormal: 110, source: "snotel", pctWithheld: true }), depthComponent({ baseDepthIn: 40, pctOfNormal: 110, source: "snotel" }));
   assert.equal(depthComponent({ baseDepthIn: null, pctOfNormal: null, source: "snotel", pctWithheld: true }).basis, "no base depth on file");
   // The whole score is unchanged, and so is the version: wording is not a formula change.
-  const base = input({ depth: { baseDepthIn: 10, pctOfNormal: null, source: "snotel" } });
+  // On a 20 in base, so the thin-base limit cannot hide a change in the points.
+  const base = input({ depth: { baseDepthIn: 20, pctOfNormal: null, source: "snotel" } });
+  assert.equal(scoreCap(computeScore(base).score, computeScore(base).components), null);
   assert.equal(computeScore({ ...base, depth: { ...base.depth, pctWithheld: true } }).score, computeScore(base).score);
-  assert.equal(SCORE_VERSION, "score-v1");
+  assert.equal(SCORE_VERSION, "score-v2");
 });
 
 test("the withheld wording quotes the publishable rule's own numbers", () => {
@@ -303,7 +312,116 @@ test("buildScoreInput: a SNOTEL report with a stored blend, and a model resort f
   assert.equal(reportScoreSource(null, true), "none");
 });
 
+// ── The thin-base limit (score-v2) ───────────────────────────
+
+const snotelBase = (baseDepthIn: number | null, pctOfNormal: number | null = 137): ScoreInput["depth"] => ({ baseDepthIn, pctOfNormal, source: "snotel" });
+
+test("the thin-base line is the engine's early-season minimum, and the limit is the top of fair", () => {
+  assert.equal(THIN_BASE_IN, RATING_THRESHOLDS.fair.earlySeasonMinDepth);
+  assert.equal(THIN_BASE_IN, 12);
+  assert.equal(THIN_BASE_MAX_SCORE, 54);
+  assert.equal(scoreRating(THIN_BASE_MAX_SCORE), "fair");
+  assert.equal(scoreRating(THIN_BASE_MAX_SCORE + 1), "good");
+  assert.equal(THIN_BASE_REASON, "the base is under 12 in.");
+});
+
+test("a base under 12 in cannot score better than fair: the two resorts that prompted it", () => {
+  // Aspen Mountain, 2026-12-10: 137 % of normal on 11 in of snow summed to 61, "good".
+  const aspen = computeScore(input({ depth: snotelBase(11), recent: { newSnow7dIn: 2, newSnow24hIn: 0, newSnow48hIn: 0, daysSinceSnow: 4, source: "snotel" }, forecast: { total7dIn: 3.7, modelCount: 7 }, quality: { tempMaxF3d: 30, tempSource: "snotel", tags: [] } }));
+  assert.equal(aspen.score, 54);
+  assert.equal(aspen.rating, "fair");
+  // Whistler Blackcomb the same day: 2 in of modelled base under a big forecast.
+  const whistler = computeScore(input({ depth: { baseDepthIn: 2, pctOfNormal: null, source: "model" }, recent: { newSnow7dIn: 5, newSnow24hIn: 1, newSnow48hIn: 2, daysSinceSnow: 0, source: "model" }, forecast: { total7dIn: 24, modelCount: 7 }, quality: { tempMaxF3d: 28, tempSource: "model", tags: [] } }));
+  assert.equal(whistler.score, 54);
+  assert.equal(whistler.rating, "fair");
+  // The components keep every point they earned, so "why" still adds up to the larger number.
+  assert.equal(aspen.components.depthVsNormal.points, 30);
+  assert.equal(whistler.components.forecast7d.points, 20);
+});
+
+test("the limit reads the base as it is printed, and only a known one", () => {
+  const at = (depth: ScoreInput["depth"]) => computeScore(input({ depth })).score;
+  assert.ok(at(snotelBase(12)) > 54, "12 in is not thin");
+  assert.equal(at(snotelBase(11.9)), 54);
+  assert.ok(at(snotelBase(11.96)) > 54, "11.96 in prints as 12 in., so it is not called under 12");
+  assert.equal(at(snotelBase(0)), 54, "bare ground is a known base");
+  assert.ok(at(snotelBase(null)) > 54, "no depth on file is not a thin base");
+  assert.equal(isThinBase({ baseDepthIn: 5, pctOfNormal: null, source: "none" }), false, "no report, no base to judge");
+});
+
+test("a storm on a thin base is held too, and a score under the limit is left alone", () => {
+  const storm = computeScore(input({ depth: snotelBase(11), recent: { newSnow7dIn: 30, newSnow24hIn: 10, newSnow48hIn: 18, daysSinceSnow: 0, source: "snotel" } }));
+  assert.equal(storm.score, 54);
+  const quiet = (baseDepthIn: number) => input({ depth: { baseDepthIn, pctOfNormal: 40, source: "snotel" }, recent: { newSnow7dIn: 0, newSnow24hIn: 0, newSnow48hIn: 0, daysSinceSnow: 12, source: "snotel" }, forecast: null });
+  const thin = computeScore(quiet(8));
+  assert.ok(thin.score < 54);
+  assert.equal(thin.score, computeScore(quiet(40)).score, "the limit is a ceiling, not a penalty");
+  assert.equal(scoreCap(thin.score, thin.components), null);
+});
+
+test("scoreCap says what held a stored score, and stays quiet when nothing did", () => {
+  const held = computeScore(input({ depth: snotelBase(11) }));
+  const stored = parseStoredComponents(JSON.parse(JSON.stringify(held.components)));
+  const cap = scoreCap(held.score, stored);
+  assert.deepEqual(cap, { max: 54, uncapped: computeScore(input({ depth: snotelBase(40) })).score, reason: THIN_BASE_REASON });
+  const free = computeScore(input());
+  assert.equal(scoreCap(free.score, free.components), null);
+  // A v1 row scored on the same thin base is its own plain sum.
+  assert.equal(scoreCap(cap!.uncapped, stored), null);
+  // A row that lost its components proves nothing, and neither does a gap the limit cannot have made.
+  assert.equal(scoreCap(54, parseStoredComponents(null)), null);
+  assert.equal(scoreCap(50, stored), null);
+});
+
+test("an exact 54 that nothing held is a plain sum", () => {
+  const components = parseStoredComponents({
+    depthVsNormal: { points: 20, max: 30, basis: "x", source: "snotel" },
+    recentSnow7d: { points: 10, max: 25, basis: "x", source: "snotel" },
+    forecast7d: { points: 4.4, max: 20, basis: "x", source: "model" },
+    snowQuality: { points: 10, max: 15, basis: "x", source: "derived" },
+    operatingStatus: { points: 10, max: 10, basis: "x", source: "operator" },
+  });
+  assert.equal(scoreCap(54, components), null);
+});
+
 // ── Stored rows and copy ─────────────────────────────────────
+
+test("a limit on a modelled depth names the weather model, never the resort's own base", () => {
+  // Whistler Blackcomb on 2026-12-10: open, no station, the model's grid cell at 2 in.
+  for (const baseDepthIn of [0, 2]) {
+    const held = computeScore(input({ depth: { baseDepthIn, pctOfNormal: null, source: "model" } }));
+    const cap = scoreCap(held.score, held.components);
+    assert.equal(cap?.reason, THIN_BASE_MODEL_REASON);
+    assert.match(scoreSentence({ name: "Whistler Blackcomb", slug: "whistler-blackcomb" }, { ...held, cap }).text, /is 54 of 100 \(fair\), held there because the weather model puts the base under 12 in\.: /);
+  }
+});
+
+test("a past day scored again keeps the status it was recorded with; a day with none is scored from the dates", () => {
+  // Big White, 2026-12-06: the lift feed showed it open and it has no opening date, so the dates alone say unknown.
+  const live = computeScore(input({ status: { value: "OPEN", source: "operator" } }));
+  const recorded = recordedStatus(JSON.parse(JSON.stringify(live.components)));
+  assert.deepEqual(recorded, live.components.operatingStatus);
+  const again = computeScore(input({ status: { value: "UNKNOWN", source: "none", recorded } }));
+  assert.deepEqual(again, live);
+  for (const recordedNone of [null, undefined]) {
+    assert.equal(computeScore(input({ status: { value: "UNKNOWN", source: "none", recorded: recordedNone } })).components.operatingStatus.points, 0);
+  }
+  // A status recorded as unknown is a record too; a row without the component is not.
+  const unknown = computeScore(input({ status: { value: "UNKNOWN", source: "none" } }));
+  assert.equal(recordedStatus(unknown.components)?.points, 0);
+  const open = live.components.operatingStatus;
+  for (const raw of [null, undefined, "x", {}, { operatingStatus: {} }, { operatingStatus: { points: 10 } }]) assert.equal(recordedStatus(raw), null);
+  // Nor is one the scorer could not have written: it falls back to the dates rather than score on it.
+  for (const bad of [{ points: 25 }, { points: -5 }, { points: Number.NaN }, { points: 5 }, { source: undefined }, { source: "snotel" }, { basis: "not recorded" }]) {
+    assert.equal(recordedStatus({ operatingStatus: { ...open, ...bad } }), null, JSON.stringify(bad));
+  }
+  for (const value of ["OPEN", "CLOSED_TODAY", "PRE_SEASON", "OFF_SEASON", "UNKNOWN"] as const) {
+    for (const source of ["operator", "profile", "none"] as const) {
+      const { components } = computeScore(input({ status: { value, source } }));
+      assert.deepEqual(recordedStatus(JSON.parse(JSON.stringify(components))), components.operatingStatus);
+    }
+  }
+});
 
 test("parseStoredComponents rebuilds every id from jsonb and fills gaps as empty", () => {
   const r = computeScore(input());
@@ -326,6 +444,10 @@ test("the tagline is dated by the score day, names the resort with a link and li
   assert.match(q.text, /operating status 10 of 10/);
   assert.ok(q.text.endsWith("."));
   assert.ok(!q.text.endsWith(".."));
+  assert.doesNotMatch(q.text, /held there/);
+  const held = computeScore(input({ depth: snotelBase(11) }));
+  const heldText = scoreSentence({ name: "Aspen Mountain", slug: "aspen-mountain" }, { ...held, cap: scoreCap(held.score, held.components) }).text;
+  assert.match(heldText, /^As of Dec 20, Aspen Mountain's PeakCam Snow Score is 54 of 100 \(fair\), held there because the base is under 12 in\.: .*depth vs normal 30 of 30/);
   const empty = scoreSentence({ name: "Nowhere", slug: "nowhere" }, { date: "2026-10-20", score: 0, rating: "poor", components: { depthVsNormal: { points: 0, max: 30, source: "none" } } });
   assert.match(empty.text, /no component has data behind it yet\.$/);
 });

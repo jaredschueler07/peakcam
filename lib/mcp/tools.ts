@@ -1508,7 +1508,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
     name: "get_score",
     title: "Snow Score",
     description:
-      "PeakCam's 0–100 Snow Score for one resort, the rating PeakCam leads with: one score a day by a fixed formula, computed about 07:45 and again about 19:45 US Central, the evening run replacing the morning's (scoredBy is always `algorithmic`). `today` carries the score, its four-tier rating (great ≥ 75, good ≥ 55, fair ≥ 35, else poor; the same words as the conditions rating), a dated tagline to quote and five components, each with points, max, a one-line basis and its source: depth vs the station's 1991–2020 normal (30), new snow over the last 7 days (25), the blended 7-day forecast (20), snow quality from days since snow, the 3-day high and the surface tags (15), and the operating status (10). `history` is one point per scored day over the last 30 days. Use it for \"how good is X right now and why\", \"score X out of 100\", \"is X better than last week\"; for a ranking use find_powder, compare_resorts or /api/v1/snow-report?sort=score. `available: false` before the first scoring run.",
+      "PeakCam's 0–100 Snow Score for one resort, the rating PeakCam leads with: one score a day by a fixed formula, computed about 07:45 and again about 19:45 US Central, the evening run replacing the morning's (scoredBy is always `algorithmic`). `today` carries the score, its four-tier rating (great ≥ 75, good ≥ 55, fair ≥ 35, else poor; the same words as the conditions rating), a dated tagline to quote and five components, each with points, max, a one-line basis and its source: depth vs the station's 1991–2020 normal (30), new snow over the last 7 days (25), the blended 7-day forecast (20), snow quality from days since snow, the 3-day high and the surface tags (15), and the operating status (10). The score is their sum, except that a base under 12 in holds it at 54 (fair) at most; `cap` says so when it did. `history` is one point per scored day over the last 30 days. Use it for \"how good is X right now and why\", \"score X out of 100\", \"is X better than last week\"; for a ranking use find_powder, compare_resorts or /api/v1/snow-report?sort=score. `available: false` before the first scoring run.",
     inputSchema: z.object({ slug: SlugInput }),
     outputSchema: ResortScoreHistorySchema,
     async handler({ slug }) {
@@ -1533,6 +1533,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
           lines.push(`| ${SCORE_COMPONENT_LABELS[id]} | ${c.points} | ${c.max} | ${c.basis} | ${c.source} |`);
         }
         lines.push("");
+        if (doc.today.cap) lines.push(`The points add to ${doc.today.cap.uncapped}; the score stops at ${doc.today.cap.max} because ${doc.today.cap.reason}`, "");
       }
       if (doc.history.length) {
         lines.push(`Last ${doc.history.length} scored day${doc.history.length === 1 ? "" : "s"}: ${sparkline(doc.history.map((h) => h.score))} (${doc.history[0].date} ${doc.history[0].score} → ${doc.history[doc.history.length - 1].date} ${doc.history[doc.history.length - 1].score})`, "");

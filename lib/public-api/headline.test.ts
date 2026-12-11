@@ -83,9 +83,9 @@ test("the fields that existed before keep their values beside it: rating and sno
   // The conditions rating does not move when a score leads, when none exists, or when none was loaded.
   for (const doc of [scored, unscored, bare]) assert.equal(doc.snow?.rating, "fair");
   for (const options of [{ now: NOW, score: ROW }, { now: NOW, score: null }, { now: NOW }]) assert.equal(serializeResortLight(resort(), options).rating, "fair");
-  // `score` is the object it was: the headline is a sibling key, never a rewrite of it.
+  // `score` is the object it was, with `cap` added in 1.4.0: the headline is a sibling key, never a rewrite of it.
   assert.deepEqual(serializeResortLight(resort(), { now: NOW, score: ROW }).score, serializeScoreLight(ROW));
-  assert.deepEqual(scored.score && Object.keys(scored.score), ["date", "score", "rating", "tagline", "components", "scoredBy", "version"]);
+  assert.deepEqual(scored.score && Object.keys(scored.score), ["date", "score", "rating", "tagline", "components", "cap", "scoredBy", "version"]);
   // Nothing removed or renamed: the 1.2.0 key sets, with `headline` added beside the score it repeats.
   assert.deepEqual(Object.keys(scored), ["slug", "name", "canonicalUrl", "apiUrl", "location", "profile", "snow", "season", "cams", "score", "headline", "websiteUrl", "attribution", "license", "updatedAt"]);
   assert.deepEqual(Object.keys(serializeResortLight(resort(), { now: NOW, score: ROW })), ["slug", "name", "canonicalUrl", "apiUrl", "location", "snow", "rating", "score", "headline", "seasonStatus", "operatingStatus", "camCount", "liveCamCount"]);
@@ -191,12 +191,12 @@ test("the conditions envelope carries the headline at its top level, never insid
 });
 
 test("the published schemas carry Headline and HeadlineSystem with their descriptions, and keep `headline` optional", () => {
-  assert.equal(PUBLIC_API_VERSION, "1.3.0");
+  assert.equal(PUBLIC_API_VERSION, "1.4.0");
   const openapi = buildOpenApiDocument() as unknown as {
     info: { version: string };
     components: { schemas: Record<string, { description?: string; enum?: string[]; required?: string[]; properties?: Record<string, { description?: string; anyOf?: Array<{ $ref?: string; type?: string }> }> }> };
   };
-  assert.equal(openapi.info.version, "1.3.0");
+  assert.equal(openapi.info.version, "1.4.0");
   const schemas = openapi.components.schemas;
   assert.deepEqual(schemas.HeadlineSystem.enum, ["snow_score", "conditions"]);
   assert.deepEqual(Object.keys(schemas.Headline.properties ?? {}), ["system", "rating", "score", "date"], "no label string and no sourceKind: the object repeats, it does not measure");

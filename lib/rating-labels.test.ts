@@ -74,6 +74,12 @@ test("the score card's note names both systems and says what the score adds", ()
     assert.ok(note.startsWith(`Today's snow report on its own rates ${ratingWord(conditions)}. That is the conditions rating (new snow, base depth, percent of normal); `), note);
     assert.match(note, /the Snow Score also counts the last 7 days of snow, the 7-day forecast and whether the lifts are turning, so the two can differ\.$/);
   }
+  // A storm on a thin base: the limit is the difference, so the line gives it and not the score's other inputs.
+  const cap = { max: 54, reason: "the base is under 12 in." };
+  assert.equal(scoreVsConditionsNote("great", "fair", cap), "Today's snow report on its own rates Great. That is the conditions rating, which new snow can lift on a thin base; the Snow Score stops at 54 because the base is under 12 in.");
+  // Beside a poor one the score is still the higher of the two; new snow alone never makes a thin base good.
+  for (const other of ["poor", "good"]) assert.equal(scoreVsConditionsNote(other, "fair", cap), scoreVsConditionsNote(other, "fair"));
+  assert.equal(scoreVsConditionsNote("fair", "fair", cap), "Today's snow report on its own also rates Fair.");
   // When they agree there is nothing to explain.
   assert.equal(scoreVsConditionsNote("great", "great"), "Today's snow report on its own also rates Great.");
   assert.equal(scoreVsConditionsNote("poor", "poor"), "Today's snow report on its own also rates Poor.");
