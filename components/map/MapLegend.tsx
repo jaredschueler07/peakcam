@@ -137,7 +137,7 @@ export function MapLegendKey({ metric, basis = "conditions", unscoredPins = fals
           </div>
         )}
         <p className="max-w-40 text-[11px] leading-snug text-bark">
-          A cluster takes the colour of its most common rating; a tie goes to the better one.
+          The number on a cluster is how many resorts it holds. Its color is their most common rating; a tie goes to the better one.
         </p>
       </div>
     </>

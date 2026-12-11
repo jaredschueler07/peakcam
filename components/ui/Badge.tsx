@@ -139,7 +139,8 @@ export function HeadlineBadge({ headline, align = "end", conditionsRating, href 
         </>
       )}
       {outranks ? (
-        <span className={`max-w-[8.5rem] text-[11px] font-medium leading-tight text-bark ${text}`} data-testid="conditions-today">
+        // Beside a name (align "end") it wraps under the chip instead of widening the badge: a 20px "Schweitzer" needs the room.
+        <span className={`${align === "end" ? "max-w-[7rem] text-balance" : "max-w-[8.5rem]"} text-[11px] font-medium leading-tight text-bark ${text}`} data-testid="conditions-today">
           {conditionsTodayText(outranks)}
         </span>
       ) : null}

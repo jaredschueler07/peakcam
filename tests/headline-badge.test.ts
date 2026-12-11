@@ -245,9 +245,10 @@ test("the line is plain text under the chip, never a second chip", () => {
   const html = badge({ headline: scored(44), conditionsRating: "great" });
   const classes = conditionsToday(html)![1].split(/\s+/);
   assert.ok(!classes.some((cls) => /^(bg-|border|rounded|uppercase|font-bold)/.test(cls)), classes.join(" "));
-  // It may wrap in a narrow card, on the badge's edge, and never widens it past the chip by much.
-  assert.ok(classes.includes("max-w-[8.5rem]") && classes.includes("text-right") && !classes.includes("whitespace-nowrap"), classes.join(" "));
-  assert.ok(conditionsToday(badge({ headline: scored(44), conditionsRating: "great", align: "start" }))![1].split(/\s+/).includes("text-left"));
+  // Beside a resort's name it wraps under the chip, on the badge's edge, and hardly widens it; with the row to itself it stays on one line.
+  assert.ok(classes.includes("max-w-[7rem]") && classes.includes("text-balance") && classes.includes("text-right") && !classes.includes("whitespace-nowrap"), classes.join(" "));
+  const start = conditionsToday(badge({ headline: scored(44), conditionsRating: "great", align: "start" }))![1].split(/\s+/);
+  assert.ok(start.includes("max-w-[8.5rem]") && start.includes("text-left"), start.join(" "));
   // One fill in the whole badge: the score's.
   assert.deepEqual([...html.matchAll(FILL)].map((m) => m[1]), ["fair"]);
   // It follows the chip inside the same labelled block.

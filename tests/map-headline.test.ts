@@ -157,7 +157,7 @@ test("with no scores the legend is the conditions-rating legend, with no ranges"
 });
 
 test("every mode has a cluster key that names the system and the rule", () => {
-  const rule = "A cluster takes the colour of its most common rating; a tie goes to the better one.";
+  const rule = "The number on a cluster is how many resorts it holds. Its color is their most common rating; a tie goes to the better one.";
   for (const metric of ["baseDepth", "snow24h"] as const) {
     // A ramp mode: the four rating colours are on the map only as clusters, so the key carries the swatches.
     const scored = key({ metric, basis: "score" });

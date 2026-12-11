@@ -342,7 +342,7 @@ export function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; sc
                     <div className="inline-flex items-center gap-2 font-mono font-bold text-[10.5px] text-bark uppercase tracking-[0.14em] mb-1.5">
                       <span className="px-2 py-0.5 bg-ink text-cream-50 rounded-full">{resort.state}</span>
                     </div>
-                    <h3 className="font-display font-black text-[20px] leading-[1.05] tracking-[-0.01em] text-ink">
+                    <h3 className="font-display font-black text-[20px] leading-[1.05] tracking-[-0.01em] text-ink [overflow-wrap:anywhere]">
                       {resort.name}
                     </h3>
                     <p className="text-bark text-xs mt-1">{resort.region}</p>
