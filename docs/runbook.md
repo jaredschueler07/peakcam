@@ -613,7 +613,8 @@ values.
 - The descriptions of `score`, `rating`, `snow.rating` and `recommendableToday` say which rating leads and
   which one the verdict reads (the conditions rating, never the Snow Score).
 - The words around it are `lib/public-api/headline-text.ts`, used by the markdown alternates, the internal
-  tools' text and `/ask`: the Snow Score line comes first, then "Conditions today: Fair". Where
+  tools' text and `/ask`: the Snow Score line comes first (with "pre-season" or "closed for the season"
+  where that is so), then "Conditions today: Fair". Where
   `recommendableToday` and the Snow Score point different ways (withheld for a poor conditions rating beside
   a good or great score, or given beside a poor one) one sentence says which rating the verdict reads.
 - The release date is written in `lib/public-api/llms-full.ts` ("Versioning and deprecation"). Change it

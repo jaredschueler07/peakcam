@@ -41,7 +41,7 @@ import { pctOfNormalNullText } from "@/lib/resort-copy";
 import { camElevationText } from "@/lib/cam-name";
 import { SNOW_SCORE_LABEL } from "@/lib/rating-labels";
 import { scoreLeadersSentence } from "@/lib/quotable";
-import { conditionsClause, conditionsLeadLine, leadingScore, recommendationNote } from "./headline-text";
+import { betweenSeasonsText, conditionsClause, conditionsLeadLine, leadingScore, recommendationNote } from "./headline-text";
 
 export const MARKDOWN_CONTENT_TYPE = "text/markdown; charset=utf-8";
 
@@ -330,7 +330,9 @@ function snowScoreLine(resort: ResortPublic): string | null {
 
 /** The headline rating under the H1, as on the page: the Snow Score, or a line saying the conditions rating stands in for it. Empty when no scores were loaded. */
 function headlineBlock(resort: ResortPublic): string[] {
-  const line = leadingScore(resort.headline) ? snowScoreLine(resort) : conditionsLeadLine(resort);
+  const score = leadingScore(resort.headline) ? snowScoreLine(resort) : null;
+  const between = score ? betweenSeasonsText(resort.season.operatingStatus) : null;
+  const line = score ? `${score}${between ? ` ${resort.name} is ${between}.` : ""}` : conditionsLeadLine(resort);
   return line ? [line, ""] : [];
 }
 

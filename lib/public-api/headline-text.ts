@@ -25,18 +25,28 @@ export function leadingScore(headline: Headline): { score: number; rating: Headl
 const scoreWords = (lead: { score: number; rating: string }): string => `${lead.score} of 100 (${lead.rating})`;
 
 /**
+ * "pre-season" or "closed for the season", the words of the site's caption,
+ * for a resort between seasons; null for every other status. A score can be
+ * high before a lift turns, so a Snow Score never stands without them there.
+ */
+export function betweenSeasonsText(status: ResortStatusPublic | null | undefined): string | null {
+  return status === "PRE_SEASON" || status === "OFF_SEASON" ? headlineStatusText(status).toLowerCase() : null;
+}
+
+/**
  * The opening lines of the compact tool report: the Snow Score with its day,
  * then the conditions rating under its demoted name. A resort with no usable
  * score gets the fallback line; empty when there is nothing to say (no scores
  * loaded, or no snow report behind the rating).
  */
-export function headlineLines(resort: Pick<ResortPublic, "headline" | "snow">): string[] {
+export function headlineLines(resort: Pick<ResortPublic, "headline" | "snow" | "season">): string[] {
   const lead = leadingScore(resort.headline);
   if (!lead) {
     const fallback = conditionsLeadLine(resort);
     return fallback ? [fallback] : [];
   }
-  const lines = [`${SNOW_SCORE_LABEL}: ${scoreWords(lead)}${lead.date ? `, as of ${lead.date}` : ""}. The rating peakcam.io leads with.`];
+  const between = betweenSeasonsText(resort.season.operatingStatus);
+  const lines = [`${SNOW_SCORE_LABEL}: ${scoreWords(lead)}${lead.date ? `, as of ${lead.date}` : ""}${between ? `; the resort is ${between}` : ""}. The rating peakcam.io leads with.`];
   if (resort.snow?.rating) lines.push(`${conditionsTodayText(resort.snow.rating)}. From today's snow report alone.`);
   return lines;
 }
@@ -55,10 +65,10 @@ export function conditionsClause(rating: string, headline: Headline): string {
   return leadingScore(headline) ? conditionsTodayText(rating) : `${CONDITIONS_RATING_LABEL}: ${rating}`;
 }
 
-/** The headline on one row of a list: "Snow Score 81 (great, 2026-12-09)" or "Conditions: Fair"; null when the row has neither a usable score nor a snow report. */
-export function headlineRowText(row: Pick<ResortLightPublic, "headline" | "snow">): string | null {
+/** The headline on one row of a list: "Snow Score 81 (great, 2026-12-09)", with "pre-season" after it where that is so, or "Conditions: Fair"; null when the row has neither a usable score nor a snow report. */
+export function headlineRowText(row: Pick<ResortLightPublic, "headline" | "snow" | "operatingStatus">): string | null {
   const lead = leadingScore(row.headline);
-  if (lead) return scoreRowText(lead);
+  if (lead) return [scoreRowText(lead), betweenSeasonsText(row.operatingStatus)].filter(Boolean).join(", ");
   return row.headline && row.snow ? conditionsText(row.headline.rating) : null;
 }
 
@@ -69,17 +79,15 @@ export function scoreRowText(score: { score: number; rating: string; date: strin
 
 /**
  * The Snow Score sentence of a single-resort answer, dated by its own day:
- * "PeakCam Snow Score: 81 of 100 (great), as of Dec 9." A resort between
- * seasons says so in the words of the site's caption, because the score can
- * be high there before a lift turns. Null when no Snow Score leads: the
- * answer then says nothing about a rating.
+ * "PeakCam Snow Score: 81 of 100 (great), as of Dec 9." Null when no Snow
+ * Score leads: the answer then says nothing about a rating.
  */
 export function snowScoreAnswerSentence(headline: Headline, status: ResortStatusPublic | null | undefined): string | null {
   const lead = leadingScore(headline);
   if (!lead) return null;
   const day = lead.date ? `, as of ${formatOpeningDate(lead.date)}` : "";
-  const between = status === "PRE_SEASON" || status === "OFF_SEASON" ? `; the resort is ${headlineStatusText(status).toLowerCase()}` : "";
-  return `PeakCam ${SNOW_SCORE_LABEL}: ${scoreWords(lead)}${day}${between}.`;
+  const between = betweenSeasonsText(status);
+  return `PeakCam ${SNOW_SCORE_LABEL}: ${scoreWords(lead)}${day}${between ? `; the resort is ${between}` : ""}.`;
 }
 
 /**

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { ConditionRating, ResortScoreRow, ResortWithData, SnowReport } from "@/lib/types";
 import { RATING_POOR_REASON, type ResortStatus } from "@/lib/conditions-contract";
 import { resortConditionsView } from "./conditions";
-import { conditionsClause, conditionsLeadLine, headlineLines, headlineRowText, leadingScore, recommendationNote, snowScoreAnswerSentence } from "./headline-text";
+import { betweenSeasonsText, conditionsClause, conditionsLeadLine, headlineLines, headlineRowText, leadingScore, recommendationNote, snowScoreAnswerSentence } from "./headline-text";
 import { resortMarkdown as compactMarkdown } from "./markdown";
 import { indexMarkdown, resortMarkdown, snowReportMarkdown, topSnowScores } from "./markdown-page";
 import { serializeResort, serializeResortLight, serializeResortList } from "./serialize";
@@ -84,6 +84,19 @@ test("a list row and a clause carry the system's name with the word", () => {
   assert.equal(conditionsClause("fair", CONDITIONS), "Conditions rating: fair");
   assert.equal(conditionsClause("fair", undefined), "Conditions rating: fair");
   assert.equal(leadingScore(CONDITIONS), null);
+});
+
+test("a Snow Score at a resort between seasons carries the site's caption words, on every form", () => {
+  const ahead = { ...OPENED, confirmed_open: "2026-12-18" };
+  const closed = { ...OPENED, confirmed_open: null, closing_date: "2026-12-01" };
+  for (const [opening, words] of [[ahead, "pre-season"], [closed, "closed for the season"]] as const) {
+    const doc = serializeResort(resort(), { now: NOW, opening, score: ROW });
+    assert.equal(headlineLines(doc)[0], `Snow Score: 81 of 100 (great), as of 2026-12-09; the resort is ${words}. The rating peakcam.io leads with.`);
+    assert.match(resortMarkdown(doc, { now: NOW }), new RegExp(`^Snow Score: .*/score-components\\. Snowbird is ${words}\\.$`, "m"));
+    assert.equal(headlineRowText(serializeResortLight(resort(), { now: NOW, opening, score: ROW })), `Snow Score 81 (great, 2026-12-09), ${words}`);
+  }
+  // Open, closed today or unknown: no caption, as on the site.
+  for (const status of ["OPEN", "CLOSED_TODAY", "UNKNOWN", null, undefined] as Array<ResortStatus | null | undefined>) assert.equal(betweenSeasonsText(status), null, String(status));
 });
 
 test("the answer sentence dates the score by its own day and says when the resort is between seasons", () => {
