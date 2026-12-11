@@ -612,7 +612,7 @@ const CHIP_LABELS: Record<string, string[]> = {
   "components/browse/BrowsePage.tsx": ["headlineCaption"],
   "components/map/MapLegend.tsx": ["CONDITIONS_RATING_LABEL", "SNOW_SCORE_LABEL"],
   "components/compare/ComparePage.tsx": ["CONDITIONS_TODAY_LABEL", "SNOW_SCORE_LABEL"],
-  "components/dashboard/DashboardWidget.tsx": ["CONDITIONS_LABEL", "conditionsText"],
+  "components/dashboard/DashboardWidget.tsx": ["headlineCaption", "conditionsTodayText"],
   "components/resort/ScoreCard.tsx": ["SNOW_SCORE_LABEL"],
   "app/resorts/[slug]/opengraph-image.tsx": ["headlineCaption", "headlineStatusText"],
 };

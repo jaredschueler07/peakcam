@@ -5,19 +5,20 @@ import Link from "next/link";
 import { Camera, ChevronLeft, ChevronRight, Mountain } from "lucide-react";
 import { availableCameras, cameraPreview, cameraPreviews } from "@/lib/cam-preview";
 import { camDisplayName, camElevationFt } from "@/lib/cam-name";
+import { conditionsOutranks, headlineRating } from "@/lib/headline-rating";
 import { isOffSeason } from "@/lib/map-utils";
-import { CONDITIONS_LABEL, conditionsText } from "@/lib/rating-labels";
+import { conditionsTodayText, headlineCaption, ratingWord } from "@/lib/rating-labels";
 import { isModelEstimate } from "@/lib/snow-source";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import { publishablePctOfNormal } from "@/lib/resort-copy";
 import { camLive, dashboardCamBadge } from "@/lib/cam-health";
 import type { Cam, ConditionRating, ResolvedWidget, Resort, SnowReport, WidgetConfig } from "@/lib/types";
 
-const conditionColors: Record<ConditionRating, { bg: string; text: string; border: string; label: string }> = {
-  great: { bg: "bg-great",  text: "text-cream-50", border: "border-forest-dk", label: "GREAT" },
-  good:  { bg: "bg-good",   text: "text-cream-50", border: "border-forest-dk", label: "GOOD"  },
-  fair:  { bg: "bg-fair",   text: "text-ink",      border: "border-bark-dk",   label: "FAIR"  },
-  poor:  { bg: "bg-poor",   text: "text-cream-50", border: "border-bark-dk",   label: "POOR"  },
+const verdictColors: Record<ConditionRating, string> = {
+  great: "bg-great text-cream-50 border-forest-dk",
+  good:  "bg-good text-cream-50 border-forest-dk",
+  fair:  "bg-fair text-ink border-bark-dk",
+  poor:  "bg-poor text-cream-50 border-bark-dk",
 };
 
 const REFRESH_MS = 30_000;
@@ -342,7 +343,7 @@ function ResortBody({
   resolved: Extract<ResolvedWidget, { kind: "resort" }>;
   isListView?: boolean;
 }) {
-  const { resort, snow, cams } = resolved;
+  const { resort, snow, cams, score } = resolved;
   const { ref, active, inView } = useInView("200px");
   const [failedCamIds, setFailedCamIds] = useState<Set<string>>(() => new Set());
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -358,7 +359,11 @@ function ResortBody({
   }, [resort.lat]);
 
   const showOffSeasonBadge = offSeason;
-  const cond = resort.cond_rating ? conditionColors[resort.cond_rating] : null;
+  // The widget's one verdict: the Snow Score, or the captioned conditions rating for a resort with no usable score.
+  const headline = headlineRating(resort, score);
+  const verdict = headline && (headline.kind === "score" ? `${headline.score} ${ratingWord(headline.rating)}` : ratingWord(headline.rating));
+  // The storm-morning case: today's snow report rates above the week-scale score.
+  const outranks = offSeason ? null : conditionsOutranks(headline, resort.cond_rating);
   const camCount = cams.length;
 
   // Multi-cam bento mode for tall/large grid cards with 2+ usable cameras
@@ -508,19 +513,21 @@ function ResortBody({
                 Off-season
               </span>
             ) : (
-              cond && (
-                /* Read like the stats beside it, value over name: without the
-                   name the word could be taken for the Snow Score's. */
-                <div className="flex flex-col items-end">
+              headline && (
+                /* Read like the stats beside it, value over name, and no wider
+                   than they leave room for (HeadlineBadge is). The name says
+                   which system the word is from. No tooltip: the stretched link
+                   covers the card, so nobody could reach one. */
+                <div className="flex flex-col items-end" data-rating-system={headline.kind}>
                   <span
-                    className={`inline-flex items-center px-2 py-0.5 rounded-full border font-mono font-bold text-[10px] uppercase tracking-[0.14em] ${cond.bg} ${cond.text} ${cond.border}`}
+                    className={`inline-flex items-center px-2 py-0.5 rounded-full border font-mono font-bold text-[10px] uppercase tracking-[0.14em] whitespace-nowrap tabular-nums ${verdictColors[headline.rating]}`}
                     role="img"
-                    aria-label={conditionsText(resort.cond_rating)}
+                    aria-label={`${headlineCaption(headline.kind)}: ${verdict}`}
                   >
-                    {cond.label}
+                    {verdict}
                   </span>
-                  <span aria-hidden="true" className="font-mono font-bold text-[10px] uppercase tracking-[0.14em] text-bark">
-                    {CONDITIONS_LABEL}
+                  <span aria-hidden="true" className="font-mono font-bold text-[10px] uppercase tracking-[0.14em] text-bark whitespace-nowrap">
+                    {headlineCaption(headline.kind)}
                   </span>
                 </div>
               )
@@ -535,6 +542,12 @@ function ResortBody({
             </div>
           </div>
         </div>
+        {outranks && (
+          /* Its own row: beside the stats it would push them into each other. */
+          <p className="pt-1 text-right text-[11px] font-medium leading-tight text-bark" data-testid="conditions-today">
+            {conditionsTodayText(outranks)}
+          </p>
+        )}
       </div>
       <Link
         href={`/resorts/${resort.slug}`}

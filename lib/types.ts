@@ -3,6 +3,8 @@
 // Mirror of the Supabase schema. Keep in sync with migrations.
 // ─────────────────────────────────────────────────────────────
 
+import type { HeadlineScoreInput } from "@/lib/headline-rating";
+
 export type ConditionRating = "great" | "good" | "fair" | "poor";
 export type EmbedType = "youtube" | "iframe" | "image" | "link";
 export type SnowReportSource = "snotel" | "manual" | "resort" | "pipeline" | "open_meteo";
@@ -439,7 +441,14 @@ export interface DashboardLayout {
 /** A dashboard widget with its referenced resort/cam resolved from the DB.
  *  `missing` marks a favorite whose resort/cam has since been deleted or deactivated. */
 export type ResolvedWidget =
-  | { kind: "resort"; resort: Resort; snow: SnowReport | null; cams: Cam[] }
+  | {
+      kind: "resort";
+      resort: Resort;
+      snow: SnowReport | null;
+      cams: Cam[];
+      /** Today's Snow Score for the widget's verdict; absent when the resort has none or the read failed. */
+      score?: HeadlineScoreInput;
+    }
   | { kind: "cam"; cam: Cam; resort: Resort | null }
   | { kind: "missing"; type: FavoriteType };
 
