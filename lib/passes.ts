@@ -8,7 +8,7 @@
 import type { ResortWithData, SeasonPass } from "./types";
 import { PASS_LABELS, SEASON_PASSES, profilePasses } from "./resort-profile";
 import { liftsMarkdownCell, measuredRow, rankByBase, snowHubSentence, type MeasuredRow } from "./snow-hubs";
-import { formatMountainTime, inches, latestUpdatedAt, sourceLabel, type Quotable } from "./quotable";
+import { formatMountainTime, inches, isModelEstimate, latestUpdatedAt, sourceLabel, type Quotable } from "./quotable";
 import { stateLabel } from "./hubs";
 import { SITE_URL } from "./site";
 import { PUBLIC_API_ATTRIBUTION } from "./public-api/headers";
@@ -95,7 +95,21 @@ export function passDescription(page: Pick<PassPage, "info" | "count" | "rows" |
   const lead = page.rows.find((r) => r.baseIn != null && r.baseIn > 0);
   const where = page.places.length ? ` across ${page.places.length === 1 ? page.places[0] : `${page.places.length} states and provinces`}` : "";
   const head = `Today's measured snow at the ${page.count} ${page.info.label} resorts PeakCam tracks${where}: base depth and new snow from NRCS SNOTEL stations where one exists, dated to the latest check, with live webcams.`;
-  return lead ? `${head} Deepest base right now: ${lead.name}, ${inches(lead.baseIn!)}.` : head;
+  // No period after inches(): it already ends with the one in "in.".
+  return lead ? `${head} Deepest base right now: ${lead.name}, ${inches(lead.baseIn!)}` : head;
+}
+
+/**
+ * The line under a pass card on /passes: "Deepest base: Alta Ski Area, 60 in."
+ * A weather-model row says so. Null when no resort on the pass has snow on the
+ * ground. inches() already ends with the period of "in.", so only the model
+ * note adds one; with a period after both, every station-led card read
+ * "37 in..".
+ */
+export function passLeadLine(page: Pick<PassPage, "rows">): string | null {
+  const lead = page.rows.find((r) => r.baseIn != null && r.baseIn > 0);
+  if (!lead) return null;
+  return `Deepest base: ${lead.name}, ${inches(lead.baseIn!)}${isModelEstimate(lead.source) ? " (model estimate)." : ""}`;
 }
 
 function cell(v: number | null): string {

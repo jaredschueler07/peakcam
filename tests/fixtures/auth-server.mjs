@@ -38,7 +38,11 @@ const SNOW_REPORTS = [
   { resort_id: RESORTS[3].id, base_depth: 35, new_snow_24h: 2, new_snow_48h: 3, trails_open: 12, trails_total: 20, lifts_open: 7, lifts_total: 12, conditions: 'packed||Groomers are firm.', source: 'snotel', updated_at: '2026-10-24T11:00:00Z', swe_in: 8.4, pct_of_normal: 98, trend_7d: 'stable', outlook: 'warming', auto_cond_rating: 'fair', snowing_now: false },
   ...[RESORTS[4], RESORTS[5], RESORTS[6], RESORTS[7], RESORTS[8]].map((resort, index) => ({
     resort_id: resort.id, base_depth: 30 - index, new_snow_24h: 1, new_snow_48h: 2,
-    trails_open: 5, trails_total: 10, lifts_open: 3, lifts_total: 8,
+    // Beaver Creek mirrors production, where no feed writes the trail and lift
+    // counts: the cards and tiles must leave the stat out, not dash it.
+    ...(resort.slug === 'beaver-creek'
+      ? { trails_open: null, trails_total: null, lifts_open: null, lifts_total: null }
+      : { trails_open: 5, trails_total: 10, lifts_open: 3, lifts_total: 8 }),
     conditions: 'packed||Fixture report.', source: 'snotel', updated_at: '2026-10-24T10:00:00Z',
     swe_in: 7 - index / 10, pct_of_normal: 95, trend_7d: 'stable', outlook: 'stable',
     auto_cond_rating: 'fair', snowing_now: false,

@@ -261,7 +261,7 @@ export default async function HubPage({ params }: { params: Params }) {
         </div>
 
         {stormResorts.length > 0 && (
-          <div className="pc-on-ink mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[14px] border-[1.5px] border-ink bg-alpen px-4 py-3 text-cream-50 shadow-stamp-sm">
+          <div className="pc-on-ink mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[14px] border-[1.5px] border-ink bg-alpen-dk px-4 py-3 text-cream-50 shadow-stamp-sm">
             <span className="font-mono text-[11px] font-bold uppercase tracking-[0.14em]">
               Storm watch
             </span>
@@ -273,7 +273,7 @@ export default async function HubPage({ params }: { params: Params }) {
               >
                 {r.name}{" "}
                 <span className="font-mono font-bold tabular-nums">
-                  +{r.snow_report!.new_snow_24h}&quot;
+                  +{r.snow_report!.new_snow_24h}″
                 </span>
                 {isModelEstimate(r.snow_report!.source) && <>{" "}<ModelBadge short tone="cream" /></>}
               </Link>

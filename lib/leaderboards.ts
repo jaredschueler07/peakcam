@@ -84,7 +84,7 @@ export const LEADERBOARD_COPY: Record<LeaderboardKind, LeaderboardCopy> = {
     description: "Ski resorts ranked by measured new snow over the last seven days, from NRCS SNOTEL station readings (weather-model estimates where no station exists), dated to the reading.",
     valueLabel: "7-day snow",
     rule:
-      "The 7-day total is the sum of each day's new snow, where a day's new snow is the positive change in snow depth at the resort's station (or model point) from the day before. Settling and melt make it a floor on what fell, not a ceiling. A resort is listed when it has at least one daily row in the window.",
+      "The 7-day total is the sum of each day's new snow, where a day's new snow is the positive change in snow depth at the resort's station (or model point) from the day before. Settling and melt make it a floor on what fell, not a ceiling. A resort is ranked when it has at least one daily row in the window.",
     seasonBound: false,
   },
   "season-powder-days": {
@@ -232,6 +232,34 @@ export function buildLeaderboard(
   const unavailable = aggregates === null && kind !== "deepest-base";
   const sentence = leaderboardSentence(kind, entries, season, pool.length, unavailable);
   return { kind, copy, season, weekStart, ranked, totalMatching: entries.length, pool: pool.length, sentence, asOf: sentence.asOf, unavailable };
+}
+
+/**
+ * The heading over a board's table. A board cut by `limit` says how many of
+ * the ranked resorts it shows ("Top 25 of 318 resorts") instead of counting
+ * its rows as if they were all of them.
+ */
+export function rankedHeading(board: Pick<Leaderboard, "ranked" | "totalMatching">): string {
+  const shown = board.ranked.length;
+  if (shown === 0) return "Nothing to rank yet";
+  if (board.totalMatching > shown) return `Top ${shown} of ${board.totalMatching} resorts`;
+  return `${shown} ${shown === 1 ? "resort" : "resorts"} ranked`;
+}
+
+/**
+ * Which resorts the table holds, for the two boards that are not
+ * season-bound. Only a board that `limit` did not cut may say every resort
+ * with a value is listed. A `limit` below 1 leaves no rows at all (the page
+ * and the API never ask for that): there is no "top 0" and no source column
+ * to point at.
+ */
+export function coverageNote(board: Pick<Leaderboard, "ranked" | "totalMatching">): string {
+  const shown = board.ranked.length;
+  const tail = "station-measured and model-estimated alike; the source column says which.";
+  if (board.totalMatching <= shown) return `Every resort with a value is listed, ${tail}`;
+  if (shown === 0) return `No rows are shown; ${board.totalMatching} ${board.totalMatching === 1 ? "resort has" : "resorts have"} a value.`;
+  if (shown === 1) return `Only the top resort of the ${board.totalMatching} with a value is shown, ${tail}`;
+  return `The top ${shown} of the ${board.totalMatching} resorts with a value are shown, ${tail}`;
 }
 
 function entryAsOf(entries: readonly LeaderboardEntry[]): string | null {

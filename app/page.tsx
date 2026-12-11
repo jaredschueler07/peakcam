@@ -1,7 +1,6 @@
 import { hasFreshSnowForecast } from "@/lib/snow-forecast";
 import { availableCameras } from "@/lib/cam-preview";
 import { SITE_URL } from "@/lib/site";
-import { Suspense } from "react";
 import { getAllResorts, getLatestScoresIndex, getResortOpenings } from "@/lib/supabase";
 import { homeSentence, scoreLeadersSentence } from "@/lib/quotable";
 import { scoreLeaders } from "@/lib/public-api/score";
@@ -160,14 +159,13 @@ export default async function Home() {
           featured={featured}
           afterFeatured={<FeatureShowcase resort={pickShowcaseResort(resorts, scoreIndex, new Date())} />}
         />
-        {snowCams.length > 0 && (
-          <Suspense fallback={<div className="h-96 motion-safe:animate-pulse bg-cream-50 rounded-lg" />}>
-            <SnowCams snowCams={snowCams} />
-          </Suspense>
-        )}
-        <Suspense fallback={<div className="h-96 motion-safe:animate-pulse bg-cream-50 rounded-lg" />}>
-          <LiveWebcams cams={featuredCams} resortCount={resorts.length} />
-        </Suspense>
+        {/* No <Suspense> around these two: neither suspends (plain client
+            components; SnowCams reads its clock through useSyncExternalStore
+            with a server snapshot), and a boundary made React ship each
+            section as a hidden segment after the footer that only an inline
+            script swapped in, so it never appeared without JavaScript. */}
+        {snowCams.length > 0 && <SnowCams snowCams={snowCams} />}
+        <LiveWebcams cams={featuredCams} resortCount={resorts.length} />
       </main>
       <PeakFooter />
     </>

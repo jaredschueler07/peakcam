@@ -172,18 +172,21 @@ export function Header({ onSearch, showSearch = true, searchValue }: HeaderProps
           pill + links + two account actions overflowed. The less essential
           links (About, Drop In) only join at xl, so 1024px keeps "Sign in"
           and "Create free account" fully visible with no sideways scroll. */}
-      <nav className="hidden lg:flex items-center gap-1 ml-auto flex-shrink-0">
+      <nav aria-label="Main navigation" className="hidden lg:flex items-center gap-1 ml-auto flex-shrink-0">
         {navLinks.filter((link) => !("authOnly" in link && link.authOnly) || user).map((link) => (
+          // The current page is marked with aria-current and alpen-50, the
+          // on-ink tint (4.70:1; bright alpen is 4.06:1 on ink).
           <Link
             key={link.href}
             href={link.href}
+            aria-current={pathname === link.href ? "page" : undefined}
             className={`
               px-3.5 py-1.5 rounded-full text-[13px] font-semibold whitespace-nowrap
               tracking-wide
               transition-colors duration-150
               ${"hideBelowXl" in link && link.hideBelowXl ? "hidden xl:inline-flex" : ""}
               ${pathname === link.href
-                ? "text-alpen"
+                ? "text-alpen-50"
                 : "text-cream-50/80 hover:text-cream-50 hover:bg-cream-50/10"}
             `}
           >
@@ -266,13 +269,16 @@ export function Header({ onSearch, showSearch = true, searchValue }: HeaderProps
       {isMenuOpen && (
         <nav id="mobile-navigation" aria-label="Main navigation" className="max-h-[calc(100dvh-64px)] overflow-y-auto overscroll-contain absolute top-[64px] left-0 right-0 bg-ink border-b-[1.5px] border-ink shadow-lg p-4 flex flex-col gap-1 lg:hidden">
           {navLinks.filter((link) => !("authOnly" in link && link.authOnly) || user).map((link) => (
+            // No pill behind the current page: on the cream-50/10 tint even
+            // alpen-50 drops to 3.5:1.
             <Link
               key={link.href}
               href={link.href}
+              aria-current={pathname === link.href ? "page" : undefined}
               className={`
                 px-4 py-3 rounded-full text-sm font-semibold
                 ${pathname === link.href
-                  ? "text-alpen bg-cream-50/10"
+                  ? "text-alpen-50"
                   : "text-cream-50 hover:bg-cream-50/10"}
               `}
             >

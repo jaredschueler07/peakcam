@@ -163,16 +163,19 @@ function ConditionsStrip({ resort, offSeason }: { resort: ResortWithData; offSea
       value: `${trendIcons[snow.trend_7d] ?? ""} ${snow.trend_7d.charAt(0).toUpperCase() + snow.trend_7d.slice(1)}`,
       color: trendColors[snow.trend_7d] ?? "text-ink",
     }] : []),
-    {
+    // No tile when the snow report carries no count (audit #16): no production
+    // feed writes these two columns. An operator's lift count lives in
+    // operator_status and is printed by the status chip and freshness labels.
+    ...(snow.trails_open != null ? [{
       label: "Trails Open",
-      value: snow.trails_open != null ? `${snow.trails_open}${snow.trails_total ? `/${snow.trails_total}` : ""}` : "—",
+      value: `${snow.trails_open}${snow.trails_total ? `/${snow.trails_total}` : ""}`,
       color: "text-ink",
-    },
-    {
+    }] : []),
+    ...(snow.lifts_open != null ? [{
       label: "Lifts Open",
-      value: snow.lifts_open != null ? `${snow.lifts_open}${snow.lifts_total ? `/${snow.lifts_total}` : ""}` : "—",
+      value: `${snow.lifts_open}${snow.lifts_total ? `/${snow.lifts_total}` : ""}`,
       color: "text-ink",
-    },
+    }] : []),
   ];
 
   const { tags, narrative } = parseConditionsString(snow.conditions);

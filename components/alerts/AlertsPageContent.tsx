@@ -8,7 +8,7 @@ import { parseResortSlugsParam, parseThresholdParam, suggestMoreResorts } from "
 import { PowderAlertForm, type AlertResort, type PowderAlertSubscription } from "./PowderAlertForm";
 
 /**
- * Headline + lede for /alerts. The server renders it as the Suspense fallback
+ * Headline + lede for /alerts. The server renders it in the Suspense fallback
  * (so the static HTML carries the h1 for crawlers) and the client renders it
  * again once the query string is known — with the same props in the common
  * case, so nothing visibly changes.
@@ -24,6 +24,31 @@ export function AlertsIntro({ offSeason }: { offSeason: boolean }) {
           ? "Pick your mountains and a fresh-snow threshold — we email you the morning it happens."
           : "Choose your mountains and how much fresh snow makes the trip worthwhile. We’ll email you when conditions meet your threshold."}
       </p>
+    </>
+  );
+}
+
+/**
+ * What the static HTML of /alerts holds where AlertsPageContent renders once
+ * the browser has the query string: the intro and the real picker, inside a
+ * disabled fieldset. useSearchParams makes Next client-render
+ * AlertsPageContent on this static route, so the prerendered page carries
+ * this Suspense fallback instead; until 2026-12-09 that was an empty box, a
+ * signup page with no field in its HTML. The fieldset keeps every control in
+ * the accessibility tree but unusable: React replaces this markup rather than
+ * hydrating it, so anything typed or picked here would be lost in the swap.
+ */
+export function AlertsFallback({ resorts, offSeason }: { resorts: AlertResort[]; offSeason: boolean }) {
+  return (
+    <>
+      <AlertsIntro offSeason={offSeason} />
+      <fieldset
+        disabled
+        aria-label="Powder alert signup (loading)"
+        className="min-w-0 rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp"
+      >
+        <PowderAlertForm resorts={resorts} source="alerts_page" />
+      </fieldset>
     </>
   );
 }

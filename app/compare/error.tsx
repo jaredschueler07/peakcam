@@ -43,7 +43,7 @@ export default function CompareError({
           <button
             type="button"
             onClick={reset}
-            className="inline-flex items-center gap-2 rounded-full border-[1.5px] border-ink bg-alpen px-5 py-2.5 text-[13px] font-semibold text-cream-50
+            className="inline-flex items-center gap-2 rounded-full border-[1.5px] border-ink bg-alpen-dk px-5 py-2.5 text-[13px] font-semibold text-cream-50
                        shadow-stamp-sm transition-[transform,box-shadow] duration-100
                        hover:-translate-x-[1px] hover:-translate-y-[1px] hover:shadow-stamp"
           >

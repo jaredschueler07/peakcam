@@ -31,7 +31,13 @@
   --pc-sky-dk:     #6c8a88;
   --pc-snow:       #ffffff;
 
-  /* Alpenglow */
+  /* Alpenglow
+     --pc-alpen-50 is the on-ink tint of the accent, as bark-50 is for bark:
+     --pc-alpen is 4.06:1 on ink, short of AA for the 13–18px ticker text and
+     the active nav link; this tint is 4.70:1. For small text on ink only,
+     never on paper, where it is 2.79:1 (alpen-dk is the text-safe rust
+     there, 4.99:1 on cream). */
+  --pc-alpen-50:   #e2643f;
   --pc-alpen:      #d9552f;
   --pc-alpen-dk:   #a93f20;
   --pc-mustard:    #e2a740;
@@ -47,9 +53,14 @@
      `.pc-on-ink` cream override exists for. */
   --pc-focus:      #bd4624;
 
-  /* Condition semantics */
+  /* Condition semantics
+     --pc-good carries the cream-50 text of every GOOD chip and the cream
+     numerals on GOOD map markers. It was #6d8a4a, where that text is only
+     3.56:1; #5a753c is the same moss hue, darkened to 4.73:1 (AA for the
+     10–12px chip labels). Keep the map literals (MapView, MapLegend,
+     lib/map-utils) on the same hex. */
   --pc-great:      #3c5a3a;
-  --pc-good:       #6d8a4a;
+  --pc-good:       #5a753c;
   --pc-fair:       #e2a740;
   --pc-poor:       #a93f20;
 

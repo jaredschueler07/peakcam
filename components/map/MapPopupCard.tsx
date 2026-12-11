@@ -37,6 +37,9 @@ export default function MapPopupCard({ resort, onViewResort }: MapPopupCardProps
   const resortHref = `/resorts/${resort.slug}`;
   const updated = timeAgo(snow?.updated_at);
   const offSeason = isOffSeason(resort.lat, new Date());
+  // No production feed writes trail counts: the stat is left out when the
+  // count is unknown instead of showing a dash (audit #16).
+  const hasTrails = snow?.trails_open != null && snow?.trails_total != null;
 
   // Prefer SPA navigation when the parent provides it (/map uses next/router);
   // otherwise the anchor's href handles a normal navigation. Let modifier /
@@ -103,27 +106,27 @@ export default function MapPopupCard({ resort, onViewResort }: MapPopupCardProps
       </div>
 
       {/* Snow stats — dashed bark rule strip */}
-      <div className="grid grid-cols-3 gap-2 py-2 border-t-[1.5px] border-b-[1.5px] border-dashed border-bark/60 mb-3">
+      <div className={`grid ${hasTrails ? "grid-cols-3" : "grid-cols-2"} gap-2 py-2 border-t-[1.5px] border-b-[1.5px] border-dashed border-bark/60 mb-3`}>
         <div className="text-center">
           <p className="font-display font-black text-ink text-xl leading-none tabular-nums">
-            {snow?.base_depth != null ? `${snow.base_depth}"` : "—"}
+            {snow?.base_depth != null ? `${snow.base_depth}″` : "—"}
           </p>
           <p className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>Base</p>
         </div>
         <div className="text-center">
           <p className="font-display font-black text-alpen text-xl leading-none tabular-nums">
-            {snow?.new_snow_24h != null ? `${snow.new_snow_24h}"` : "—"}
+            {snow?.new_snow_24h != null ? `${snow.new_snow_24h}″` : "—"}
           </p>
           <p className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>24h</p>
         </div>
-        <div className="text-center">
-          <p className="font-display font-black text-ink text-xl leading-none tabular-nums">
-            {snow?.trails_open != null && snow?.trails_total != null
-              ? `${snow.trails_open}/${snow.trails_total}`
-              : "—"}
-          </p>
-          <p className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>Trails</p>
-        </div>
+        {hasTrails && (
+          <div className="text-center">
+            <p className="font-display font-black text-ink text-xl leading-none tabular-nums">
+              {`${snow?.trails_open}/${snow?.trails_total}`}
+            </p>
+            <p className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>Trails</p>
+          </div>
+        )}
       </div>
 
       {/* Live cam glance — conditions + map + webcam in one view.

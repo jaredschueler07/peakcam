@@ -4,7 +4,7 @@ import { Suspense, useEffect } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Check } from "lucide-react";
-import { AuthForm } from "@/components/auth/AuthForm";
+import { AuthForm, AuthFormFallback } from "@/components/auth/AuthForm";
 import { track, EVENTS } from "@/lib/analytics-events";
 import { authErrorMessage } from "@/lib/auth-errors";
 
@@ -39,7 +39,7 @@ export default function AuthPage() {
       <ul className="mb-5 space-y-1 text-sm text-bark">
         {ACCOUNT_PERKS.map(perk => <li key={perk} className="flex items-start gap-2"><Check size={16} strokeWidth={3} aria-hidden className="mt-0.5 shrink-0 text-forest" /><span>{perk}</span></li>)}
       </ul>
-      <Suspense fallback={<p>Loading sign in…</p>}><SignIn /></Suspense>
+      <Suspense fallback={<AuthFormFallback />}><SignIn /></Suspense>
     </section>
     <p className="mt-5 text-sm text-bark">Just want snow emails? <Link href="/alerts" className="inline-flex min-h-11 items-center font-bold text-ink underline">Powder alerts don’t need an account →</Link></p>
     <Link href="/" className="mt-2 inline-flex min-h-11 items-center text-sm underline">Back to resorts</Link>

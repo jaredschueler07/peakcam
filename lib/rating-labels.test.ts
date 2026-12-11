@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import {
   CONDITIONS_LABEL,
   CONDITIONS_RATING_LABEL,
+  GOODS_FILTER_ACTIVE,
+  GOODS_FILTER_DESCRIPTION,
+  GOODS_FILTER_HINT,
   GOODS_FILTER_TITLE,
   SNOW_SCORE_LABEL,
   conditionFilterTitle,
@@ -54,6 +57,16 @@ test("a Snow Score tooltip carries the number, the word and the day, and says it
 test("the filter tooltips say the chips filter on the conditions rating", () => {
   assert.equal(GOODS_FILTER_TITLE, "Conditions rating Great or Good only");
   assert.equal(conditionFilterTitle("fair"), "Show resorts whose conditions rating is Fair");
+});
+
+test("\"The Goods\" is defined in words a tooltip is not needed for, and names the conditions rating", () => {
+  assert.equal(GOODS_FILTER_DESCRIPTION, "Resorts whose conditions rating is Great or Good.");
+  assert.equal(GOODS_FILTER_HINT, "The Goods: resorts whose conditions rating is Great or Good.");
+  assert.equal(GOODS_FILTER_ACTIVE, "Conditions: Great or Good only");
+  for (const copy of [GOODS_FILTER_DESCRIPTION, GOODS_FILTER_HINT, GOODS_FILTER_ACTIVE]) {
+    assert.match(copy, /conditions/i);
+    assert.doesNotMatch(copy, /score|live|real-time|right now/i);
+  }
 });
 
 test("the score card's note names both systems and says what the score adds", () => {

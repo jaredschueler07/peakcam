@@ -4,11 +4,10 @@ import { motion, useReducedMotion } from "motion/react";
 import { Camera, Play } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Cam } from "@/lib/types";
-import { camDisplayName } from "@/lib/cam-name";
+import { camDisplayName, camElevationFt } from "@/lib/cam-name";
 import { camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
 import { cameraPreview } from "@/lib/cam-preview";
 import { openedCamBadge } from "@/lib/cam-health";
-import { entranceMotionProps } from "@/lib/motion-entrance";
 import { trackCamPlayed } from "@/lib/posthog";
 
 interface LiveWebcamsProps {
@@ -89,12 +88,15 @@ function WebcamTile({
   isHero?: boolean;
 }) {
   const name = camDisplayName(cam);
+  // The column is free text ("11068"): one shared parser, or no pill at all.
+  const elevation = camElevationFt(cam.elevation);
   const [posterFailed, setPosterFailed] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
-  // Entrance fade honours Reduce Motion by becoming instant, never by being
-  // skipped — see lib/motion-entrance.ts.
+  // Motion drives the hover lift only. The entrance is a CSS keyframe that
+  // describes the start state only ("enter-rise" in tailwind.config.ts,
+  // behind motion-safe), so the tile is visible in the server HTML and
+  // without JS.
   const reducedMotion = useReducedMotion();
-  const entrance = entranceMotionProps(true, reducedMotion);
 
   const preview = cameraPreview(cam);
   const showPoster = Boolean(preview && !posterFailed);
@@ -120,11 +122,9 @@ function WebcamTile({
     <motion.div
       className="group relative aspect-video rounded-[18px] overflow-hidden
                  bg-cream-50 border-[1.5px] border-ink shadow-stamp
-                 hover:shadow-stamp-hover transition-shadow duration-150"
-      initial={entrance.initial}
-      whileInView={entrance.whileInView}
-      viewport={entrance.viewport}
-      transition={entrance.transition}
+                 hover:shadow-stamp-hover transition-shadow duration-150
+                 motion-safe:animate-enter-rise"
+      transition={{ duration: 0.15 }}
       whileHover={reducedMotion ? undefined : { y: -2, x: -1 }}
     >
       {/* Loaded state: actual embed */}
@@ -203,17 +203,17 @@ function WebcamTile({
             <h3 className={`font-display font-black text-2xl leading-tight ${showPoster ? "text-cream-50 drop-shadow-sm" : "text-ink"}`}>
               {name}
             </h3>
-            {cam.elevation && (
+            {elevation && (
               <span className="mt-2 inline-block font-mono font-bold text-[10.5px] px-2.5 py-0.5
                                rounded-full bg-ink text-cream-50 uppercase tracking-[0.14em]">
-                {cam.elevation}
+                {elevation}
               </span>
             )}
           </div>
           <button
             onClick={onLoad}
             className="relative z-10 inline-flex items-center gap-2 px-5 py-2.5 pointer-coarse:min-h-11
-                       bg-alpen text-cream-50 font-semibold text-[14px]
+                       bg-alpen-dk text-cream-50 font-semibold text-[14px]
                        rounded-full border-[1.5px] border-ink shadow-stamp
                        hover:shadow-stamp-hover hover:-translate-x-[1px] hover:-translate-y-[1px]
                        transition-[transform,box-shadow] duration-100"
@@ -227,7 +227,7 @@ function WebcamTile({
       {/* Indicator on loaded cams — alpen stamp pill; the dot pulses only on a live claim */}
       {badge && (
         <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-0.5
-                        bg-alpen text-cream-50 border-[1.5px] border-ink rounded-full
+                        bg-alpen-dk text-cream-50 border-[1.5px] border-ink rounded-full
                         shadow-[2px_2px_0_#2a1f14] font-bold text-[11px] uppercase tracking-[0.14em]">
           {badge === "live" && <span className="w-1.5 h-1.5 bg-cream-50 rounded-full motion-safe:animate-pulse-live" />}
           {badge === "live" ? "Live" : "Still"}

@@ -133,6 +133,7 @@ function ResortPicker({
           }}
           onFocus={() => setOpen(true)}
           placeholder="Add a resort…"
+          aria-label="Add a resort to compare"
           className="w-full pl-4 pr-9 py-2.5 bg-snow text-ink placeholder:text-bark
                      border-[1.5px] border-ink rounded-full shadow-stamp-sm
                      focus:shadow-[3px_3px_0_#a93f20] focus:border-alpen-dk
@@ -162,7 +163,7 @@ function ResortPicker({
               </div>
               {resort.snow_report?.base_depth != null && (
                 <span className="font-mono font-bold text-alpen-dk text-[12px] shrink-0 tabular-nums">
-                  {resort.snow_report.base_depth}&quot;
+                  {resort.snow_report.base_depth}″
                   {isModelEstimate(resort.snow_report.source) && <>{" "}<ModelBadge short /></>}
                 </span>
               )}
@@ -284,7 +285,7 @@ function StatCell({ value, isBest }: { value: string; isBest: boolean }) {
       >
         {value}
         {isBest && (
-          <span className="ml-1.5 text-[10px] font-sans font-bold text-alpen/70 align-middle">
+          <span className="ml-1.5 text-[10px] font-sans font-bold text-alpen-dk align-middle">
             ▲
           </span>
         )}
@@ -365,6 +366,8 @@ export function ComparePage({
     const t = r.snow_report?.lifts_total;
     return o != null && t != null && t > 0 ? o / t : null;
   });
+  const hasTrails = resorts.some((r) => r.snow_report?.trails_open != null && r.snow_report?.trails_total != null);
+  const hasLifts = resorts.some((r) => r.snow_report?.lifts_open != null && r.snow_report?.lifts_total != null);
   const showNotice = !dismissedNotice && (loadFailed || missingSlugs.length > 0);
   const offSeasonFlags = resorts.map((r) => isOffSeason(r.lat, now));
 
@@ -381,21 +384,21 @@ export function ComparePage({
     {
       label: "BASE DEPTH",
       values: resorts.map((r, i) => ({
-        display: r.snow_report?.base_depth != null ? `${r.snow_report.base_depth}"` : "—",
+        display: r.snow_report?.base_depth != null ? `${r.snow_report.base_depth}″` : "—",
         isBest: isBestHigh(baseDepths[i], baseDepths),
       })),
     },
     {
       label: "24H SNOW",
       values: resorts.map((r, i) => ({
-        display: r.snow_report?.new_snow_24h != null ? `${r.snow_report.new_snow_24h}"` : "—",
+        display: r.snow_report?.new_snow_24h != null ? `${r.snow_report.new_snow_24h}″` : "—",
         isBest: isBestHigh(snow24hVals[i], snow24hVals),
       })),
     },
     {
       label: "48H SNOW",
       values: resorts.map((r, i) => ({
-        display: r.snow_report?.new_snow_48h != null ? `${r.snow_report.new_snow_48h}"` : "—",
+        display: r.snow_report?.new_snow_48h != null ? `${r.snow_report.new_snow_48h}″` : "—",
         isBest: isBestHigh(snow48hVals[i], snow48hVals),
       })),
     },
@@ -408,7 +411,9 @@ export function ComparePage({
         isBest: false,
       })),
     },
-    {
+    // A count row is left out when no compared resort reports the count
+    // (audit #16; the same gate as SnowReportPage's hasTrails / hasLifts).
+    ...(hasTrails ? [{
       label: "TRAILS OPEN",
       values: resorts.map((r, i) => {
         const o = r.snow_report?.trails_open;
@@ -418,8 +423,8 @@ export function ComparePage({
           isBest: isBestHigh(trailsRatios[i], trailsRatios),
         };
       }),
-    },
-    {
+    }] : []),
+    ...(hasLifts ? [{
       label: "LIFTS OPEN",
       values: resorts.map((r, i) => {
         const o = r.snow_report?.lifts_open;
@@ -429,7 +434,7 @@ export function ComparePage({
           isBest: isBestHigh(liftsRatios[i], liftsRatios),
         };
       }),
-    },
+    }] : []),
     {
       label: "CONDITIONS",
       values: resorts.map((r, i) => ({

@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "motion/react";
 import Link from "next/link";
 import { navLinks } from "@/components/layout/Header";
 import type { Quotable } from "@/lib/quotable";
@@ -26,8 +25,10 @@ export function PeakHero({ resortCount, freshness }: PeakHeroProps) {
         <div className="absolute inset-0 bg-[radial-gradient(900px_500px_at_110%_10%,rgba(60,90,58,0.12),transparent_60%)]" />
       </div>
 
-      {/* Overlay navigation — cream text on topo, logo italic */}
-      <nav className="absolute top-0 left-0 right-0 z-20 px-6 md:px-8 py-5 hidden md:flex items-center justify-between">
+      {/* Overlay navigation — cream text on topo, logo italic. It repeats the
+          Header's links on purpose (the poster shows before the sticky header
+          scrolls in), so each of the two navs carries its own label. */}
+      <nav aria-label="Page top navigation" className="absolute top-0 left-0 right-0 z-20 px-6 md:px-8 py-5 hidden md:flex items-center justify-between">
         <Link href="/" prefetch={false} className="font-display italic font-black text-[26px] md:text-[30px] tracking-tight leading-none">
           <span className="text-ink">Peak</span>
           <span className="text-alpen">Cam</span>
@@ -38,7 +39,7 @@ export function PeakHero({ resortCount, freshness }: PeakHeroProps) {
               key={l.href}
               href={l.href}
               prefetch={false}
-              className="text-ink/80 hover:text-ink font-semibold text-[14px] px-3 py-1.5 rounded-full hover:bg-ink/5 transition-colors"
+              className="inline-flex items-center pointer-coarse:min-h-11 text-ink/80 hover:text-ink font-semibold text-[14px] px-3 py-1.5 rounded-full hover:bg-ink/5 transition-colors"
             >
               {l.label}
             </Link>
@@ -46,7 +47,7 @@ export function PeakHero({ resortCount, freshness }: PeakHeroProps) {
           <Link
             href="/auth"
             prefetch={false}
-            className="ml-2 bg-forest text-cream-50 font-bold text-[14px] border-[1.5px] border-ink
+            className="ml-2 inline-flex items-center pointer-coarse:min-h-11 bg-forest text-cream-50 font-bold text-[14px] border-[1.5px] border-ink
               rounded-full px-5 py-2 shadow-stamp
               hover:-translate-x-[1px] hover:-translate-y-[1px] hover:shadow-stamp-hover
               active:translate-x-[2px] active:translate-y-[2px] active:shadow-stamp-sm
@@ -59,21 +60,19 @@ export function PeakHero({ resortCount, freshness }: PeakHeroProps) {
 
       {/* Content — massive Fraunces headline with italic alpen accent */}
       <div className="relative z-10 h-full flex flex-col items-center justify-center px-6">
-        <motion.div
-          initial={{ opacity: 0.3, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 1, ease: "easeOut" }}
-          className="w-full min-w-0 text-center max-w-5xl"
+        {/* Entrances are CSS keyframes that only describe the start state
+            (tailwind.config.ts), so the server HTML carries the headline, the
+            subhead and the CTA at their visible resting style: nothing waits
+            on hydration, and Reduce Motion skips the animation outright. */}
+        <div
+          className="w-full min-w-0 text-center max-w-5xl motion-safe:animate-hero-rise"
         >
           {/* Eyebrow tag */}
-          <motion.div
-            className="hidden md:inline-block mb-6 px-4 py-1.5 bg-ink text-cream-50 rounded-full font-mono font-bold text-[11px] tracking-[0.16em] uppercase"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.2, duration: 0.6 }}
+          <div
+            className="hidden md:inline-block mb-6 px-4 py-1.5 bg-ink text-cream-50 rounded-full font-mono font-bold text-[11px] tracking-[0.16em] uppercase motion-safe:animate-hero-fade-1"
           >
             Est. 2025 · {countLabel}
-          </motion.div>
+          </div>
 
           {/* Wordmark is decorative type, not the page heading — the h1 below
               carries the actual headline for a11y/SEO. */}
@@ -106,46 +105,36 @@ export function PeakHero({ resortCount, freshness }: PeakHeroProps) {
             </p>
           )}
 
-          <motion.h1
-            className="font-display italic font-bold text-xl md:text-4xl text-bark-dk mb-4 tracking-tight"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.4, duration: 0.8 }}
+          <h1
+            className="font-display italic font-bold text-xl md:text-4xl text-bark-dk mb-4 tracking-tight motion-safe:animate-hero-fade-2"
           >
             Where&rsquo;s it good?
-          </motion.h1>
+          </h1>
 
-          <motion.p
-            className="text-base md:text-lg text-bark font-medium mb-0 md:mb-12 max-w-xl mx-auto"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.6, duration: 0.8 }}
+          <p
+            className="text-base md:text-lg text-bark font-medium mb-0 md:mb-12 max-w-xl mx-auto motion-safe:animate-hero-fade-3"
           >
             Live webcams and real snow reports from the Rockies to the Andes.
             Pick a mountain before you leave.
-          </motion.p>
+          </p>
 
-          <motion.a
+          <a
             href="#conditions"
             className="hidden md:inline-flex items-center gap-2 px-7 py-3.5 bg-alpen-dk text-cream-50 border-[1.5px] border-ink
               rounded-full shadow-stamp font-bold text-[15px] tracking-wide
               hover:-translate-x-[1px] hover:-translate-y-[1px] hover:shadow-stamp-hover
               active:translate-x-[2px] active:translate-y-[2px] active:shadow-stamp-sm
-              transition-transform duration-100"
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.8, duration: 0.6 }}
+              transition-transform duration-100 motion-safe:animate-hero-cta"
           >
             See conditions &rarr;
-          </motion.a>
-        </motion.div>
+          </a>
+        </div>
       </div>
 
-      {/* Scroll indicator */}
-      <motion.div
-        className="hidden md:block absolute bottom-8 left-1/2 -translate-x-1/2 text-bark"
-        animate={{ y: [0, 10, 0] }}
-        transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+      {/* Scroll indicator: decorative, and still under Reduce Motion */}
+      <div
+        aria-hidden="true"
+        className="hidden md:block absolute bottom-8 left-1/2 -translate-x-1/2 text-bark motion-safe:animate-nudge-down"
       >
         <svg
           width="24"
@@ -157,7 +146,7 @@ export function PeakHero({ resortCount, freshness }: PeakHeroProps) {
         >
           <path d="M12 5v14M19 12l-7 7-7-7" />
         </svg>
-      </motion.div>
+      </div>
     </div>
   );
 }

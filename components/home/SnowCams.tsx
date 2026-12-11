@@ -4,14 +4,12 @@ import { useForecastTime } from "@/lib/use-forecast-time";
 import { hasFreshSnowForecast } from "@/lib/snow-forecast";
 import { useRef, useState } from "react";
 import Link from "next/link";
-import { motion, useReducedMotion } from "motion/react";
 import { Snowflake, Play } from "lucide-react";
 import type { Cam, ResortWithData } from "@/lib/types";
 import { camDisplayName } from "@/lib/cam-name";
 import { camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
 import { cameraPreview } from "@/lib/cam-preview";
 import { openedCamBadge } from "@/lib/cam-health";
-import { entranceMotionProps } from "@/lib/motion-entrance";
 import { trackCamPlayed } from "@/lib/posthog";
 import { isModelEstimate } from "@/lib/snow-source";
 import { ModelBadge } from "@/components/ui/ModelBadge";
@@ -44,7 +42,7 @@ export function SnowCams({ snowCams: candidates }: SnowCamsProps) {
         <div className="flex items-end justify-between mb-8 flex-wrap gap-4">
           <div className="flex items-center gap-3">
             <span className="inline-flex items-center justify-center w-11 h-11 rounded-full
-                             bg-alpen text-cream-50 border-[1.5px] border-ink shadow-stamp-sm">
+                             bg-alpen-dk text-cream-50 border-[1.5px] border-ink shadow-stamp-sm">
               <Snowflake size={20} strokeWidth={2.25} />
             </span>
             <div>
@@ -108,9 +106,6 @@ function SnowCamCard({
   const name = camDisplayName(cam);
   const [posterFailed, setPosterFailed] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
-  // Entrance fade honours Reduce Motion by becoming instant, never by being
-  // skipped — see lib/motion-entrance.ts.
-  const entrance = entranceMotionProps(true, useReducedMotion());
 
   const preview = cameraPreview(cam);
   const showPoster = Boolean(preview && !posterFailed);
@@ -132,15 +127,14 @@ function SnowCamCard({
   };
 
   return (
-    <motion.div
+    /* The entrance is a CSS keyframe that describes the start state only
+       (tailwind.config.ts), so the card is visible in the server HTML. */
+    <div
       className="group relative rounded-[18px] overflow-hidden
                  bg-cream-50 border-[1.5px] border-ink shadow-stamp
                  hover:shadow-stamp-hover hover:-translate-x-[1px] hover:-translate-y-[1px]
-                 transition-[transform,box-shadow] duration-150"
-      initial={entrance.initial}
-      whileInView={entrance.whileInView}
-      viewport={entrance.viewport}
-      transition={entrance.transition}
+                 transition-[transform,box-shadow] duration-150
+                 motion-safe:animate-enter-rise"
     >
       {/* Cam embed */}
       <div className="relative aspect-video bg-cream border-b-[1.5px] border-ink overflow-hidden">
@@ -208,7 +202,7 @@ function SnowCamCard({
               </>
             )}
             <span className="relative z-10 inline-flex items-center justify-center w-12 h-12 rounded-full
-                             bg-alpen text-cream-50 border-[1.5px] border-ink shadow-stamp-sm
+                             bg-alpen-dk text-cream-50 border-[1.5px] border-ink shadow-stamp-sm
                              group-hover:shadow-stamp transition-shadow">
               <Play className="w-5 h-5 ml-0.5" />
             </span>
@@ -220,7 +214,7 @@ function SnowCamCard({
 
         {/* Snow forecast badge — alpen stamp */}
         <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-0.5
-                        bg-alpen text-cream-50 border-[1.5px] border-ink rounded-full
+                        bg-alpen-dk text-cream-50 border-[1.5px] border-ink rounded-full
                         shadow-[2px_2px_0_#2a1f14] font-bold text-[11px] uppercase tracking-[0.14em]">
           <Snowflake size={11} strokeWidth={2.5} />
           Snow forecast
@@ -267,6 +261,6 @@ function SnowCamCard({
           </div>
         </div>
       </Link>
-    </motion.div>
+    </div>
   );
 }

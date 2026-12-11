@@ -156,7 +156,7 @@ export function ForecastTable({ periods }: ForecastTableProps) {
                             />
                           </div>
                           <span className="font-mono font-bold text-alpen-dk text-[12px] w-8 text-right tabular-nums">
-                            {p.snowInches}&quot;
+                            {p.snowInches}″
                           </span>
                         </div>
                       ) : (
@@ -231,7 +231,7 @@ export function ForecastTable({ periods }: ForecastTableProps) {
                       })()}
                       {p.snowInches > 0 && (
                         <span className="font-mono font-bold text-alpen-dk text-[12px] tabular-nums">
-                          {p.snowInches}&quot;
+                          {p.snowInches}″
                         </span>
                       )}
                     </div>

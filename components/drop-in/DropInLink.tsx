@@ -20,7 +20,7 @@ interface DropInLinkProps {
  * pilot — callers don't need to guard, though the map cards do anyway to keep
  * their layout honest.
  *
- * Deliberately loud: alpenglow fill against the cards' cream/ink, so it never
+ * Deliberately loud: alpen-dk fill against the cards' cream/ink, so it never
  * reads as a second "View resort".
  */
 export default function DropInLink({
@@ -34,7 +34,7 @@ export default function DropInLink({
 
   const base =
     "group inline-flex items-center justify-center gap-2 rounded-full border-[1.5px] border-ink " +
-    "bg-alpen text-cream-50 font-bold uppercase tracking-[0.06em] shadow-stamp-sm " +
+    "bg-alpen-dk text-cream-50 font-bold uppercase tracking-[0.06em] shadow-stamp-sm " +
     "hover:shadow-stamp hover:-translate-x-[1px] hover:-translate-y-[1px] " +
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-2 " +
     "focus-visible:ring-offset-cream-50 transition-[transform,box-shadow] duration-100";

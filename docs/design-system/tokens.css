@@ -28,13 +28,14 @@
   --pc-snow:       #ffffff;
 
   /* Alpenglow — single hot accent */
+  --pc-alpen-50:   #e2643f;   /* on-ink tint: small alpen text on ink only (4.70:1; --pc-alpen is 4.06:1) */
   --pc-alpen:      #d9552f;   /* persimmon */
   --pc-alpen-dk:   #a93f20;
   --pc-mustard:    #e2a740;   /* secondary accent, for condition=GOOD */
 
   /* Condition semantics (Great/Good/Fair/Poor) */
   --pc-great:      #3c5a3a;   /* forest */
-  --pc-good:       #6d8a4a;   /* moss */
+  --pc-good:       #5a753c;   /* moss; darkened from #6d8a4a so cream-50 chip text is 4.73:1 */
   --pc-fair:       #e2a740;   /* mustard */
   --pc-poor:       #a93f20;   /* alpen-dk */
 
@@ -144,7 +145,7 @@ html, body {
 .pc-btn:active { transform: translate(2px,2px); box-shadow: 1px 1px 0 var(--pc-ink); }
 
 .pc-btn--primary { background: var(--pc-forest); color: var(--pc-cream-50); }
-.pc-btn--accent  { background: var(--pc-alpen);  color: var(--pc-cream-50); }
+.pc-btn--accent  { background: var(--pc-alpen-dk); color: var(--pc-cream-50); } /* cream text needs the darker alpen: 5.6:1, against 3.6:1 on --pc-alpen */
 .pc-btn--ghost   { background: transparent; box-shadow: none; }
 .pc-btn--ghost:hover { background: rgba(42,31,20,.06); transform: none; box-shadow: none; }
 .pc-btn--sm { padding: 7px 14px; font-size: 13px; }

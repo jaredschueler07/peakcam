@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import type { ResortWithData, SnowReport } from "./types";
-import { LEADERBOARD_COPY, LEADERBOARD_KINDS, buildLeaderboard, isLeaderboardKind, type SeasonAggregateRow } from "./leaderboards";
+import { LEADERBOARD_COPY, LEADERBOARD_KINDS, buildLeaderboard, coverageNote, isLeaderboardKind, rankedHeading, type SeasonAggregateRow } from "./leaderboards";
 import { POWDER_DAY_IN } from "./season-stats";
 
 // 2027-01-12 15:00 UTC = 8:00 a.m. MST.
@@ -154,4 +155,57 @@ test("without the season_stats function the season boards are empty and say so",
   assert.equal(board.unavailable, true);
   assert.equal(board.ranked.length, 0);
   assert.match(board.sentence.text, /not available right now/);
+});
+
+// The board pages show 25 rows. On 2026-12-09 /snow-report/deepest-base said
+// "Every resort with a value is listed" over "25 resorts ranked" while 318
+// resorts had a value.
+test("a board cut by the limit says how many of the ranked resorts it shows", () => {
+  const cut = buildLeaderboard("deepest-base", RESORTS, null, NOW, { limit: 2 });
+  assert.equal(cut.ranked.length, 2);
+  assert.equal(cut.totalMatching, 4);
+  assert.equal(rankedHeading(cut), "Top 2 of 4 resorts");
+  assert.equal(coverageNote(cut), "The top 2 of the 4 resorts with a value are shown, station-measured and model-estimated alike; the source column says which.");
+
+  const one = buildLeaderboard("deepest-base", RESORTS, null, NOW, { limit: 1 });
+  assert.equal(rankedHeading(one), "Top 1 of 4 resorts");
+  assert.equal(coverageNote(one), "Only the top resort of the 4 with a value is shown, station-measured and model-estimated alike; the source column says which.");
+});
+
+test("a complete board keeps the plain count and may say every resort is listed", () => {
+  const all = buildLeaderboard("deepest-base", RESORTS, null, NOW);
+  assert.equal(all.totalMatching, all.ranked.length);
+  assert.equal(rankedHeading(all), "4 resorts ranked");
+  assert.equal(coverageNote(all), "Every resort with a value is listed, station-measured and model-estimated alike; the source column says which.");
+
+  const single = buildLeaderboard("season-snowfall", RESORTS, AGGS, NOW, { state: "ut" });
+  assert.equal(rankedHeading(single), "1 resort ranked");
+
+  const empty = buildLeaderboard("season-snowfall", RESORTS, null, NOW);
+  assert.equal(rankedHeading(empty), "Nothing to rank yet");
+  assert.equal(coverageNote(empty), "Every resort with a value is listed, station-measured and model-estimated alike; the source column says which.");
+});
+
+// A limit below 1 leaves no rows while resorts still have a value. The page asks
+// for 25 and the API for 1 to 200, so only a direct caller gets here; it read
+// "The top 0 of the 4 resorts with a value are shown".
+test("a board with values to rank and no rows shown does not describe a top 0", () => {
+  const none = buildLeaderboard("deepest-base", RESORTS, null, NOW, { limit: 0 });
+  assert.equal(none.ranked.length, 0);
+  assert.equal(none.totalMatching, 4);
+  assert.equal(rankedHeading(none), "Nothing to rank yet");
+  assert.equal(coverageNote(none), "No rows are shown; 4 resorts have a value.");
+  assert.equal(coverageNote({ ranked: [], totalMatching: 1 }), "No rows are shown; 1 resort has a value.");
+  for (const totalMatching of [0, 1, 4, 318]) assert.doesNotMatch(coverageNote({ ranked: [], totalMatching }), /\btop 0\b/);
+});
+
+test("the rule copy and the board page do not claim a cut board is complete", () => {
+  for (const kind of LEADERBOARD_KINDS) assert.doesNotMatch(LEADERBOARD_COPY[kind].rule, /\bis listed when\b/);
+  assert.match(LEADERBOARD_COPY["best-powder-this-week"].rule, /A resort is ranked when it has at least one daily row in the window\.$/);
+
+  const page = readFileSync("components/snow-report/LeaderboardPage.tsx", "utf8");
+  assert.ok(page.includes("{rankedHeading(board)}"), "the table heading comes from rankedHeading");
+  assert.ok(page.includes("coverageNote(board)"), "the coverage sentence comes from coverageNote");
+  assert.doesNotMatch(page, /Every resort with a value is listed/);
+  assert.doesNotMatch(page, /resorts"\} ranked/);
 });

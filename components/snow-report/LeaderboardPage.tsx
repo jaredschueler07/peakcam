@@ -3,7 +3,7 @@ import Link from "next/link";
 import { getAllResorts } from "@/lib/supabase";
 import { loadSeasonAggregates } from "@/lib/public-api/data";
 import { buildLeaderboardDocument } from "@/lib/public-api/history";
-import { LEADERBOARD_COPY, LEADERBOARD_KINDS, leaderboardPath, leaderboardWindow, type LeaderboardKind } from "@/lib/leaderboards";
+import { LEADERBOARD_COPY, LEADERBOARD_KINDS, coverageNote, leaderboardPath, leaderboardWindow, rankedHeading, type LeaderboardKind } from "@/lib/leaderboards";
 import { formatMountainTime, inches } from "@/lib/quotable";
 import { stationMeta } from "@/lib/stations";
 import { SITE_URL } from "@/lib/site";
@@ -124,14 +124,14 @@ export async function LeaderboardPage({ kind }: { kind: LeaderboardKind }) {
               ? "The season totals could not be read for this render; the snow report still has today's numbers."
               : copy.seasonBound
                 ? `Counted from ${board.season.startDate.slice(5) === "10-01" ? "October 1" : board.season.startDate} for Northern-hemisphere resorts. Station readings are measured; weather-model rows are estimates and say so.`
-                : "Every resort with a value is listed, station-measured and model-estimated alike; the source column says which."}
+                : coverageNote(board)}
           </p>
         </aside>
 
         <section aria-labelledby="board-heading" className="mt-12">
           <div className="flex flex-col gap-1 md:flex-row md:items-baseline md:justify-between md:gap-4">
             <h2 id="board-heading" className="font-display text-2xl font-black tracking-[-0.01em] text-ink">
-              {board.ranked.length === 0 ? "Nothing to rank yet" : `${board.ranked.length} ${board.ranked.length === 1 ? "resort" : "resorts"} ranked`}
+              {rankedHeading(board)}
             </h2>
             <p className="text-sm text-bark">{board.ranked.length === 0 ? (asOfLabel ? `Latest reading ${asOfLabel}.` : "No readings yet.") : "Highest first; ties by name. Dated to the station day or report time."}</p>
           </div>

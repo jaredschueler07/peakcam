@@ -54,7 +54,7 @@ export function HubFeaturedCam({ cam, resortSlug, resortName, resortUrl }: Props
           {/* "Live" is the last health check's verdict, not the fact that the player mounted. */}
           {live && (
             <div
-              className="pointer-events-none absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-alpen px-2.5 py-0.5
+              className="pointer-events-none absolute left-3 top-3 z-10 inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-alpen-dk px-2.5 py-0.5
                          text-[11px] font-bold uppercase tracking-[0.14em] text-cream-50 shadow-stamp-sm"
             >
               <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-cream-50 animate-pulse-live" />
@@ -101,7 +101,7 @@ export function HubFeaturedCam({ cam, resortSlug, resortName, resortUrl }: Props
             </span>
           </span>
           <span
-            className="relative z-10 inline-flex items-center gap-2 rounded-full border-[1.5px] border-ink bg-alpen px-5 py-2.5 pointer-coarse:min-h-11
+            className="relative z-10 inline-flex items-center gap-2 rounded-full border-[1.5px] border-ink bg-alpen-dk px-5 py-2.5 pointer-coarse:min-h-11
                        text-[14px] font-semibold text-cream-50 shadow-stamp transition-[transform,box-shadow] duration-100
                        group-hover:-translate-x-[1px] group-hover:-translate-y-[1px] group-hover:shadow-stamp-hover"
           >

@@ -1,8 +1,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { renderWithRouter } from "./helpers/render-with-router";
 import { ResortDetailPage } from "../components/resort/ResortDetailPage";
 import type { ResortWithData, SnowReport } from "../lib/types";
 
@@ -12,8 +11,6 @@ import type { ResortWithData, SnowReport } from "../lib/types";
 
 /** 9 December: in season north of the equator, off-season south of it (lib/map-utils.ts isOffSeason). */
 const DECEMBER = Date.parse("2026-12-09T18:00:00Z");
-
-const ROUTER = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} } as unknown as AppRouterInstance;
 
 function snow(over: Partial<SnowReport> = {}): SnowReport {
   return {
@@ -67,9 +64,7 @@ function resort(over: Partial<ResortWithData> = {}): ResortWithData {
 /** The `#conditions-report` section's markup, rendered as of 9 December. */
 function snowSectionHtml(t: TestContext, r: ResortWithData): string {
   t.mock.timers.enable({ apis: ["Date"], now: DECEMBER });
-  const html = renderToStaticMarkup(
-    createElement(AppRouterContext.Provider, { value: ROUTER }, createElement(ResortDetailPage, { resort: r, weather: null })),
-  );
+  const html = renderWithRouter(createElement(ResortDetailPage, { resort: r, weather: null }));
   const start = html.indexOf('<section id="conditions-report"');
   assert.ok(start >= 0, "the Snow Report section did not render");
   return html.slice(start, html.indexOf("</section>", start));

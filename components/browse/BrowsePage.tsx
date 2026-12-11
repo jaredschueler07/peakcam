@@ -25,7 +25,7 @@ import { ModelBadge } from "@/components/ui/ModelBadge";
 // Shared with the 404 page, so it can't live in this "use client" module.
 import { POPULAR_RANK } from "@/lib/popular-resorts";
 import { isOffSeason } from "@/lib/map-utils";
-import { CONDITIONS_LABEL, GOODS_FILTER_TITLE, SNOW_SCORE_LABEL, conditionFilterTitle, conditionsTitle, snowScoreTitle } from "@/lib/rating-labels";
+import { CONDITIONS_LABEL, GOODS_FILTER_ACTIVE, GOODS_FILTER_DESCRIPTION, GOODS_FILTER_HINT, GOODS_FILTER_TITLE, SNOW_SCORE_LABEL, conditionFilterTitle, conditionsTitle, snowScoreTitle } from "@/lib/rating-labels";
 import { trackSearch, trackFilter } from "@/lib/posthog";
 
 // MapLibre map — dynamic import, no SSR (requires window)
@@ -118,18 +118,24 @@ function FilterChip({
   onClick,
   icon,
   title,
+  describedBy,
 }: {
   label: string;
   active: boolean;
   onClick: () => void;
   icon?: React.ReactNode;
   title?: string;
+  /** id of an element that says what the chip filters: a `title` is hover-only. */
+  describedBy?: string;
 }) {
   return (
     <button
+      type="button"
       onClick={onClick}
       title={title}
-      className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 min-h-[40px] text-[13px] font-semibold border-[1.5px] cursor-pointer select-none transition-colors duration-150 whitespace-nowrap ${
+      aria-pressed={active}
+      aria-describedby={describedBy}
+      className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 min-h-[40px] pointer-coarse:min-h-11 text-[13px] font-semibold border-[1.5px] cursor-pointer select-none transition-colors duration-150 whitespace-nowrap ${
         active
           ? "bg-ink border-ink text-cream-50"
           : "bg-cream-50 border-bark text-ink hover:border-ink hover:bg-cream"
@@ -186,6 +192,8 @@ function FilterSheet({
           </div>
 
           <div className="pc-eyebrow mb-2" style={{ color: "var(--pc-bark)" }}>{CONDITIONS_LABEL}</div>
+          {/* A phone has no hover for the chip's tooltip, so the sheet says it. */}
+          <p id="goods-filter-hint" className="text-bark text-xs mb-2">{GOODS_FILTER_HINT}</p>
           <div className="flex flex-wrap gap-2 mb-5">
             <FilterChip
               label="The Goods"
@@ -193,6 +201,7 @@ function FilterSheet({
               active={condFilter === "goods"}
               onClick={() => setCondFilter(condFilter === "goods" ? "all" : "goods")}
               title={GOODS_FILTER_TITLE}
+              describedBy="goods-filter-hint"
             />
             {(["all", "great", "good", "fair", "poor"] as ConditionFilter[]).map((c) => (
               <FilterChip
@@ -303,6 +312,8 @@ export function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; sc
           const score = scores?.scores[resort.id] ?? null;
           const rating = byScore && score ? score.rating : resort.cond_rating;
           const chip = chipClass[rating] ?? "bg-cream-50 text-ink border-bark";
+          // Hidden when unknown, like the resort cards (audit #16).
+          const hasRuns = snow?.trails_open != null && snow?.trails_total != null;
           return (
             <Link
               key={resort.id}
@@ -334,26 +345,27 @@ export function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; sc
                 </div>
 
                 {snow && (
-                  <div className="grid grid-cols-3 gap-2 pt-3 border-t-[1.5px] border-dashed border-bark/60">
+                  <div className={`grid ${hasRuns ? "grid-cols-3" : "grid-cols-2"} gap-2 pt-3 border-t-[1.5px] border-dashed border-bark/60`}>
                     <div className="text-center">
                       <div className="font-display font-black text-ink text-2xl leading-none tabular-nums">
-                        {snow.base_depth ?? "\u2014"}
+                        {snow.base_depth != null ? `${snow.base_depth}″` : "\u2014"}
                       </div>
-                      <div className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>Base&quot;</div>
+                      <div className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>Base</div>
                     </div>
                     <div className="text-center">
                       <div className="font-display font-black text-alpen text-2xl leading-none tabular-nums">
-                        {snow.new_snow_24h ?? "\u2014"}
+                        {snow.new_snow_24h != null ? `${snow.new_snow_24h}″` : "\u2014"}
                       </div>
-                      <div className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>24h&quot;</div>
+                      <div className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>24h</div>
                     </div>
-                    <div className="text-center">
-                      <div className="font-display font-black text-ink text-2xl leading-none tabular-nums">
-                        {snow.trails_open != null && snow.trails_total != null
-                          ? `${snow.trails_open}/${snow.trails_total}` : "\u2014"}
+                    {hasRuns && (
+                      <div className="text-center">
+                        <div className="font-display font-black text-ink text-2xl leading-none tabular-nums">
+                          {`${snow.trails_open}/${snow.trails_total}`}
+                        </div>
+                        <div className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>Runs</div>
                       </div>
-                      <div className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>Runs</div>
-                    </div>
+                    )}
                   </div>
                 )}
                 {isModelEstimate(snow?.source) && <p className="mt-2 text-right"><ModelBadge /></p>}
@@ -377,9 +389,10 @@ function PowderAlert({ rows }: { rows: PowderTickerRow[] }) {
   if (alerts.length === 0) return null;
 
   return (
-    /* pc-on-ink: saturated alpenglow fill — the default ember focus ring is
-       1.3:1 against it, so links inside get the cream ring (3.6:1) instead. */
-    <div className="pc-on-ink flex items-center gap-3 px-5 py-3 bg-alpen text-cream-50 border-[1.5px] border-ink rounded-full shadow-stamp mb-8">
+    /* pc-on-ink: alpen-dk fill (cream text is 5.6:1 on it, 3.6:1 on bright
+       alpen) — the default ember focus ring is 1.2:1 against it, so links
+       inside get the cream ring (5.6:1) instead. */
+    <div className="pc-on-ink flex items-center gap-3 px-5 py-3 bg-alpen-dk text-cream-50 border-[1.5px] border-ink rounded-full shadow-stamp mb-8">
       <span className="relative flex h-3 w-3 shrink-0">
         <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-cream-50 opacity-75" />
         <span className="relative inline-flex rounded-full h-3 w-3 bg-cream-50" />
@@ -618,26 +631,38 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
         <div className="max-w-screen-2xl mx-auto px-4 py-3 md:py-5 md:px-8">
           {/* Top row: search input (pc-input style) */}
           <div className="flex items-center gap-4 mb-2 md:mb-4">
-            <div className="flex-1 relative">
+            {/* The page's only search (the Header is mounted without its own):
+                a search landmark and a real name, since a placeholder is not a
+                label. type="text" on purpose: type="search" adds a second,
+                native clear button beside the one below. */}
+            <div className="flex-1 relative" role="search">
               <Search
                 className="absolute left-5 top-1/2 -translate-y-1/2 text-bark pointer-events-none"
                 size={18}
               />
               <input
                 ref={searchInputRef}
+                id="resort-search"
+                name="q"
                 type="text"
+                aria-label="Search resorts"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder={`Search ${resorts.length} resorts…`}
-                className="w-full pl-12 pr-10 py-3 bg-snow text-ink placeholder:text-bark
+                className="w-full pl-12 pr-10 pointer-coarse:pr-14 py-3 bg-snow text-ink placeholder:text-bark
                            border-[1.5px] border-ink rounded-full shadow-stamp
                            focus:shadow-[4px_4px_0_#a93f20] focus:border-alpen-dk
                            transition-shadow duration-100 font-medium"
               />
               {search && (
                 <button
+                  type="button"
                   onClick={handleClearSearch}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-2 pointer-coarse:p-3 text-bark hover:text-ink transition-colors"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center justify-center p-2 pointer-coarse:p-3 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-bark hover:text-ink transition-colors"
                   aria-label="Clear search"
                 >
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -647,6 +672,11 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
               )}
             </div>
           </div>
+
+          {/* What "The Goods" means, for both chips below: referenced by
+              aria-describedby, so it is announced with the chip and never read
+              in browse order. */}
+          <p id="goods-filter-desc" hidden>{GOODS_FILTER_DESCRIPTION}</p>
 
           {/* Mobile: single compact row — state, The Goods, everything else in the sheet */}
           <div className="flex md:hidden items-center gap-2">
@@ -667,6 +697,8 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
               icon={<Snowflake size={14} />}
               active={condFilter === "goods"}
               onClick={() => setCondFilter(condFilter === "goods" ? "all" : "goods")}
+              title={GOODS_FILTER_TITLE}
+              describedBy="goods-filter-desc"
             />
             <button
               onClick={event => { event.currentTarget.focus(); setShowFilterSheet(true); }}
@@ -679,7 +711,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
               <SlidersHorizontal size={14} />
               Filters
               {activeFilterCount > 0 && (
-                <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1 rounded-full bg-alpen text-cream-50 font-mono text-[11px] font-bold">
+                <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1 rounded-full bg-alpen-dk text-cream-50 font-mono text-[11px] font-bold">
                   {activeFilterCount}
                 </span>
               )}
@@ -691,7 +723,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
             {/* State dropdown */}
             <button
               onClick={() => setShowStates(v => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 min-h-[40px] text-[13px] font-semibold border-[1.5px] cursor-pointer select-none transition-colors duration-150 whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 min-h-[40px] pointer-coarse:min-h-11 text-[13px] font-semibold border-[1.5px] cursor-pointer select-none transition-colors duration-150 whitespace-nowrap ${
                 stateFilter !== "All"
                   ? "bg-ink border-ink text-cream-50"
                   : "bg-cream-50 border-bark text-ink hover:border-ink hover:bg-cream"
@@ -725,6 +757,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
                 active={condFilter === "goods"}
                 onClick={() => setCondFilter(condFilter === "goods" ? "all" : "goods")}
                 title={GOODS_FILTER_TITLE}
+                describedBy="goods-filter-desc"
               />
             </span>
             {(["all", "great", "good", "fair", "poor"] as ConditionFilter[]).map((c) => (
@@ -745,7 +778,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
               <button
                 onClick={() => setShowMap((v) => !v)}
                 className="hidden lg:flex items-center gap-2 text-ink text-[13px] font-semibold
-                           bg-cream-50 border-[1.5px] border-ink rounded-full px-3.5 py-2 shadow-stamp-sm
+                           bg-cream-50 border-[1.5px] border-ink rounded-full px-3.5 py-2 pointer-coarse:min-h-11 shadow-stamp-sm
                            hover:shadow-stamp hover:-translate-x-[1px] hover:-translate-y-[1px]
                            transition-[transform,box-shadow] duration-100 mr-2"
               >
@@ -760,6 +793,8 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
               {(["popular", "best", "snow", "name"] as SortOption[]).map((opt) => (
                 <button
                   key={opt}
+                  type="button"
+                  aria-pressed={sort === opt}
                   onClick={() => setSort(opt)}
                   className={`text-[12px] font-semibold px-3 py-1 pointer-coarse:min-h-11 pointer-coarse:px-4 rounded-full border-[1.5px] transition-colors duration-150 ${
                     sort === opt
@@ -808,7 +843,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
         <FeaturedRow resorts={resorts} scores={featured} />
         {/* This block sits under the grid on phones (order-last), so the slot is
             repeated inside the grid there; see the md:hidden copy below. */}
-        {afterFeatured ? <div className="hidden md:block">{afterFeatured}</div> : null}
+        {afterFeatured ? <div className="hidden md:block" data-testid="feature-showcase-wide">{afterFeatured}</div> : null}
         <PowderAlert rows={powderRows} />
 
         <div className="hidden md:block"><AlertSignupBanner resorts={resorts} /></div>
@@ -819,7 +854,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
         <div className="flex items-end justify-between gap-4 mb-5 md:mb-8 flex-wrap">
           <div>
             <div className="pc-eyebrow mb-1" style={{ color: "var(--pc-bark)" }}>
-              Latest reports · {filtered.length} of {resorts.length}
+              Latest reports · {filtered.length} of {resorts.length}{condFilter === "goods" ? ` · ${GOODS_FILTER_ACTIVE}` : ""}
             </div>
             <h2 className="font-display font-black text-3xl md:text-6xl text-ink leading-[0.95] tracking-[-0.02em]">
               Today&apos;s <em className="text-alpen italic font-bold">conditions</em>.
@@ -836,7 +871,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
                 <p className="text-sm mt-1 text-bark">Try a different search or clear your filters.</p>
                 <button
                   onClick={() => { setSearch(""); setStateFilter("All"); setCondFilter("all"); setHasLiveCams(false); setFreshSnow(false); setShowFavoritesOnly(false); }}
-                  className="mt-4 inline-flex items-center gap-2 font-semibold text-[13px]
+                  className="mt-4 inline-flex items-center gap-2 font-semibold text-[13px] pointer-coarse:min-h-11
                              bg-ink text-cream-50 border-[1.5px] border-ink rounded-full px-4 py-2
                              shadow-stamp-sm hover:shadow-stamp hover:-translate-x-[1px] hover:-translate-y-[1px]
                              transition-[transform,box-shadow] duration-100"
@@ -869,7 +904,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
                         animate={i < 12}
                       />
                     </div>
-                    {afterFeatured && i === Math.min(1, visibleResorts.length - 1) && <div className="md:hidden min-w-0">{afterFeatured}</div>}
+                    {afterFeatured && i === Math.min(1, visibleResorts.length - 1) && <div className="md:hidden min-w-0" data-testid="feature-showcase-inline">{afterFeatured}</div>}
                     {i === Math.min(3, visibleResorts.length - 1) && <div className="md:hidden"><AlertSignupBanner resorts={resorts} /></div>}
                     </Fragment>
                   ))}

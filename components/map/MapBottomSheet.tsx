@@ -85,16 +85,14 @@ export default function MapBottomSheet({
   const sourceNote = isModelEstimate(snow?.source) ? "Model estimate" : null;
 
   const stats: { label: string; value: string; accent?: boolean }[] = [
-    { label: "Base", value: snow?.base_depth != null ? `${snow.base_depth}"` : "—" },
-    { label: "24h", value: snow?.new_snow_24h != null ? `${snow.new_snow_24h}"` : "—", accent: true },
-    { label: "48h", value: snow?.new_snow_48h != null ? `${snow.new_snow_48h}"` : "—" },
-    {
-      label: "Trails",
-      value:
-        snow?.trails_open != null && snow?.trails_total != null
-          ? `${snow.trails_open}/${snow.trails_total}`
-          : "—",
-    },
+    { label: "Base", value: snow?.base_depth != null ? `${snow.base_depth}″` : "—" },
+    { label: "24h", value: snow?.new_snow_24h != null ? `${snow.new_snow_24h}″` : "—", accent: true },
+    { label: "48h", value: snow?.new_snow_48h != null ? `${snow.new_snow_48h}″` : "—" },
+    // No production feed writes trail counts: the stat is left out when the
+    // count is unknown instead of showing a dash (audit #16).
+    ...(snow?.trails_open != null && snow?.trails_total != null
+      ? [{ label: "Trails", value: `${snow.trails_open}/${snow.trails_total}` }]
+      : []),
   ];
 
   return (
@@ -166,7 +164,7 @@ export default function MapBottomSheet({
           </div>
 
           {/* Snow stats — dashed bark rule strip */}
-          <div className="grid grid-cols-4 gap-2 py-3 border-t-[1.5px] border-b-[1.5px] border-dashed border-bark/60 mb-4">
+          <div className={`grid ${stats.length === 4 ? "grid-cols-4" : "grid-cols-3"} gap-2 py-3 border-t-[1.5px] border-b-[1.5px] border-dashed border-bark/60 mb-4`}>
             {stats.map((s) => (
               <div key={s.label} className="text-center">
                 <p

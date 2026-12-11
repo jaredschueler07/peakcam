@@ -115,7 +115,7 @@ export function resortsToGeoJSON(
 // Earth palette — matches MapView markers and ConditionBadge
 const CONDITION_COLORS: Record<ConditionRating, string> = {
   great: "#3c5a3a",   // pc-forest
-  good:  "#6d8a4a",   // pc-good (moss)
+  good:  "#5a753c",   // pc-good (moss)
   fair:  "#e2a740",   // pc-mustard
   poor:  "#a93f20",   // pc-alpen-dk
 };

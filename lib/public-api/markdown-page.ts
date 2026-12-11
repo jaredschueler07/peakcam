@@ -38,6 +38,7 @@ import type {
 import type { ForecastAccuracyPublic, ForecastPublic, MonthlyClimatologyPublic, ResortHistoryPublic, SeasonStatsPublic } from "./schema";
 import { modelLabel } from "@/lib/forecast/open-meteo-models";
 import { pctOfNormalNullText } from "@/lib/resort-copy";
+import { camElevationText } from "@/lib/cam-name";
 
 export const MARKDOWN_CONTENT_TYPE = "text/markdown; charset=utf-8";
 
@@ -167,7 +168,9 @@ function liveWord(live: boolean | null): string {
 }
 
 function camLine(cam: CamPublic): string {
-  const name = cam.elevation ? `${cam.name} (${cam.elevation})` : cam.name;
+  // The API field stays the operator's raw label ("11068"); text reads it as feet.
+  const elevation = camElevationText(cam.elevation);
+  const name = elevation ? `${cam.name} (${elevation})` : cam.name;
   const captured = cam.capturedAt
     ? `captured ${cam.capturedAt}`
     : cam.stillUrl

@@ -66,16 +66,22 @@ function OptionRow<T extends string>({
   selected: T | null;
   onSelect: (v: T) => void;
 }) {
+  // The caption names the chip group and aria-pressed carries the selection,
+  // which was colour-only before. The id is fixed, not useId(): the resort
+  // page loads this form with next/dynamic, where the server and the browser
+  // generate different ids.
+  const labelId = `rider-report-${label.toLowerCase().replace(/\W+/g, "-")}`;
   return (
     <div className="mb-3">
-      <p className="text-bark text-xs font-medium mb-2">{label}</p>
-      <div className="flex flex-wrap gap-1.5">
+      <p id={labelId} className="text-bark text-xs font-medium mb-2">{label}</p>
+      <div role="group" aria-labelledby={labelId} className="flex flex-wrap gap-1.5">
         {options.map((opt) => {
           const Icon = opt.icon;
           return (
             <button
               key={opt.value}
               type="button"
+              aria-pressed={selected === opt.value}
               onClick={() => onSelect(selected === opt.value ? (null as unknown as T) : opt.value)}
               className={`
                 inline-flex items-center gap-2 rounded-full px-4 py-2.5 min-h-[44px]
@@ -231,8 +237,11 @@ export function UserConditionsForm({ resortId, resortSlug, onSubmitted }: Props)
 
             {/* Notes */}
             <div className="mb-4 mt-1">
-              <p className="text-bark text-xs font-medium mb-2">Notes <span className="text-bark/75">(optional)</span></p>
+              {/* A real label: the placeholder alone gave the field no name. The
+                  hint is full-strength bark; at 75 % it was under 4.5:1. */}
+              <label htmlFor="rider-report-notes" className="block text-bark text-xs font-medium mb-2">Notes (optional)</label>
               <textarea
+                id="rider-report-notes"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value.slice(0, 500))}
                 placeholder="Anything else riders should know? (e.g. grooming quality, hazards, lift lines)"

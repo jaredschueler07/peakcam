@@ -87,7 +87,8 @@ test("the ticker says last 24 h, never live, and marks the model row", () => {
 test("the ticker's second copy of the rows is hidden from screen readers", () => {
   const html = renderToStaticMarkup(createElement(PowderTicker, { rows: TICKER_ROWS }));
   assert.equal(html.match(/Shames Mountain/g)?.length, 2);
-  assert.equal(html.match(/<div aria-hidden="true" class="flex items-center gap-2 shrink-0">/g)?.length, TICKER_ROWS.length);
+  // The clone also drops out under Reduce Motion, where the row wraps instead of scrolling.
+  assert.equal(html.match(/<div aria-hidden="true" class="flex items-center gap-2 shrink-0 motion-reduce:hidden">/g)?.length, TICKER_ROWS.length);
 });
 
 test("the ticker renders nothing without rows", () => {

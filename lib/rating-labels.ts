@@ -50,6 +50,19 @@ export function scoreVsConditionsNote(conditionsRating: string): string {
 /** Tooltip for the homepage's "The Goods" filter, which keeps great and good on the conditions rating. */
 export const GOODS_FILTER_TITLE = `${CONDITIONS_RATING_LABEL} Great or Good only`;
 
+/**
+ * What "The Goods" keeps, as a sentence. A tooltip needs a hover, so this is
+ * also the chip's accessible description and, after "The Goods: ", the visible
+ * hint in the phone filter sheet (`GOODS_FILTER_HINT`).
+ */
+export const GOODS_FILTER_DESCRIPTION = "Resorts whose conditions rating is Great or Good.";
+
+/** The filter sheet's visible line under its Conditions heading. */
+export const GOODS_FILTER_HINT = `The Goods: ${GOODS_FILTER_DESCRIPTION.charAt(0).toLowerCase()}${GOODS_FILTER_DESCRIPTION.slice(1)}`;
+
+/** Added to the homepage's result count while "The Goods" is on, so the active filter is visible at every width. */
+export const GOODS_FILTER_ACTIVE = `${CONDITIONS_LABEL}: Great or Good only`;
+
 /** Tooltip for a homepage filter chip that keeps one tier of the conditions rating. */
 export function conditionFilterTitle(rating: string): string {
   return `Show resorts whose conditions rating is ${ratingWord(rating)}`;

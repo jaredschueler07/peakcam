@@ -261,6 +261,16 @@ test("resortMarkdown carries the table, season, cams with capture provenance, li
   assert.ok(md.endsWith(`License: ${PUBLIC_API_LICENSE_URL}\n`));
 });
 
+test("a cam's raw elevation column prints as feet in the overview and the webcams alternate (audit #15)", () => {
+  // Production holds bare digit strings; both lines used to print "(11068)".
+  const cams = [cam({ elevation: "11068" }), cam({ id: "cam-2", name: "Lodge", elevation: "summit" })];
+  for (const md of [resortMarkdown(resort({ cams })), webcamsMarkdown(resort({ cams }), { timelines: {} })]) {
+    assert.match(md, /^- Summit \(11,068 ft\): live, /m);
+    assert.match(md, /^- Lodge: live, /m);
+    assert.doesNotMatch(md, /11068|\(summit\)/);
+  }
+});
+
 test("a resort with no report and no cams still renders a complete, honest page", () => {
   const md = resortMarkdown(resort({ snow: null, cams: [] }), { now: new Date(AT) });
   assert.ok(md.includes("As of 5:00 AM MT on Dec 20, 2026, PeakCam has no snow report for Breckenridge yet."));
