@@ -676,6 +676,14 @@ export interface RecommendInput {
 }
 
 /**
+ * The reason a poor conditions rating withholds the verdict. Served text, so
+ * the words do not change; named because the markdown and the tool text look
+ * for it when they explain a verdict that disagrees with a Good Snow Score
+ * (lib/public-api/headline-text.ts).
+ */
+export const RATING_POOR_REASON = "PeakCam conditions rating is poor";
+
+/**
  * True only when the resort is OPEN on a usable source and PeakCam has a
  * current base depth to stand on; a poor rating withholds the recommendation.
  * Every input to the verdict is spelled out in `reasons`.
@@ -714,7 +722,7 @@ export function recommendToday(input: RecommendInput): { value: boolean; reasons
   if (isCurrent(input.newSnow24hIn)) reasons.push(`${input.newSnow24hIn.value} in of new snow in 24 h (${input.newSnow24hIn.source})`);
   if (input.rating === "poor") {
     // Names the system: the conditions rating, not the Snow Score's rating, which can read good on the same day.
-    reasons.push("PeakCam conditions rating is poor");
+    reasons.push(RATING_POOR_REASON);
     return { value: false, reasons };
   }
   return { value: true, reasons };

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getAllResorts } from "@/lib/supabase";
+import { loadHeadlineScores } from "@/lib/headline-scores";
 import { FavoritesPage } from "@/components/browse/FavoritesPage";
 
 // This page is entirely personalized (auth session + client-side
@@ -21,6 +22,9 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  const resorts = await getAllResorts();
-  return <FavoritesPage resorts={resorts} />;
+  // The light Snow Score index: each card's verdict. A cached read (15 min)
+  // that fails soft to {}, where every card shows its labelled conditions
+  // rating; only the resort read can fail this route.
+  const [resorts, scores] = await Promise.all([getAllResorts(), loadHeadlineScores()]);
+  return <FavoritesPage resorts={resorts} scores={scores} />;
 }

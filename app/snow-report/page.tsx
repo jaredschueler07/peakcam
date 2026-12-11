@@ -1,9 +1,12 @@
 import { getAllResorts } from "@/lib/supabase";
+import { loadHeadlineScores } from "@/lib/headline-scores";
 import { SnowReportPage } from "@/components/snow-report/SnowReportPage";
+import type { HeadlineScoreIndex } from "@/lib/headline-rating";
 import type { ResortWithData } from "@/lib/types";
 
 import { SITE_URL } from "@/lib/site";
 
+// The Snow Score read caches for 15 minutes, which lowers the page's interval to 900 s.
 export const revalidate = 3600;
 
 export const metadata = {
@@ -59,8 +62,9 @@ const jsonLd = {
 export default async function SnowReport() {
   // Let a fetch failure propagate — it fails this ISR revalidation so
   // Next.js keeps serving the last good page instead of caching an empty
-  // snow report at 200.
-  const resorts: ResortWithData[] = await getAllResorts();
+  // snow report at 200. The Snow Scores fail soft: without them the table is
+  // the conditions-rating one.
+  const [resorts, headlineScores]: [ResortWithData[], HeadlineScoreIndex] = await Promise.all([getAllResorts(), loadHeadlineScores()]);
 
   return (
     <>
@@ -69,7 +73,7 @@ export default async function SnowReport() {
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
       <main id="main-content">
-        <SnowReportPage resorts={resorts} />
+        <SnowReportPage resorts={resorts} headlineScores={headlineScores} />
       </main>
     </>
   );

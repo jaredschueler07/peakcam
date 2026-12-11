@@ -1,9 +1,9 @@
 import Link from "next/link";
-import type { ConditionRating } from "@/lib/types";
 import { NEARBY_DEFAULT_MAX_MILES, formatMiles, type NearbyResortSummary } from "@/lib/geo";
+import { headlineRating } from "@/lib/headline-rating";
 import { OFF_SEASON_COLOR } from "@/lib/map-utils";
 import { buildCompareHref } from "@/lib/compare-params";
-import { ConditionBadge } from "@/components/ui/Badge";
+import { ConditionBadge, HeadlineBadge } from "@/components/ui/Badge";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 
 /** A hub page to link to — label as the link text, href under /ski-cams. */
@@ -25,9 +25,9 @@ export interface NearbyResortsData {
   regionHub: HubLink | null;
   /**
    * Local summer, decided by the server render (ISR re-runs it hourly). In
-   * the off-season the rating engine's "poor" is meaningless, so the cards
-   * show the same neutral chip as the browse grid and the map instead of a
-   * row of five "Poor" pills. Taken as a prop so this component never reads
+   * the off-season a verdict on the snow is meaningless, so the cards show
+   * the same neutral chip as the browse grid and the map instead of a row of
+   * five "Poor" pills. Taken as a prop so this component never reads
    * the clock — the server HTML and the hydrating client agree byte-for-byte.
    */
   offSeason: boolean;
@@ -47,7 +47,12 @@ function capitalize(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function RatingPill({ rating, offSeason }: { rating: ConditionRating | null; offSeason: boolean }) {
+/**
+ * The neighbour's one verdict (lib/headline-rating.ts): its Snow Score under
+ * its caption, or the labelled conditions rating when it has no usable score.
+ * Off-season wins over both.
+ */
+function RatingPill({ resort, offSeason }: { resort: NearbyResortSummary; offSeason: boolean }) {
   if (offSeason) {
     return (
       /* border matches SummitResortCard / MapBottomSheet's off-season chip */
@@ -59,8 +64,11 @@ function RatingPill({ rating, offSeason }: { rating: ConditionRating | null; off
       </span>
     );
   }
-  if (!rating) return null;
-  return <ConditionBadge rating={rating} label={capitalize(rating)} size="sm" />;
+  const headline = headlineRating({ cond_rating: resort.rating }, resort.score);
+  if (!headline) return null;
+  // No href: the whole card is already one link.
+  if (headline.kind === "score") return <HeadlineBadge headline={headline} align="start" conditionsRating={resort.rating} />;
+  return <ConditionBadge rating={headline.rating} label={capitalize(headline.rating)} size="sm" />;
 }
 
 const linkClass =
@@ -127,9 +135,9 @@ export function NearbyResorts({ resortName, resortSlug, resorts, stateHub, regio
                   </div>
                 </dl>
 
-                {/* Wraps: "Conditions: Great" + "Model" + the link is wider than a 253px card. */}
+                {/* Wraps: the verdict ("81 GREAT" under its caption, or "Conditions: Great") + "Model" + the link is wider than a 253px card. */}
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-                  <RatingPill rating={resort.rating} offSeason={offSeason} />
+                  <RatingPill resort={resort} offSeason={offSeason} />
                   {resort.modelEstimate && <ModelBadge />}
                   <span className="ml-auto whitespace-nowrap text-xs font-bold text-forest">
                     {resort.camCount > 0 ? "Live cams →" : "Snow report →"}

@@ -7,13 +7,16 @@ import { Header } from "@/components/layout/Header";
 import { SummitResortCard } from "@/components/browse/SummitResortCard";
 import { AuthModal } from "@/components/auth/AuthModal";
 import { useFavorites } from "@/lib/useFavorites";
+import type { HeadlineScoreIndex } from "@/lib/headline-rating";
 import type { ResortWithData } from "@/lib/types";
 
 interface Props {
   resorts: ResortWithData[];
+  /** Today's light Snow Scores by resort id (lib/headline-scores.ts). Empty: every card shows its conditions rating. */
+  scores?: HeadlineScoreIndex;
 }
 
-export function FavoritesPage({ resorts }: Props) {
+export function FavoritesPage({ resorts, scores = {} }: Props) {
   const { user, loaded, favorites, isFavorite, toggle } = useFavorites();
   const [showAuthModal, setShowAuthModal] = useState(false);
 
@@ -89,6 +92,7 @@ export function FavoritesPage({ resorts }: Props) {
               <SummitResortCard
                 key={resort.id}
                 resort={resort}
+                score={scores[resort.id]}
                 favorited={isFavorite(resort.id)}
                 onToggleFavorite={() => handleToggleFavorite(resort.id)}
               />

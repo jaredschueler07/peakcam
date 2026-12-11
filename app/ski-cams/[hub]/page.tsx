@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAllResorts, getHubLiftsIndex } from "@/lib/supabase";
+import { loadHeadlineScores } from "@/lib/headline-scores";
 import { Header } from "@/components/layout/Header";
 import { PeakFooter } from "@/components/home/PeakFooter";
 import { HubBreadcrumb } from "@/components/hubs/HubBreadcrumb";
@@ -19,6 +20,7 @@ import {
   groupByRegion,
   hubPath,
   hubSummary,
+  hubTopScore,
   listHubs,
   neighbouringStateHubs,
   regionHubsForState,
@@ -28,12 +30,12 @@ import {
   type Hub,
 } from "@/lib/hubs";
 import {
-  FEATURED_HUB_CAMS_CAPTION,
   HUB_EDITORIAL,
   buildHubFaq,
   buildHubMetaDescription,
   buildHubParagraphs,
   featuredHubCams,
+  featuredHubCamsCaption,
   hubOffSeason,
   hubShareTitle,
   hubSyncLabel,
@@ -46,8 +48,8 @@ import { SITE_URL } from "@/lib/site";
 // 15 minutes, not the usual hour: the lift chips come from the operator index
 // (15-minute cache over a 30-minute sync) and an hourly page left the table
 // up to an hour behind the resort after first chair (2026-11-21). The page
-// makes no third-party request: getAllResorts() and getHubLiftsIndex() are
-// both cached Supabase reads.
+// makes no third-party request: getAllResorts(), getHubLiftsIndex() and
+// loadHeadlineScores() are all cached Supabase reads.
 export const revalidate = 900;
 
 // Reject any slug not returned by generateStaticParams at the router layer,
@@ -135,12 +137,16 @@ export default async function HubPage({ params }: { params: Params }) {
   // Operator lift counts for the table (fails soft to none).
   const lifts = await getHubLiftsIndex(now, resorts);
   const offSeason = hubOffSeason(resorts, now);
+  // Today's Snow Scores (fails soft to none: the page then shows the labelled
+  // conditions rating). Off-season resorts are scored too, so an off-season
+  // hub gets none of them: no verdicts, and its own cam order.
+  const scores = offSeason ? {} : await loadHeadlineScores();
   const summary = hubSummary(resorts);
   const table = sortHubTable(resorts);
   const stormResorts = offSeason
     ? []
     : table.filter((r) => (r.snow_report?.new_snow_24h ?? 0) >= 6).slice(0, 4);
-  const featured = featuredHubCams(resorts);
+  const featured = featuredHubCams(resorts, 3, scores);
   // Only the fields the chooser renders cross to the browser: real snow and
   // cam counts, no emails, no cam URLs and no second copy of the catalog.
   const lineupOptions: LineupOption[] = table.map((resort) => ({
@@ -153,7 +159,7 @@ export default async function HubPage({ params }: { params: Params }) {
     modelEstimate: isModelEstimate(resort.snow_report?.source),
     camCount: resort.cams.filter((cam) => cam.is_active).length,
   }));
-  const paragraphs = buildHubParagraphs(hub, resorts, now);
+  const paragraphs = buildHubParagraphs(hub, resorts, now, scores);
   const faq = buildHubFaq(hub, resorts, now);
   const editorial = HUB_EDITORIAL[hub.slug];
   const pageUrl = `${SITE_URL}${hubPath(hub)}`;
@@ -257,7 +263,7 @@ export default async function HubPage({ params }: { params: Params }) {
         </p>
 
         <div className="mt-6">
-          <HubSummaryStrip summary={summary} syncLabel={hubSyncLabel(resorts)} offSeason={offSeason} />
+          <HubSummaryStrip summary={summary} syncLabel={hubSyncLabel(resorts)} offSeason={offSeason} topScore={hubTopScore(resorts, scores)} />
         </div>
 
         {stormResorts.length > 0 && (
@@ -291,7 +297,7 @@ export default async function HubPage({ params }: { params: Params }) {
               <h2 id="hub-cams-heading" className="font-display text-2xl font-black tracking-[-0.01em] text-ink">
                 Featured cams
               </h2>
-              <p className="text-sm text-bark">{FEATURED_HUB_CAMS_CAPTION}</p>
+              <p className="text-sm text-bark">{featuredHubCamsCaption(featured, scores)}</p>
             </div>
             <div className="mt-4">
               <HubFeaturedCams featured={featured} />
@@ -313,6 +319,7 @@ export default async function HubPage({ params }: { params: Params }) {
               linkedRegionSlugs={linkedRegionSlugs}
               now={now}
               lifts={lifts}
+              scores={scores}
             />
           </div>
         </section>

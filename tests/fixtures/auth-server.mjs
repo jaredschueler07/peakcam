@@ -49,6 +49,27 @@ const SNOW_REPORTS = [
   })),
 ];
 
+// Today's Snow Score, the headline verdict, for eight of the nine resorts.
+// Beaver Creek has none, so one card shows the labelled conditions rating.
+// Each word is its number's tier (75 / 55 / 35, lib/score.ts). Two words differ
+// from the resort's conditions rating above: Keystone (fair) is in "The Goods"
+// on its score, Loveland (good) is not. Winter Park's score counted a mountain
+// that has not opened yet, which its caption says.
+const SCORE_DATE = new Date().toISOString().slice(0, 10);
+const RESORT_SCORES = [
+  ['breckenridge', 82, 'great'],
+  ['vail', 77, 'great'],
+  ['arapahoe-basin', 68, 'good'],
+  ['steamboat', 63, 'good'],
+  ['keystone', 62, 'good'],
+  ['copper-mountain', 58, 'good'],
+  ['winter-park', 57, 'good', { operatingStatus: { points: 5, max: 10, basis: 'pre-season (projected date)', source: 'profile' } }],
+  ['loveland', 48, 'fair'],
+].map(([slug, score, rating, components = {}]) => ({
+  resort_id: RESORTS.find((resort) => resort.slug === slug).id,
+  date: SCORE_DATE, score, rating, components, scored_by: 'algorithmic',
+}));
+
 const CAMS = [
   { id: '10000000-0000-4000-8000-000000000001', resort_id: RESORTS[0].id, name: 'Peak 8 Summit', elevation: '12,840', embed_type: 'youtube', embed_url: null, youtube_id: 'dQw4w9WgXcQ', is_active: true, consecutive_failures: 0, auto_disabled: false, last_checked_at: '2026-10-24T13:00:00Z', created_at: '2026-01-01T00:00:00Z', preview_rank: 1, card_preview: true },
   { id: '10000000-0000-4000-8000-000000000002', resort_id: RESORTS[0].id, name: 'Main Street', elevation: '9,600', embed_type: 'image', embed_url: 'https://example.invalid/breck-main.jpg', youtube_id: null, is_active: true, consecutive_failures: 0, auto_disabled: false, last_checked_at: '2026-10-24T13:00:00Z', created_at: '2026-01-01T00:00:00Z', preview_rank: 2, card_preview: true },
@@ -117,6 +138,7 @@ createServer(async (req,res) => {
     if(url.pathname==='/rest/v1/resorts')return send(200,filterRows(RESORTS,url));
     if(url.pathname==='/rest/v1/latest_snow_reports')return send(200,filterRows(SNOW_REPORTS,url));
     if(url.pathname==='/rest/v1/cams')return send(200,filterRows(CAMS,url));
+    if(url.pathname==='/rest/v1/resort_scores')return send(200,filterRows(RESORT_SCORES,url));
     if(url.pathname==='/rest/v1/user_favorites')return send(200,filterRows(favorites,url));
     if(url.pathname==='/rest/v1/alert_subscribers')return send(200,filterRows(alertSubscriber?[alertSubscriber]:[],url));
     return send(200,[]);

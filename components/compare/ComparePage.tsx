@@ -7,22 +7,16 @@ import { X, Plus, Share2, Camera, ArrowLeft, AlertTriangle } from "lucide-react"
 import { Header } from "@/components/layout/Header";
 import { MAX_COMPARE_RESORTS, buildCompareHref } from "@/lib/compare-params";
 import { isOffSeason, OFF_SEASON_COLOR, parseConditionsString } from "@/lib/map-utils";
-import { conditionsText, conditionsTitle } from "@/lib/rating-labels";
+import { headlineRating, type HeadlineRating, type HeadlineScoreIndex } from "@/lib/headline-rating";
+import { CONDITIONS_LABEL, CONDITIONS_TODAY_LABEL, SNOW_SCORE_LABEL, headlineStatusText, ratingWord } from "@/lib/rating-labels";
 import { isModelEstimate, sourceLabel } from "@/lib/snow-source";
+import { HeadlineBadge } from "@/components/ui/Badge";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import type { ResortWithData, ConditionRating } from "@/lib/types";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const MAX_RESORTS = MAX_COMPARE_RESORTS;
-
-// Poster condition palette (matches ConditionBadge)
-const conditionChip: Record<ConditionRating, string> = {
-  great: "bg-great text-cream-50 border-forest-dk",
-  good:  "bg-good text-cream-50 border-forest-dk",
-  fair:  "bg-fair text-ink border-bark-dk",
-  poor:  "bg-poor text-cream-50 border-bark-dk",
-};
 
 const CONDITION_ORDER: Record<ConditionRating, number> = {
   great: 0,
@@ -179,14 +173,16 @@ function ResortPicker({
 
 function ResortColumnHeader({
   resort,
+  headline,
   offSeason,
   onRemove,
 }: {
   resort: ResortWithData;
+  /** The resort's one verdict; null off-season, where the pill says so instead. */
+  headline: HeadlineRating | null;
   offSeason: boolean;
   onRemove: () => void;
 }) {
-  const chipCls = resort.cond_rating ? conditionChip[resort.cond_rating] : null;
   const thumb = getFirstCamThumbnail(resort);
   const [thumbFailed, setThumbFailed] = useState(false);
   const activeCamCount = camsOf(resort).filter((c) => c.is_active).length;
@@ -256,13 +252,10 @@ function ResortColumnHeader({
           >
             Off-season
           </span>
-        ) : chipCls && (
-          <span
-            title={conditionsTitle(resort.cond_rating)}
-            className={`inline-flex mt-2 px-2.5 py-0.5 rounded-full text-[10.5px] font-bold uppercase tracking-[0.08em] whitespace-nowrap border-[1.5px] ${chipCls}`}
-          >
-            {conditionsText(resort.cond_rating)}
-          </span>
+        ) : headline && (
+          <div className="mt-2">
+            <HeadlineBadge headline={headline} align="start" conditionsRating={resort.cond_rating} />
+          </div>
         )}
       </div>
     </div>
@@ -271,10 +264,10 @@ function ResortColumnHeader({
 
 // ── Stat cell ─────────────────────────────────────────────────────────────────
 
-function StatCell({ value, isBest }: { value: string; isBest: boolean }) {
+function StatCell({ value, note, isBest }: { value: string; note?: string; isBest: boolean }) {
   return (
     <div
-      className={`px-4 py-4 text-center h-full flex items-center justify-center transition-colors ${
+      className={`px-4 py-4 text-center h-full flex flex-col items-center justify-center transition-colors ${
         isBest ? "bg-alpen/10" : ""
       }`}
     >
@@ -290,6 +283,7 @@ function StatCell({ value, isBest }: { value: string; isBest: boolean }) {
           </span>
         )}
       </span>
+      {note && <span className="mt-1 text-[11px] leading-tight text-bark">{note}</span>}
     </div>
   );
 }
@@ -303,6 +297,12 @@ interface Props {
   missingSlugs?: string[];
   /** True when the resort catalog couldn't be fetched at all. */
   loadFailed?: boolean;
+  /**
+   * Today's light Snow Scores for the whole catalogue, keyed by resort id
+   * (lib/headline-scores.ts loadHeadlineScores): the picker can add any resort.
+   * Without it every verdict is the conditions rating.
+   */
+  headlineScores?: HeadlineScoreIndex;
 }
 
 export function ComparePage({
@@ -310,6 +310,7 @@ export function ComparePage({
   initialResorts,
   missingSlugs = [],
   loadFailed = false,
+  headlineScores,
 }: Props) {
   const [now] = useState(() => new Date());
   const initialKey = initialResorts.map((r) => r.slug).join(",");
@@ -375,12 +376,28 @@ export function ComparePage({
     !offSeasonFlags[i] && r.cond_rating != null ? CONDITION_ORDER[r.cond_rating] : null
   );
 
+  // One verdict per resort: the header's chip. While any compared resort has a
+  // Snow Score, the score row carries the table's one rating "best" mark and the
+  // conditions row is a named secondary fact without one.
+  const headlines = resorts.map((r, i) => (offSeasonFlags[i] ? null : headlineRating(r, headlineScores?.[r.id])));
+  const scoreVals = headlines.map((h) => (h?.kind === "score" ? h.score : null));
+  const hasScore = scoreVals.some((score) => score != null);
+
   type StatRow = {
     label: string;
-    values: { display: string; isBest: boolean }[];
+    values: { display: string; note?: string; isBest: boolean }[];
   };
 
   const statRows: StatRow[] = [
+    ...(hasScore ? [{
+      label: SNOW_SCORE_LABEL.toUpperCase(),
+      values: headlines.map((h, i) => ({
+        display: offSeasonFlags[i] ? "Off-season" : h?.kind === "score" ? `${h.score} · ${ratingWord(h.rating)}` : "—",
+        // The status the score counted: the phone table has no header chip to say it.
+        note: h?.kind === "score" && h.status ? headlineStatusText(h.status) : undefined,
+        isBest: isBestHigh(scoreVals[i], scoreVals),
+      })),
+    }] : []),
     {
       label: "BASE DEPTH",
       values: resorts.map((r, i) => ({
@@ -436,14 +453,17 @@ export function ComparePage({
       }),
     }] : []),
     {
-      label: "CONDITIONS",
+      label: (hasScore ? CONDITIONS_TODAY_LABEL : CONDITIONS_LABEL).toUpperCase(),
       values: resorts.map((r, i) => ({
         display: (() => {
           if (offSeasonFlags[i]) return "Off-season";
           const { tags, narrative } = parseConditionsString(r.snow_report?.conditions);
-          return narrative || tags.join(", ") || r.cond_rating?.toUpperCase() || "—";
+          const report = narrative || tags.join(", ");
+          // Beside a Snow Score this row is where the conditions rating shows, so its word leads the narrative.
+          if (hasScore) return [r.cond_rating && ratingWord(r.cond_rating), report].filter(Boolean).join(" · ") || "—";
+          return report || r.cond_rating?.toUpperCase() || "—";
         })(),
-        isBest: isBestLow(condRanks[i], condRanks),
+        isBest: !hasScore && isBestLow(condRanks[i], condRanks),
       })),
     },
     {
@@ -595,7 +615,7 @@ export function ComparePage({
               </div>
               {statRows.map(row => <div key={row.label} className="border-b border-ink/20 last:border-0">
                 <h2 className="sticky left-0 w-max max-w-[calc(100vw-3rem)] px-3 pt-3 text-xs font-bold text-bark">{row.label}</h2>
-                <div className="grid" style={{ gridTemplateColumns: `repeat(${resorts.length}, minmax(0, 1fr))` }}>{row.values.map((cell, i) => <div key={resorts[i].slug} className={`break-words px-3 pb-3 pt-1 text-base font-bold ${cell.isBest ? "text-forest" : "text-ink"}`}>{cell.display}</div>)}</div>
+                <div className="grid" style={{ gridTemplateColumns: `repeat(${resorts.length}, minmax(0, 1fr))` }}>{row.values.map((cell, i) => <div key={resorts[i].slug} className={`break-words px-3 pb-3 pt-1 text-base font-bold ${cell.isBest ? "text-forest" : "text-ink"}`}>{cell.display}{cell.note && <span className="block text-xs font-medium text-bark">{cell.note}</span>}</div>)}</div>
               </div>)}
             </div>
           </div>
@@ -626,6 +646,7 @@ export function ComparePage({
                 >
                   <ResortColumnHeader
                     resort={resort}
+                    headline={headlines[i]}
                     offSeason={offSeasonFlags[i]}
                     onRemove={() => removeResort(resort.slug)}
                   />
@@ -657,7 +678,7 @@ export function ComparePage({
                           resortIdx < resorts.length - 1 ? "border-r-[1.5px]" : ""
                         } ${isLast ? "" : "border-b"}`}
                       >
-                        <StatCell value={cell.display} isBest={cell.isBest} />
+                        <StatCell value={cell.display} note={cell.note} isBest={cell.isBest} />
                       </div>
                     ))}
                   </React.Fragment>

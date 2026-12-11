@@ -3,11 +3,13 @@
 import { useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Play, Pause } from "lucide-react";
+import type { HeadlineKind } from "@/lib/headline-rating";
 import type { MapMetric } from "@/lib/map-utils";
 import { metricLabel } from "@/lib/map-utils";
 import WeatherIcon from "@/components/weather/WeatherIcon";
 
-const METRICS: MapMetric[] = ["baseDepth", "snow24h", "conditions"];
+// Base depth is the map's opening mode; the verdict is the third pill.
+const METRICS: MapMetric[] = ["baseDepth", "snow24h", "headline"];
 
 /** Weather overlay selection — radar (precipitation) or satellite (clouds). */
 export type WeatherLayer = "off" | "radar" | "satellite";
@@ -25,6 +27,12 @@ interface RadarScrubber {
 interface MapControlsProps {
   metric: MapMetric;
   onMetricChange: (metric: MapMetric) => void;
+  /**
+   * Which system the map's verdicts come from (MapView: headlineBasis of the
+   * page's scores). It names the third pill: "Snow Score", or "Conditions"
+   * when no resort has a score.
+   */
+  basis?: HeadlineKind;
   weatherLayer: WeatherLayer;
   onWeatherLayerChange: (layer: WeatherLayer) => void;
   radarAvailable: boolean;
@@ -40,6 +48,7 @@ interface MapControlsProps {
 export default function MapControls({
   metric,
   onMetricChange,
+  basis = "conditions",
   weatherLayer,
   onWeatherLayerChange,
   radarAvailable,
@@ -145,13 +154,14 @@ export default function MapControls({
             <button
               key={m}
               onClick={() => onMetricChange(m)}
-              className={`px-3 py-1 min-h-11 pointer-coarse:px-4 text-[11.5px] font-bold rounded-full border-[1.5px] transition-colors duration-150 uppercase tracking-[0.06em] ${
+              // Tighter on a phone: at full padding the three names run under the zoom buttons.
+              className={`px-3 py-1 min-h-11 pointer-coarse:px-4 max-[420px]:pointer-coarse:px-2 max-[340px]:pointer-coarse:px-1 text-[11.5px] font-bold rounded-full border-[1.5px] transition-colors duration-150 uppercase tracking-[0.06em] max-[420px]:tracking-normal ${
                 isActive
                   ? "bg-ink text-cream-50 border-ink"
                   : "border-transparent text-bark hover:text-ink"
               }`}
             >
-              {metricLabel(m)}
+              {metricLabel(m, basis)}
             </button>
           );
         })}

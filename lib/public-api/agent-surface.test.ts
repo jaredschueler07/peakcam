@@ -8,7 +8,7 @@ import { matchBatchPath, parseBatchBody, BATCH_MAX_REQUESTS } from "./batch";
 import { buildJsonSchemas, buildSchemaIndex, schemaFileStem, schemaUrl } from "./json-schemas";
 import { buildLlmsFull, RATE_LIMIT_TEXT } from "./llms-full";
 import { buildGptInstructions } from "./gpt-instructions";
-import { MeasurementSourceSchema, PctOfNormalStatusSchema, RatingBasisSchema, ResortStatusSchema, ScoreSourceSchema, SearchIndexSchema, SOURCE_KIND_PLACES_TEXT, SourceKindSchema, StatusSchema, publicApiRegistry } from "./schema";
+import { HeadlineSystemSchema, MeasurementSourceSchema, PctOfNormalStatusSchema, RatingBasisSchema, ResortStatusSchema, ScoreSourceSchema, SearchIndexSchema, SOURCE_KIND_PLACES_TEXT, SourceKindSchema, StatusSchema, publicApiRegistry } from "./schema";
 import { ASK_SUGGESTIONS } from "@/lib/ask/answer";
 import { ASK_INTENTS } from "@/lib/ask/intents";
 import { RATING_BASES, RATING_BASIS_COPY, RATING_RULE_SUMMARY } from "@/lib/conditions-engine";
@@ -254,7 +254,69 @@ test("the conditions rating and the Snow Score's rating each say they are not th
   const llms = buildLlmsFull();
   assert.ok(llms.includes("The two are separate systems and can disagree on the same day; when quoting, name the one you mean"));
   // audit #10 added the season wording to the same summary; the rating is still named as the conditions rating.
-  assert.ok(llms.includes("headline snow numbers, source, conditions rating, season status (`seasonStatus`: has the season started) with today's `operatingStatus` beside it, cam counts"));
+  // The summary now names the Snow Score and `headline` first, and "headline snow numbers" (base depth and new
+  // snow) is gone: once a field is called `headline` the old phrase read as a reference to it.
+  assert.ok(llms.includes("base depth and new snow, source, today's Snow Score (`score`) with `headline` saying which rating leads, the conditions rating (`rating`: today's snow report alone), season status (`seasonStatus`: has the season started) with today's `operatingStatus` beside it, cam counts"));
+});
+
+// The Snow Score is the rating peakcam.io leads with and `headline` says so per resort. Every place a client
+// reads a rating has to say which one leads, or the bare top-level `rating` reads as the verdict by position.
+test("each rating says which one peakcam.io leads with, and points at `headline`", () => {
+  const files = buildJsonSchemas() as Record<string, { properties: Record<string, { description?: string }> }>;
+  const described = (stem: string, key: string): string => files[stem].properties[key].description ?? "";
+  // The conditions rating, in both places it is published: not the headline.
+  assert.match(described("snow", "rating"), /Not the rating peakcam\.io leads with: that is the Snow Score \(`score` on the resort document\), and `headline` says which of the two is in play\./);
+  assert.match(described("snow", "rating"), /leads only for a resort with no usable score\.$/);
+  assert.match(described("resort-light", "rating"), /today's snow report alone\./);
+  assert.match(described("resort-light", "rating"), /Not the rating peakcam\.io leads with: read `headline`\.$/);
+  // The Snow Score, in both places today's score is published: the headline.
+  for (const stem of ["resort", "resort-light"]) {
+    assert.match(described(stem, "score"), /The rating peakcam\.io leads with: `headline` repeats its number and word, or names the conditions rating as the fallback\.$/, `${stem}.json score`);
+  }
+  assert.match(described("resort-score", "rating"), /the word peakcam\.io leads with for the resort \(`headline`\)\.$/);
+  // The history points share ScoreLight, so its `rating` makes no claim about leading.
+  assert.doesNotMatch(described("score-light", "rating"), /headline|leads/);
+  // The verdict names what it reads before the clause the audit pinned, and what it does not read.
+  assert.match(described("conditions-contract", "recommendableToday"), /^A gate on the operating status and today's snow report that never reads the Snow Score, so it can be false on a day `headline` reads good or great: true only when /);
+
+  // "Headline" means one thing in the published text: the old uses of the word are reworded.
+  const openapi = buildOpenApiDocument() as unknown as { info: { description: string }; paths: Record<string, { get: { summary: string; description: string } }> };
+  for (const [name, text] of Object.entries({ "openapi.json": JSON.stringify(openapi), "schemas": JSON.stringify(files), "llms-full.txt": buildLlmsFull() })) {
+    assert.doesNotMatch(text, /[Hh]eadline (snow )?numbers/, `${name} still calls base depth and new snow "headline numbers"`);
+  }
+  assert.equal(openapi.paths["/resorts"].get.summary, "List every active resort with base depth, new snow and its Snow Score");
+  assert.match(openapi.paths["/resorts"].get.description, /today's Snow Score \(`score`, P7: the rating peakcam\.io leads with, repeated in `headline`\), the conditions rating \(`rating`: today's snow report alone\)/);
+  assert.match(openapi.paths["/resorts/{slug}"].get.description, /`score` is today's Snow Score with its components, `snow\.rating` the conditions rating, and `headline` names the one peakcam\.io leads with\.$/);
+  assert.match(openapi.paths["/resorts/{slug}/conditions"].get.description, /`recommendableToday` is gated on the status, a current base depth and the conditions rating; it never reads the Snow Score, which the top-level `headline` carries when it leads, so the two can differ\./);
+  assert.match(openapi.info.description, /Two ratings use the words great, good, fair and poor\. The Snow Score \(`score`: 0–100, cut at 75 \/ 55 \/ 35, computed twice a day\) is the one peakcam\.io leads with\./);
+  assert.match(openapi.info.description, /`headline`, on every resort row, the resort document and the conditions envelope, says which one leads: `snow_score`, or `conditions` for a resort with no usable score\./);
+});
+
+test("the agent guides say which rating to lead with, when the score is computed and what the verdict reads", () => {
+  const llms = buildLlmsFull();
+  assert.match(llms, /^- PeakCam's headline rating is the Snow Score\. Lead with it \("Snow Score 78 of 100 \(great\)", with its date\) and give the conditions rating only as a named second fact \("Conditions today: fair", from today's snow report\)\./m);
+  assert.match(llms, /`headline` on every resort row, on the resort document and at the top level of the conditions document says which system leads: `snow_score`, or `conditions` only when the resort has no Snow Score from the last 3 days that was scored with a snow report\./);
+  assert.match(llms, /During a resort's local warm half of the year the site shows an off-season chip in its place; the API keeps the computed value\./);
+  assert.match(llms, /`recommendableToday` in the conditions document is a third thing: a gate on the status, a current base depth and the conditions rating that never reads the score/);
+  assert.match(llms, /In prose: https:\/\/www\.peakcam\.io\/methodology#headline\.$/m);
+  // The rule comes before either system's detail: the Snow Score bullet, then the conditions rating's clause.
+  const at = ["- PeakCam's headline rating is the Snow Score.", "- The Snow Score (`score` on every resort row", "- `snow.ratingBasis` names the rule clause"].map((start) => llms.indexOf(start));
+  assert.ok(at.every((index) => index > 0), "a rating bullet is missing");
+  assert.deepEqual(at, [...at].sort((a, b) => a - b), "the headline rule leads, then the Snow Score, then the conditions rating's basis");
+  // The score job runs twice a day and the evening run replaces the morning's row: "once a day" was wrong.
+  assert.match(llms, /is a 0–100 number, one per resort per day, computed at about 07:45 and 19:45 US Central time \(the evening run replaces the morning's;/);
+  assert.doesNotMatch(llms, /scored once a day/);
+  // The NLWeb wrapper's own `score` is a match rank; one clause keeps it from being read as a Snow Score.
+  assert.match(llms, /Each result's `score` there is NLWeb's match rank \(100 or 90\), not a Snow Score\./);
+  // The release is announced where the deprecation policy says additions are announced.
+  assert.match(llms, /^- Added 2026-12-10 \(API 1\.3\.0\), nothing renamed or removed: `headline` \(`system`, `rating`, `score`, `date`\) on every resort row, on the resort document and at the top level of the conditions document/m);
+  assert.match(llms, /`rating`, `snow\.rating`, `score` and `recommendableToday` keep their values and meaning/);
+
+  const gpt = buildGptInstructions();
+  assert.match(gpt, /^- Rating: PeakCam's headline rating is the Snow Score\. When `headline\.system` is `snow_score`, say "Snow Score N of 100 \(word\)" with `headline\.date`/m);
+  assert.match(gpt, /only as a named second fact: "Conditions today: word" \(it rates today's snow report alone\)\./);
+  assert.match(gpt, /When `headline\.system` is `conditions`, say PeakCam has no usable Snow Score for the resort and give the conditions rating by name\./);
+  assert.match(gpt, /`recommendableToday` is a separate gate on the status, a current base depth and the conditions rating; it never reads the Snow Score/);
 });
 
 test("snow.rating is published with the rule it follows and the model-rounding caveat (audit #2)", () => {
@@ -485,7 +547,8 @@ test("the enums added or re-described on 2026-12-09 are published with their des
   const files = buildJsonSchemas() as Record<string, { description?: string }>;
   const index = new Map(buildSchemaIndex().schemas.map((entry) => [entry.id, entry.description]));
   // review fix-4: ResortStatus, re-described the same day (r4-3), was still registry-only.
-  const enums = { MeasurementSource: MeasurementSourceSchema, SourceKind: SourceKindSchema, ScoreSource: ScoreSourceSchema, RatingBasis: RatingBasisSchema, PctOfNormalStatus: PctOfNormalStatusSchema, ResortStatus: ResortStatusSchema };
+  // HeadlineSystem (API 1.3.0) is held to the same rule.
+  const enums = { MeasurementSource: MeasurementSourceSchema, SourceKind: SourceKindSchema, ScoreSource: ScoreSourceSchema, RatingBasis: RatingBasisSchema, PctOfNormalStatus: PctOfNormalStatusSchema, ResortStatus: ResortStatusSchema, HeadlineSystem: HeadlineSystemSchema };
   for (const [id, schema] of Object.entries(enums)) {
     const registered = publicApiRegistry.get(schema)?.description ?? "";
     assert.ok(registered.length > 40, `${id} has a registry description`);

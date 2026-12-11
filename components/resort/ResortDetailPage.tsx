@@ -6,7 +6,9 @@ import { useState, useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Header } from "@/components/layout/Header";
 import { Heart } from "lucide-react";
-import { ConditionBadge } from "@/components/ui/Badge";
+import { ConditionBadge, HeadlineBadge } from "@/components/ui/Badge";
+import { headlineRating, type HeadlineScoreInput } from "@/lib/headline-rating";
+import { SNOW_SCORE_LABEL } from "@/lib/rating-labels";
 import type { ResortWithData, WeatherPeriod, LiveConditions, Cam, UserCondition, ForecastPeriod, HourlyWeather } from "@/lib/types";
 import { CamCaption, CamPlayer } from "@/components/cam/CamPlayer";
 import { CamLightbox } from "@/components/cam/CamLightbox";
@@ -73,8 +75,14 @@ interface Props {
   measuredNow?: MeasuredNowPublic[] | null;
   /** The P6 conditions contract (lib/public-api/conditions.ts resortConditionsView): status chip in the hero, freshness labels under the snow strip. Omitted → neither. */
   conditions?: ResortConditionsView | null;
-  /** The P7 Snow Score document (lib/public-api/score.ts buildScoreDocument): ring, components and sparkline above the snow strip. Omitted or unavailable → no card. */
+  /** The P7 Snow Score document (lib/public-api/score.ts buildScoreDocument): ring, components and sparkline above the snow strip. Omitted, or with no score today and no history → no card. */
   score?: ResortScoreHistoryPublic | null;
+  /**
+   * The resort's light Snow Score from the page's score index (lib/headline-scores.ts):
+   * the hero's verdict, the same entry every card and table reads for this resort.
+   * Omitted or null → the hero shows the labelled conditions rating.
+   */
+  headlineScore?: HeadlineScoreInput | null;
 }
 
 // ─── "Updated …" stamp ───────────────────────────────────────────────────────
@@ -217,14 +225,18 @@ function ConditionsStrip({ resort, offSeason }: { resort: ResortWithData; offSea
 
 // ─── Main ────────────────────────────────────────────────────────────────────
 
-export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStrip = null, hourlyData, liveConditions, userConditions = [], nearby = null, freshness = null, breadcrumb = null, camTimeline = null, timelapse = null, subnav = null, measuredNow = null, conditions = null, score = null }: Props) {
+export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStrip = null, hourlyData, liveConditions, userConditions = [], nearby = null, freshness = null, breadcrumb = null, camTimeline = null, timelapse = null, subnav = null, measuredNow = null, conditions = null, score = null, headlineScore = null }: Props) {
   const activeCams = resort.cams.filter((c) => c.is_active);
   const embeddableCams = activeCams.filter((c) => c.embed_type !== "link");
   const snow = resort.snow_report;
   const forecastTime = useForecastTime();
   const [offSeason] = useState(() => isOffSeason(resort.lat, new Date()));
-  // Audit #6: says so when the rating chip is a Fair with no percent of normal behind it, or a Poor on a deep base.
+  // Audit #6: says so when the conditions rating is a Fair with no percent of normal behind it, or a Poor on a deep base.
   const ratingLine = offSeason ? null : ratingBasisLine(resort);
+  // The hero's one verdict (lib/headline-rating.ts): the Snow Score, or the labelled conditions rating for a resort with no usable score. Off-season shows neither.
+  const headline = offSeason ? null : headlineRating(resort, headlineScore);
+  // The card renders for today's score even when the history read failed, so a Snow Score in the hero always has its card (and its #snow-score target) below.
+  const showScoreCard = Boolean(score && (score.available || score.today));
   const isUS = resort.country === "US";
   const { user, isFavorite, toggle: toggleFav } = useFavorites();
   // Which surface raised the auth gate (resort_save, resort_nudge) — the
@@ -375,10 +387,13 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
                 >
                   Off-season
                 </span>
-              ) : resort.cond_rating && (
+              ) : headline?.kind === "score" ? (
+                /* The verdict links to the card that explains it. In season the badge adds "Conditions today: Great" when today's snow report outranks the score's word. */
+                <HeadlineBadge headline={headline} align="start" conditionsRating={resort.cond_rating} href={showScoreCard ? "#snow-score" : undefined} />
+              ) : headline && (
                 <ConditionBadge
-                  rating={resort.cond_rating}
-                  label={resort.cond_rating.charAt(0).toUpperCase() + resort.cond_rating.slice(1)}
+                  rating={headline.rating}
+                  label={headline.rating.charAt(0).toUpperCase() + headline.rating.slice(1)}
                 />
               )}
               <button
@@ -501,10 +516,10 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
         )}
 
         <nav aria-label="Resort sections" className="flex flex-wrap gap-2">
-          {[['cameras', 'Cameras'], ['conditions-report', 'Conditions'], ['forecast', 'Forecast']].map(([id, label]) => <a key={id} href={`#${id}`} className="inline-flex min-h-11 items-center rounded-full border border-ink bg-cream-50 px-4 text-sm font-bold">{label}</a>)}
+          {[...(showScoreCard ? [['snow-score', SNOW_SCORE_LABEL]] : []), ['cameras', 'Cameras'], ['conditions-report', 'Snow report'], ['forecast', 'Forecast']].map(([id, label]) => <a key={id} href={`#${id}`} className="inline-flex min-h-11 items-center rounded-full border border-ink bg-cream-50 px-4 text-sm font-bold">{label}</a>)}
         </nav>
         {/* P7: the Snow Score card, when the scorer has a row for this resort. */}
-        {score && score.available && (
+        {score && showScoreCard && (
           <section id="snow-score" className="scroll-mt-20" aria-label="Snow Score">
             <ScoreCard doc={score} resortName={resort.name} conditionsRating={offSeason ? null : resort.cond_rating} />
           </section>

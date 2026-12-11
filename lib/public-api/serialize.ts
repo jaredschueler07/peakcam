@@ -8,10 +8,12 @@
 // whatever they fetched, and the tests build fixtures by hand.
 // ─────────────────────────────────────────────────────────────
 
-import type { Cam, OperatorStatusRow, Resort, ResortScoreRow, ResortStationJoined, ResortWithData, SnowReport } from "@/lib/types";
+import type { Cam, ConditionRating, OperatorStatusRow, Resort, ResortScoreRow, ResortStationJoined, ResortWithData, SnowReport } from "@/lib/types";
 import { SITE_URL } from "@/lib/site";
 import { SCORE_VERSION, parseStoredComponents, scoreRating } from "@/lib/score";
 import { scoreSentence } from "@/lib/quotable";
+import { headlineRating } from "@/lib/headline-rating";
+import { toHeadlineScore } from "@/lib/headline-score-rows";
 import { cameraPreview } from "@/lib/cam-preview";
 import { camLive } from "@/lib/cam-health";
 import { camDisplayName } from "@/lib/cam-name";
@@ -28,6 +30,7 @@ import type {
   CamPublic,
   CamTimelapsePublic,
   CamTimelapsesPublic,
+  HeadlinePublic,
   TimelapseListPublic,
   Measurement,
   MeasurementSource,
@@ -204,6 +207,15 @@ function measurement(
   return m;
 }
 
+/**
+ * The conditions rating as the API publishes it (`snow.rating`, `rating` on a
+ * list row): the report's own rating, else the resort column. One function so
+ * the headline's fallback can never name a different word.
+ */
+export function conditionsRatingOf(resort: Pick<ResortWithData, "cond_rating" | "snow_report">): ConditionRating | null {
+  return resort.snow_report?.auto_cond_rating ?? resort.cond_rating ?? null;
+}
+
 export function serializeSnow(resort: ResortWithData, options: SerializeOptions = {}): ResortPublic["snow"] {
   const report = resort.snow_report;
   if (!report) return null;
@@ -229,7 +241,7 @@ export function serializeSnow(resort: ResortWithData, options: SerializeOptions 
     pctOfNormal: measurement(pct.pct, "percent", report, station),
     trend7d: trend,
     outlook: report.outlook ?? null,
-    rating: report.auto_cond_rating ?? resort.cond_rating ?? null,
+    rating: conditionsRatingOf(resort),
     tags: conditionsTags(report.conditions),
     narrative: conditionsNarrative(report.conditions),
     reportedAt: toIsoInstant(report.updated_at),
@@ -237,7 +249,7 @@ export function serializeSnow(resort: ResortWithData, options: SerializeOptions 
     source,
     sourceKind: sourceKindOf(source, Boolean(station)),
     // Audit #6: which rule clause the `rating` above rests on, from the stored (unclamped) numbers.
-    ratingBasis: reportRatingBasis(report, report.auto_cond_rating ?? resort.cond_rating ?? null),
+    ratingBasis: reportRatingBasis(report, conditionsRatingOf(resort)),
     // Audit #6b: why `pctOfNormal.value` is or is not there. Never `no_report`: there is a report here.
     pctOfNormalStatus: pct.status,
   };
@@ -524,6 +536,33 @@ function scoreRowFor(resort: Pick<ResortWithData, "id">, options: SerializeOptio
   return undefined;
 }
 
+// ── Headline rating (lib/headline-rating.ts) ─────────────────
+
+/**
+ * The rating peakcam.io leads with for a resort, as the wire object. Decided
+ * by the helper every page asks (headlineRating over toHeadlineScore), so the
+ * API and a card can never name different systems: a score row leads unless it
+ * was scored with no snow report, else the conditions rating, else null. The
+ * computed value all year; the site's off-season chip is a display rule.
+ */
+export function serializeHeadline(resort: Pick<ResortWithData, "cond_rating" | "snow_report">, scoreRow: ResortScoreRow | null): HeadlinePublic | null {
+  const headline = headlineRating({ cond_rating: conditionsRatingOf(resort) }, scoreRow ? toHeadlineScore(scoreRow) : null);
+  if (!headline) return null;
+  return headline.kind === "score"
+    ? { system: "snow_score", rating: headline.rating, score: headline.score, date: headline.date }
+    : { system: "conditions", rating: headline.rating, score: null, date: null };
+}
+
+/**
+ * The headline under the same gate as `score`: `undefined` when the caller
+ * loaded no scores (the key is then left off, never a "conditions" verdict
+ * invented from a read that did not happen), else the object or null.
+ */
+export function headlineFor(resort: Pick<ResortWithData, "id" | "cond_rating" | "snow_report">, options: SerializeOptions): HeadlinePublic | null | undefined {
+  const scoreRow = scoreRowFor(resort, options);
+  return scoreRow === undefined ? undefined : serializeHeadline(resort, scoreRow);
+}
+
 // ── Resort ───────────────────────────────────────────────────
 
 export function serializeResort(resort: ResortWithData, options: SerializeOptions = {}): ResortPublic {
@@ -551,7 +590,7 @@ export function serializeResort(resort: ResortWithData, options: SerializeOption
     season: serializeSeason(resort, options),
     cams,
     ...(stationLayer ?? {}),
-    ...(scoreRow !== undefined ? { score: scoreRow ? serializeScore(resort, scoreRow) : null } : {}),
+    ...(scoreRow !== undefined ? { score: scoreRow ? serializeScore(resort, scoreRow) : null, headline: serializeHeadline(resort, scoreRow) } : {}),
     websiteUrl: resort.website_url ?? null,
     attribution: PUBLIC_API_ATTRIBUTION,
     license: PUBLIC_API_LICENSE_URL,
@@ -589,8 +628,8 @@ export function serializeResortLight(resort: ResortWithData, options: SerializeO
           sourceKind: sourceKindOf(reportSource(report), Boolean(resort.snotel_station_id)),
         }
       : null,
-    rating: report?.auto_cond_rating ?? resort.cond_rating ?? null,
-    ...(scoreRow !== undefined ? { score: scoreRow ? serializeScoreLight(scoreRow) : null } : {}),
+    rating: conditionsRatingOf(resort),
+    ...(scoreRow !== undefined ? { score: scoreRow ? serializeScoreLight(scoreRow) : null, headline: serializeHeadline(resort, scoreRow) } : {}),
     seasonStatus: season.status,
     // audit #10: the same derivation as the season status, so a row can say "season open, closed today".
     operatingStatus: season.operatingStatus,

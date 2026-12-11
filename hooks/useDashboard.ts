@@ -4,12 +4,14 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { withResolvedCamNames } from "@/lib/cam-name";
 import { subscribeFavoritesChanged } from "@/lib/favorites-events";
+import { scoredWithoutSnowReport, type HeadlineScoreInput } from "@/lib/headline-rating";
 import {
   type WidgetConfig,
   type UserFavorite,
   type DashboardLayout,
   type ResolvedWidget,
   type Resort,
+  type ResortScoreRow,
   type Cam,
   type SnowReport,
 } from "@/lib/types";
@@ -136,7 +138,19 @@ export async function executeDashboardSync(store: DashboardSyncStore): Promise<D
   };
 }
 
-async function resolveWidgets(
+/**
+ * The oldest score date the dashboard takes as today's: three days back, the
+ * cut every server page makes (SCORE_CURRENT_MAX_AGE_DAYS in lib/supabase.ts,
+ * which a browser file cannot import; tests/dashboard-headline.test.ts holds the
+ * two together). A device clock that is days fast hides the score and leaves the
+ * labelled conditions rating, never a wrong score.
+ */
+export function dashboardScoresSince(now: Date): string {
+  return new Date(now.getTime() - 3 * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Resolves each widget to its rows. Every read fails soft on its own. Exported for tests/dashboard-headline.test.ts. */
+export async function resolveWidgets(
   supabase: BrowserClient,
   widgets: WidgetConfig[],
 ): Promise<Map<string, ResolvedWidget>> {
@@ -165,15 +179,25 @@ async function resolveWidgets(
   const resortById = new Map<string, Resort>();
   const snowByResort = new Map<string, SnowReport>();
   const camsByResort = new Map<string, Cam[]>();
+  const scoreByResort = new Map<string, HeadlineScoreInput>();
 
   const ids = [...resortIds];
   if (ids.length) {
-    const [resortsResult, snowResult, camsResult] = await Promise.all([
+    const [resortsResult, snowResult, camsResult, scoresResult] = await Promise.all([
       // is_active matches every other resort read (lib/supabase.ts); a deactivated
       // resort has no /resorts/[slug] page, so it must resolve as unavailable.
       supabase.from("resorts").select("*").in("id", ids).eq("is_active", true),
       supabase.from("latest_snow_reports").select("*").in("resort_id", ids),
       supabase.from("cams").select("*").in("resort_id", ids).eq("is_active", true),
+      // Newest first: one row per resort per day, so the first row seen for a
+      // resort is its current score and a capped response only loses old days.
+      supabase
+        .from("resort_scores")
+        // The two sources say whether a snow report was behind the score; the whole breakdown is far larger and not needed.
+        .select("resort_id, date, score, rating, depth_source:components->depthVsNormal->>source, recent_source:components->recentSnow7d->>source")
+        .in("resort_id", ids)
+        .gte("date", dashboardScoresSince(new Date()))
+        .order("date", { ascending: false }),
     ]);
 
     if (resortsResult.error) {
@@ -205,6 +229,22 @@ async function resolveWidgets(
         camsByResort.set(resortId, withResolvedCamNames(list));
       }
     }
+
+    if (scoresResult.error) {
+      console.warn("[PeakCam] Could not fetch dashboard scores:", scoresResult.error.message);
+    } else {
+      type ScoreRow = Pick<ResortScoreRow, "resort_id" | "date" | "score" | "rating"> & { depth_source?: string | null; recent_source?: string | null };
+      const seen = new Set<string>();
+      for (const row of (scoresResult.data ?? []) as ScoreRow[]) {
+        // Only a resort's newest row counts. When that one is not a verdict the conditions rating leads, as on every
+        // other page; an older day's score does not stand in for it.
+        if (seen.has(row.resort_id)) continue;
+        seen.add(row.resort_id);
+        if (scoredWithoutSnowReport(row.depth_source, row.recent_source)) continue;
+        // A row with no rating word is not a verdict either: lib/headline-rating.ts falls back to the conditions rating.
+        scoreByResort.set(row.resort_id, { date: row.date, score: row.score, rating: row.rating ?? "" });
+      }
+    }
   }
 
   for (const widget of widgets) {
@@ -215,6 +255,7 @@ async function resolveWidgets(
 
     if (widget.type === "resort") {
       const resort = resortById.get(widget.id);
+      const score = scoreByResort.get(widget.id);
       resolved.set(
         widget.id,
         resort
@@ -223,6 +264,7 @@ async function resolveWidgets(
               resort,
               snow: snowByResort.get(widget.id) ?? null,
               cams: camsByResort.get(widget.id) ?? [],
+              ...(score ? { score } : {}),
             }
           : { kind: "missing", type: "resort" },
       );

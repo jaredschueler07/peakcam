@@ -79,6 +79,45 @@ export default function MethodologyPage() {
           including the parts that are imperfect, so you can judge the numbers yourself.
         </p>
 
+        <H2 id="headline">Which rating leads</H2>
+        <p className="mb-4">
+          PeakCam rates a resort two ways, and both use the words great, good, fair and poor. The
+          one it leads with is the{" "}
+          <a href="#score" className="underline underline-offset-2 hover:text-ink">
+            Snow Score
+          </a>
+          : one number from 0 to 100 that counts today&apos;s snowpack, the last seven days of snow,
+          the next seven days of forecast and whether the lifts are turning. It sets the chip on a
+          resort&apos;s card, the color of a cluster on the map and what the rating filters keep. The
+          other is the{" "}
+          <a href="#conditions" className="underline underline-offset-2 hover:text-ink">
+            conditions rating
+          </a>
+          , which reads today&apos;s snow report alone. Beside a Snow Score it is a line of plain
+          text, &ldquo;Conditions today: Fair,&rdquo; or a column with that name.
+        </p>
+        <p className="mb-4">
+          Every chip is captioned with the rating it shows: &ldquo;Snow Score&rdquo; or
+          &ldquo;Conditions.&rdquo; A resort falls back to the conditions rating when it has no
+          usable Snow Score, meaning none from the last three days that was computed with a snow
+          report to read. A score can be high before a mountain opens, so the caption adds
+          &ldquo;Pre-season&rdquo; or &ldquo;Closed for the season&rdquo; when the score counted one
+          of those. In the resort&apos;s local warm half of the year an off-season chip replaces
+          both.
+        </p>
+        <p className="mb-4">
+          The score is computed at about 7:45 a.m. U.S. Central and again at about 7:45 p.m., and
+          the evening score replaces the morning&apos;s. Snow that arrives in between shows first
+          in the new-snow numbers and in &ldquo;Conditions today.&rdquo;
+        </p>
+        <p className="mb-4">
+          In the API, <code className="font-mono text-[13px]">headline</code> says which rating
+          leads for a resort and carries its word. The Snow Score is{" "}
+          <code className="font-mono text-[13px]">score</code>; the conditions rating is{" "}
+          <code className="font-mono text-[13px]">rating</code> on a list row and{" "}
+          <code className="font-mono text-[13px]">snow.rating</code> on the resort document.
+        </p>
+
         <H2 id="snotel">The sensors: NRCS SNOTEL and SCAN</H2>
         <p className="mb-4">
           SNOTEL (&ldquo;snow telemetry&rdquo;) is a network of over 900 automated stations
@@ -250,11 +289,18 @@ export default function MethodologyPage() {
           more than thirty percent, both are shown and the measured value leads: a pillow sits at
           one elevation, an operator picks its deepest stake.
         </p>
+        <p className="mb-4">
+          The same API document carries a yes-or-no check,{" "}
+          <code className="font-mono text-[13px]">recommendableToday</code>. It reads the status, a
+          current base depth and the conditions rating, never the Snow Score, so it can say no on a
+          day the score is good; its reasons are listed with it.
+        </p>
 
         <H2 id="score">The Snow Score</H2>
         <p className="mb-4">
-          The PeakCam Snow Score is one number from 0 to 100 per resort per day, scored once a day
-          by a fixed formula. It is algorithmic: no editor touches it, and every score row and API
+          The PeakCam Snow Score is one number from 0 to 100 per resort per day, set by a fixed
+          formula and computed twice a day, the evening score replacing the morning&apos;s. It is
+          algorithmic: no editor touches it, and every score row and API
           document says so (<code className="font-mono text-[13px]">scoredBy: &quot;algorithmic&quot;</code>).
           Five components add up to it, and each one carries the points it earned, its maximum, a
           one-line basis you can quote and the source it rests on, so &ldquo;why 72&rdquo; is always
@@ -302,9 +348,11 @@ export default function MethodologyPage() {
           points: <strong>great</strong> at 75 and above, <strong>good</strong> at 55, <strong>fair</strong> at 35,
           otherwise <strong>poor</strong>. The two can disagree on a given day, on purpose: the rating
           reads today&apos;s snow report alone, the score also counts the week behind, the week ahead and
-          whether the lifts turn. On cards, the map and tables the rating appears as
-          &ldquo;Conditions&rdquo;; the score always carries the words &ldquo;Snow Score.&rdquo; The snow
-          and depth anchors above ({RATING.great.newSnow24h} and {RATING.great.newSnow48h} inches of new
+          whether the lifts turn. Each is always shown under its own name, and{" "}
+          <a href="#headline" className="underline underline-offset-2 hover:text-ink">
+            the Snow Score leads
+          </a>
+          . The snow and depth anchors above ({RATING.great.newSnow24h} and {RATING.great.newSnow48h} inches of new
           snow, {RATING.fair.minDepth} and {RATING.good.minDepth} inches of base,{" "}
           {RATING.fair.pctOfNormal}% of normal) are the rating&apos;s own thresholds, so the two agree
           on what counts as a lot of snow. Each day&apos;s score is kept, so a resort page shows the last

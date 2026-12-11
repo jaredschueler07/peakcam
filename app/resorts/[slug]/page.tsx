@@ -3,6 +3,7 @@ import type { OperatorStatusRow } from "@/lib/types";
 import { notFound } from "next/navigation";
 import { getResortBySlug, getAllResortSlugs, getAllResorts, getLiveConditions, getUserConditions, getResortElevationIndex, getResortOpenings, getResortCamTimeline, getStationNormalsSummary, getResortStationsIndex, getLatestOperatorStatusIndex, getResortTimelapses, getLatestScoresIndex, getResortScoreHistory } from "@/lib/supabase";
 import { buildScoreDocument } from "@/lib/public-api/score";
+import { loadHeadlineScores } from "@/lib/headline-scores";
 import { SCORE_HISTORY_DAYS } from "@/lib/score";
 import { resortConditionsView } from "@/lib/public-api/conditions";
 import { pickResortTimelapse } from "@/lib/cam-timelapse";
@@ -178,7 +179,9 @@ export default async function ResortPage({
     ? Object.fromEntries(forecastStrip.daily.map((d) => [d.date, d.snowfallIn]))
     : null;
 
-  const [weatherRaw, hourlyRaw, liveConditions, userConditions, allResorts, openings, camTimeline, normals, stationIndex, operatorIndex, timelapses, scoreIndex, scoreHistory] = await Promise.all([
+  // One Snow Score index read, used twice below: the card's document needs the raw row, every verdict the light index.
+  const scoreRead = getLatestScoresIndex();
+  const [weatherRaw, hourlyRaw, liveConditions, userConditions, allResorts, openings, camTimeline, normals, stationIndex, operatorIndex, timelapses, scoreIndex, scoreHistory, headlineScores] = await Promise.all([
     isUS
       ? getWeatherForecast(resort.lat, resort.lng, blendByDate)
       : getOpenMeteoForecast(resort.lat, resort.lng, elevationFt),
@@ -200,8 +203,11 @@ export default async function ResortPage({
     // Rendered clips (P8): the overview shows the newest 24 h clip as one tile.
     getResortTimelapses(resort.id, camOrder),
     // Snow Score (P7, migration 028): today's row from the catalogue index and the 30-day history; both fail soft to "no card".
-    getLatestScoresIndex().catch(() => null),
+    scoreRead.catch(() => null),
     getResortScoreHistory(resort.id, SCORE_HISTORY_DAYS).catch(() => null),
+    // The light scores every card and table reads (lib/headline-scores.ts): the hero's verdict and each nearby card's.
+    // A failed index read gives {} and the labelled conditions rating.
+    loadHeadlineScores(() => scoreRead),
   ]);
   const timelapse = pickResortTimelapse(timelapses ?? []).current;
   const opening = openings.find((row) => row.resort_id === resort.id) ?? null;
@@ -260,7 +266,7 @@ export default async function ResortPage({
   const stateHubLink = stateCode ? { label: stateHub(stateCode).label, href: stateHubPath(stateCode) } : null;
   const regionGroup = groupByRegion(allResorts).find((group) => group.resorts.some((r) => r.slug === resort.slug));
   const nearby: NearbyResortsData = {
-    resorts: summarizeNearby(nearbyResorts(resort, allResorts)),
+    resorts: summarizeNearby(nearbyResorts(resort, allResorts), (r) => headlineScores[r.id]),
     stateHub: stateHubLink,
     regionHub: regionGroup ? { label: regionGroup.hub.label, href: hubPath(regionGroup.hub) } : null,
     // Same season heuristic and hourly ISR cadence as generateMetadata above.
@@ -495,6 +501,7 @@ export default async function ResortPage({
         measuredNow={measuredNow}
         conditions={conditions}
         score={score}
+        headlineScore={headlineScores[resort.id] ?? null}
         subnav={
           <>
             <ResortTabs slug={resort.slug} active="overview" />

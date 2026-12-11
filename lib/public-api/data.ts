@@ -57,7 +57,8 @@ export function loadResortTimelapses(resortId: string): Promise<CamTimelapses[] 
 }
 
 // ── Snow Score history (migration 028, P7) ───────────────────
-// The scorer writes once a day, so a 15-minute window per resort loses
+// The scorer writes one row a day in two runs (07:45 and 19:45 Central, the
+// second replacing the first), so a 15-minute window per resort loses
 // nothing; same tag as the catalogue so a manual purge clears both.
 const getResortScoreHistoryCached = unstable_cache((resortId: string, days: number) => getResortScoreHistory(resortId, days), ["peakcam:public-api:score-history:v1"], {
   revalidate: PUBLIC_API_REVALIDATE_SECONDS,

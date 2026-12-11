@@ -613,7 +613,7 @@ export function buildResortFaq(resort: ResortWithData, now: Date): ResortFaqItem
     station
       ? {
           question: `Where does ${resort.name}'s snow data come from?`,
-          answer: `From the NRCS snow-telemetry station assigned to ${resort.name}. PeakCam syncs it every six hours and runs range and spike quality checks. When at least two unflagged on-mountain user reports land within 24 hours, they can move the condition rating by one tier — they never change the depth number. Sensor readings can differ from the resort's own report, which usually quotes the upper mountain.`,
+          answer: `From the NRCS snow-telemetry station assigned to ${resort.name}. PeakCam syncs it every six hours and runs range and spike quality checks. When at least two unflagged on-mountain user reports land within 24 hours, they can move the conditions rating by one tier — they never change the depth number. Sensor readings can differ from the resort's own report, which usually quotes the upper mountain.`,
         }
       : {
           question: `Where does ${resort.name}'s snow data come from?`,

@@ -1,3 +1,4 @@
+import { headlineRating, type HeadlineRating, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import type { ConditionRating, SnowReport, SnowReportSource } from "@/lib/types";
 
 /**
@@ -425,6 +426,42 @@ export function hubSummary<T extends HubSummaryResortLike>(resorts: readonly T[]
     bestRating,
     newestReportAt: newest?.iso ?? null,
   };
+}
+
+/** The hub's highest Snow Score and the resort that has it: the summary strip's "Top Snow Score". */
+export interface HubTopScore {
+  slug: string;
+  name: string;
+  headline: Extract<HeadlineRating, { kind: "score" }>;
+  /**
+   * That resort's conditions rating: the secondary fact in the chip's tooltip.
+   * Null without a base depth, because the engine rates a missing depth "poor":
+   * the table under the strip has the same rule (lib/hub-lifts.ts
+   * hubDisplayRating, not imported: it would bring the API serializer here).
+   */
+  conditionsRating: ConditionRating | null;
+}
+
+/**
+ * The best Snow Score in the hub, or null when no member has a usable one (the
+ * strip then shows "Best conditions"). Literal: a resort whose score counted a
+ * pre-season mountain can lead, with that status beside it, because the table
+ * under the strip prints the same number. Ties go to the alphabetically-first
+ * resort, as in maxStat. Kept out of HubSummary, which is rows only.
+ */
+export function hubTopScore(
+  resorts: readonly { id: string; slug: string; name: string; cond_rating: ConditionRating | null; snow_report: Pick<SnowReport, "base_depth"> | null }[],
+  scores: HeadlineScoreIndex,
+): HubTopScore | null {
+  let best: HubTopScore | null = null;
+  for (const resort of resorts) {
+    const headline = headlineRating(resort, scores[resort.id]);
+    if (headline?.kind !== "score") continue;
+    if (!best || headline.score > best.headline.score || (headline.score === best.headline.score && compareText(resort.name, best.name) < 0)) {
+      best = { slug: resort.slug, name: resort.name, headline, conditionsRating: resort.snow_report?.base_depth == null ? null : resort.cond_rating };
+    }
+  }
+  return best;
 }
 
 // ── Neighbours ───────────────────────────────────────────────────────────────

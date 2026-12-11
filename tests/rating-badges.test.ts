@@ -287,18 +287,36 @@ test("the Snow Score chip sits beside its name and its tooltip names the score",
   assert.match(html, /data-testid="score-rating" title="PeakCam Snow Score 78 of 100 \(great\), as of 2026-12-08\. /);
 });
 
-test("the card says so when the conditions rating and the score's word differ, and only then", () => {
-  const differs = renderToStaticMarkup(createElement(ScoreCard, { doc: scoreDoc("great", 78), resortName: "Snowbird", conditionsRating: "fair" }));
-  assert.match(differs, /data-testid="score-vs-conditions"/);
-  const note = visibleText(differs.match(/<p[^>]*data-testid="score-vs-conditions"[^>]*>([\s\S]*?)<\/p>/)![1]);
-  assert.ok(note.startsWith("The conditions rating is Fair today. "), note);
-  assert.match(note, /the Snow Score also counts the last 7 days of snow, the 7-day forecast and whether the lifts are turning, so the two can differ\./);
-  assert.match(differs, /<a[^>]*href="\/methodology#score"[^>]*>How the two differ<\/a>/);
+/** The card's line about the conditions rating as a reader sees it, or null when the card prints none. */
+function scoreCardNote(doc: ResortScoreHistoryPublic, conditionsRating?: ConditionRating | null): { text: string; html: string } | null {
+  const card = renderToStaticMarkup(createElement(ScoreCard, { doc, resortName: "Snowbird", conditionsRating }));
+  const note = card.match(/<p[^>]*data-testid="score-vs-conditions"[^>]*>([\s\S]*?)<\/p>/);
+  return note ? { text: visibleText(note[1]).replace(/&#x27;/g, "'"), html: note[1] } : null;
+}
 
-  const same = renderToStaticMarkup(createElement(ScoreCard, { doc: scoreDoc("fair", 41), resortName: "Snowbird", conditionsRating: "fair" }));
-  const offSeason = renderToStaticMarkup(createElement(ScoreCard, { doc: scoreDoc("great", 78), resortName: "Snowbird", conditionsRating: null }));
-  const omitted = renderToStaticMarkup(createElement(ScoreCard, { doc: scoreDoc("great", 78), resortName: "Snowbird" }));
-  for (const html of [same, offSeason, omitted]) assert.doesNotMatch(html, /score-vs-conditions/);
+test("the card always says what today's snow report rates on its own, and explains the difference when there is one", () => {
+  // The score is the page's verdict, so this line is where the conditions rating stays on the overview.
+  const differs = scoreCardNote(scoreDoc("great", 78), "fair");
+  assert.ok(differs, "no line on the card");
+  assert.ok(differs.text.startsWith("Today's snow report on its own rates Fair. That is the conditions rating (new snow, base depth, percent of normal); "), differs.text);
+  assert.match(differs.text, /the Snow Score also counts the last 7 days of snow, the 7-day forecast and whether the lifts are turning, so the two can differ\. How the two differ \.$/);
+  assert.match(differs.html, /<a[^>]*href="\/methodology#headline"[^>]*>How the two differ<\/a>/);
+
+  // The other direction: a storm morning under a thin week (Apex on 2026-12-09, Great against 44).
+  const below = scoreCardNote(scoreDoc("fair", 44), "great");
+  assert.ok(below?.text.startsWith("Today's snow report on its own rates Great. That is the conditions rating "), below?.text);
+
+  // The same word in both systems: the short line, and nothing to explain.
+  for (const rating of ["great", "good", "fair", "poor"] as ConditionRating[]) {
+    const same = scoreCardNote(scoreDoc(rating, 50), rating);
+    assert.equal(same?.text, `Today's snow report on its own also rates ${rating.charAt(0).toUpperCase() + rating.slice(1)}.`);
+    assert.doesNotMatch(same!.html, /<a\b/);
+  }
+});
+
+test("off-season, or with no conditions rating, the card prints no line about it", () => {
+  assert.equal(scoreCardNote(scoreDoc("great", 78), null), null);
+  assert.equal(scoreCardNote(scoreDoc("great", 78)), null);
 });
 
 // ── Source scan: no rating chip without its system's name ────────────────────
@@ -311,8 +329,13 @@ function tsxFiles(dir: string): string[] {
   });
 }
 
-/** The exports of lib/rating-labels.ts that put a system's name on screen (tooltips alone do not count). */
-const VISIBLE_LABELS = /\b(CONDITIONS_LABEL|CONDITIONS_RATING_LABEL|SNOW_SCORE_LABEL|conditionsText)\b/;
+/**
+ * The exports of lib/rating-labels.ts that put a system's name on screen
+ * (tooltips alone do not count). The headline caption is "Snow Score" or
+ * "Conditions" by the verdict's kind; "Conditions today" is the conditions
+ * rating's name beside a Snow Score.
+ */
+const VISIBLE_LABELS = /\b(CONDITIONS_LABEL|CONDITIONS_RATING_LABEL|CONDITIONS_TODAY_LABEL|SNOW_SCORE_LABEL|conditionsText|conditionsTodayText|headlineCaption|headlineCaptionWithStatus)\b/;
 
 /** All four tier fills as whole classes: the palette of a rating chip. A status or freshness chip uses three at most. */
 function paintsRatingChip(source: string): boolean {
@@ -423,6 +446,58 @@ function rendersBarePill(source: string): boolean {
   return /<ConditionBadge\b[^>]*\sbare\b/.test(source) || /<HubRatingPill\b/.test(source);
 }
 
+/** The caption helpers that name a verdict's system beside a `<HeadlineChip>`. */
+const HEADLINE_CAPTION = /\bheadlineCaption(?:WithStatus)?\(/;
+
+/**
+ * Where a `<HeadlineChip>` sits under a header instead of a caption (a table
+ * column), and the header in that file that names the rating. A file that
+ * calls headlineCaption() needs no row.
+ */
+const HEADLINE_CHIP_HEADERS: Record<string, RegExp | RegExp[]> = {
+  // The last column; the cell renders the chip only for a Snow Score (the fallback there is conditionsText()).
+  "components/snow-report/SnowReportPage.tsx": /<SortHeader\b(?=[^>]*\slabel=\{SNOW_SCORE_LABEL\})(?=[^>]*\sfield="score")[^>]*\/>/,
+  "components/hubs/HubSummaryStrip.tsx": /<dt\b[^>]*>Top Snow Score<\/dt>/,
+};
+
+/**
+ * Why a file's `<HeadlineChip>` would show "72 GOOD" or "FAIR" with no system
+ * name, or null when it is named. The chip prints the verdict alone;
+ * `<HeadlineBadge>` captions it and is not checked. A label elsewhere in the
+ * file does not count: it has to be the verdict's own caption, or a header
+ * listed for the file.
+ */
+export function uncaptionedHeadlineChip(source: string, headers?: RegExp | RegExp[]): string | null {
+  const code = withoutComments(source);
+  if (!/<HeadlineChip\b/.test(code) || HEADLINE_CAPTION.test(code)) return null;
+  if (!headers) return "renders <HeadlineChip> with no caption: use <HeadlineBadge>, print headlineCaption() beside it, or list the file in HEADLINE_CHIP_HEADERS with the header that names the rating";
+  return [headers].flat().every((header) => header.test(code)) ? null : "the header that labels its <HeadlineChip> is gone";
+}
+
+test("uncaptionedHeadlineChip tells a captioned verdict chip from a bare one", () => {
+  const bare = `<td><HeadlineChip headline={headline} /></td>`;
+  assert.match(uncaptionedHeadlineChip(bare) ?? "", /^renders <HeadlineChip> with no caption/);
+  // The badge captions itself; a file with no verdict chip has nothing to check.
+  assert.equal(uncaptionedHeadlineChip(`<HeadlineBadge headline={headline} conditionsRating={resort.cond_rating} />`), null);
+  assert.equal(uncaptionedHeadlineChip(`<ConditionBadge rating={r.cond_rating} label="Fair" />`), null);
+  // Its own caption beside it, by either helper.
+  assert.equal(uncaptionedHeadlineChip(`<span>{headlineCaption(headline.kind)}</span><HeadlineChip headline={headline} />`), null);
+  assert.equal(uncaptionedHeadlineChip(`<span>{headlineCaptionWithStatus(headline)}</span>\n<HeadlineChip\n  headline={headline}\n/>`), null);
+  // Another label in the file is not the verdict's caption: a "Conditions" header over a Snow Score chip would be wrong.
+  assert.match(uncaptionedHeadlineChip(`<th>{CONDITIONS_LABEL}</th>${bare}`) ?? "", /no caption/);
+  assert.match(uncaptionedHeadlineChip(`<span>{SNOW_SCORE_LABEL}</span>${bare}`) ?? "", /no caption/);
+  // A helper named only in a comment, or imported and never called, is not on screen.
+  assert.match(uncaptionedHeadlineChip(`// headlineCaption(kind) goes above\n${bare}`) ?? "", /no caption/);
+  assert.match(uncaptionedHeadlineChip(`import { headlineCaption } from "@/lib/rating-labels";\n${bare}`) ?? "", /no caption/);
+  // A table column: allowed with the header that names the rating, for as long as the header is there.
+  const header = /<th\b[^>]*>\s*\{SNOW_SCORE_LABEL\}\s*<\/th>/;
+  assert.equal(uncaptionedHeadlineChip(`<th scope="col">{SNOW_SCORE_LABEL}</th>${bare}`, header), null);
+  assert.equal(uncaptionedHeadlineChip(`<th scope="col">Rating</th>${bare}`, header), "the header that labels its <HeadlineChip> is gone");
+  assert.equal(uncaptionedHeadlineChip(`<th>{SNOW_SCORE_LABEL}</th>${bare}`, [header, /<caption>/]), "the header that labels its <HeadlineChip> is gone");
+  // The shared badge is where the chip and its caption meet.
+  assert.equal(uncaptionedHeadlineChip(readFileSync("components/ui/Badge.tsx", "utf8")), null);
+});
+
 /**
  * Why a component source would show a rating word without its system's name,
  * or null when it is labelled. `<ConditionBadge>` labels itself unless `bare`.
@@ -532,27 +607,26 @@ test("unlabelledRating still flags a bare print beside each thing it leaves alon
  * an existing caption from being dropped while another label stays in the file.
  */
 const CHIP_LABELS: Record<string, string[]> = {
-  "components/ui/Badge.tsx": ["CONDITIONS_LABEL"],
-  "components/browse/SummitResortCard.tsx": ["CONDITIONS_LABEL"],
-  "components/browse/BrowsePage.tsx": ["CONDITIONS_LABEL", "SNOW_SCORE_LABEL"],
-  "components/map/MapPopupCard.tsx": ["CONDITIONS_LABEL"],
-  "components/map/MapBottomSheet.tsx": ["CONDITIONS_LABEL"],
-  "components/map/MapLegend.tsx": ["CONDITIONS_RATING_LABEL"],
-  "components/compare/ComparePage.tsx": ["conditionsText"],
-  "components/dashboard/DashboardWidget.tsx": ["CONDITIONS_LABEL", "conditionsText"],
+  "components/ui/Badge.tsx": ["CONDITIONS_LABEL", "headlineCaption", "headlineStatusText"],
+  // The strip's chips are <HeadlineBadge>, which captions itself; the caption left here names the rating filters.
+  "components/browse/BrowsePage.tsx": ["headlineCaption"],
+  "components/map/MapLegend.tsx": ["CONDITIONS_RATING_LABEL", "SNOW_SCORE_LABEL"],
+  "components/compare/ComparePage.tsx": ["CONDITIONS_TODAY_LABEL", "SNOW_SCORE_LABEL"],
+  "components/dashboard/DashboardWidget.tsx": ["headlineCaption", "conditionsTodayText"],
   "components/resort/ScoreCard.tsx": ["SNOW_SCORE_LABEL"],
-  "app/resorts/[slug]/opengraph-image.tsx": ["CONDITIONS_LABEL"],
+  "app/resorts/[slug]/opengraph-image.tsx": ["headlineCaption", "headlineStatusText"],
 };
 
 /** Where a bare pill is allowed, and the header (or headers, all required) in that file that names its system. */
 const HEADER_LABELLED: Record<string, RegExp | RegExp[]> = {
   // The hub wrapper itself; the two hub files below carry the header.
   "components/hubs/HubRatingPill.tsx": /<ConditionBadge\b[^>]*\sbare\b/,
-  "components/hubs/HubResortTable.tsx": /<th\b[^>]*>\s*\{CONDITIONS_LABEL\}\s*<\/th>/,
+  // The column is headed by the system its verdicts come from; the bare pill is its conditions state (tests/hub-headline.test.ts).
+  "components/hubs/HubResortTable.tsx": /<th\b[^>]*>\s*\{headlineCaption\(basis\)\}\s*<\/th>/,
   "components/hubs/HubSummaryStrip.tsx": /<dt\b[^>]*>Best conditions<\/dt>/,
   "components/snow-report/SnowReportPage.tsx": [
-    // Desktop column header: the literal or the shared constant, props in either order.
-    /<SortHeader\b(?=[^>]*\slabel=(?:"Conditions"|\{CONDITIONS_LABEL\}))(?=[^>]*\sfield="conditions")[^>]*\/>/,
+    // Desktop column header: "Conditions", or "Conditions today" beside a Snow Score column (a word there, no pill); props in either order.
+    /<SortHeader\b(?=[^>]*\slabel=(?:"Conditions"|\{(?:hasScores \? CONDITIONS_TODAY_LABEL : )?CONDITIONS_LABEL\}))(?=[^>]*\sfield="conditions")[^>]*\/>/,
     // The caption beside the chip where that column is hidden: same cell, markup between them allowed.
     /\{CONDITIONS_LABEL\}\s*<\/span>\s*\}(?:(?!<\/td>)[\s\S]){0,200}?\{ratingChip\}/,
   ],
@@ -566,15 +640,16 @@ function headerLabelled(file: string, source: string): boolean {
 test("the snow report's header check follows what is on screen, not how the source spells it", () => {
   const file = "components/snow-report/SnowReportPage.tsx";
   const source = readFileSync(file, "utf8");
-  const literal = `<SortHeader label="Conditions" field="conditions" />`;
+  const literal = `<SortHeader label={hasScores ? CONDITIONS_TODAY_LABEL : CONDITIONS_LABEL} field="conditions" />`;
   assert.ok(source.includes(literal), "the Conditions column header moved: update this test");
   assert.ok(headerLabelled(file, source));
-  // Same screen, different source: the shared constant, the props the other way round, a wrapper round the chip.
+  // Same screen, different source: the shared constant or the literal, the props the other way round, a wrapper round the chip.
   assert.ok(headerLabelled(file, source.replace(literal, `<SortHeader label={CONDITIONS_LABEL} field="conditions" />`)), "label={CONDITIONS_LABEL}");
   assert.ok(headerLabelled(file, source.replace(literal, `<SortHeader field="conditions" label="Conditions" />`)), "prop order");
   assert.ok(headerLabelled(file, source.replace("{ratingChip}", "<span>{ratingChip}</span>")), "wrapped chip");
   // A different screen: the column renamed, or the phone caption gone.
   assert.ok(!headerLabelled(file, source.replace(literal, `<SortHeader label="Rating" field="conditions" />`)), "renamed column");
+  assert.ok(!headerLabelled(file, source.replace(literal, `<SortHeader label={SNOW_SCORE_LABEL} field="conditions" />`)), "the other system's name");
   const caption = /\{!offSeason && <span className="pc-eyebrow"[^>]*>\{CONDITIONS_LABEL\}<\/span>\}/;
   assert.match(source, caption, "the phone caption moved: update this test");
   assert.ok(!headerLabelled(file, source.replace(caption, "")), "caption dropped");
@@ -586,9 +661,17 @@ test("no component shows a rating word without naming its system", () => {
 
   const unlabelled = files.flatMap((file) => {
     const reason = unlabelledRating(sources.get(file)!);
-    return reason ? [`${file}: ${reason} without CONDITIONS_LABEL, SNOW_SCORE_LABEL or conditionsText from lib/rating-labels.ts`] : [];
+    return reason ? [`${file}: ${reason} without CONDITIONS_LABEL, SNOW_SCORE_LABEL, conditionsText or a headline caption from lib/rating-labels.ts`] : [];
   });
   assert.deepEqual(unlabelled, []);
+
+  const uncaptioned = files.flatMap((file) => {
+    const reason = uncaptionedHeadlineChip(sources.get(file)!, HEADLINE_CHIP_HEADERS[file]);
+    return reason ? [`${file}: ${reason}`] : [];
+  });
+  assert.deepEqual(uncaptioned, []);
+  const staleHeaders = Object.keys(HEADLINE_CHIP_HEADERS).filter((file) => !/<HeadlineChip\b/.test(withoutComments(sources.get(file) ?? "")));
+  assert.deepEqual(staleHeaders, [], "listed in HEADLINE_CHIP_HEADERS but renders no <HeadlineChip>");
 
   const droppedLabels = Object.entries(CHIP_LABELS).flatMap(([file, names]) => {
     const source = sources.get(file);

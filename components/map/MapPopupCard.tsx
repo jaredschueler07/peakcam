@@ -3,36 +3,34 @@
 import { useForecastTime } from "@/lib/use-forecast-time";
 import { hasFreshSnowForecast } from "@/lib/snow-forecast";
 import type { MouseEvent } from "react";
-import type { ResortWithData, ConditionRating } from "@/lib/types";
+import type { ResortWithData } from "@/lib/types";
+import { headlineRating, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import { isOffSeason, timeAgo, OFF_SEASON_COLOR } from "@/lib/map-utils";
-import { CONDITIONS_LABEL, conditionsTitle } from "@/lib/rating-labels";
 import { isModelEstimate } from "@/lib/snow-source";
+import { HeadlineBadge } from "@/components/ui/Badge";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import dynamic from "next/dynamic";
 import { isDropInEnabled, isDropInResort } from "@/lib/drop-in-flag";
 const DropInLink = dynamic(() => import("@/components/drop-in/DropInLink"));
 import MapCamPreview from "./MapCamPreview";
 
-// Condition chip palette — matches ConditionBadge
-const conditionChip: Record<ConditionRating, string> = {
-  great: "bg-great text-cream-50 border-forest-dk",
-  good:  "bg-good text-cream-50 border-forest-dk",
-  fair:  "bg-fair text-ink border-bark-dk",
-  poor:  "bg-poor text-cream-50 border-bark-dk",
-};
-
 interface MapPopupCardProps {
   resort: ResortWithData;
+  /**
+   * Today's light Snow Scores keyed by resort id (the map's `headlineScores`).
+   * With a usable score for this resort the card's verdict is the Snow Score;
+   * without one, or without the index, it is the conditions rating.
+   */
+  headlineScores?: HeadlineScoreIndex;
   onViewResort?: (slug: string) => void;
 }
 
 // Poster popup — paper bg is applied by the wrapping maplibregl popup CSS in globals.css
-export default function MapPopupCard({ resort, onViewResort }: MapPopupCardProps) {
+export default function MapPopupCard({ resort, headlineScores, onViewResort }: MapPopupCardProps) {
   const snow = resort.snow_report;
   const forecastTime = useForecastTime();
-  const chipCls = conditionChip[resort.cond_rating] ?? "bg-cream-50 text-ink border-bark";
-  const ratingLabel =
-    resort.cond_rating.charAt(0).toUpperCase() + resort.cond_rating.slice(1);
+  // The one verdict, the same one the pin and the resort's card show.
+  const headline = headlineRating(resort, headlineScores?.[resort.id]);
 
   const resortHref = `/resorts/${resort.slug}`;
   const updated = timeAgo(snow?.updated_at);
@@ -73,7 +71,8 @@ export default function MapPopupCard({ resort, onViewResort }: MapPopupCardProps
             {resort.region} · {resort.state}
           </p>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-1">
+        {/* pr-1.5 keeps the caption clear of the popup's close button (globals.css: 8px in from the corner). */}
+        <div className="flex shrink-0 flex-col items-end gap-1 pr-1.5">
           {offSeason ? (
             /* Neutral bark pill — matches the off-season map marker; the rating
                engine's "poor" is meaningless in the local summer. */
@@ -83,18 +82,10 @@ export default function MapPopupCard({ resort, onViewResort }: MapPopupCardProps
             >
               Off-season
             </span>
-          ) : (
-            <>
-              {/* Caption: the word below is the conditions rating, not the Snow Score. */}
-              <span className="pc-eyebrow whitespace-nowrap" style={{ fontSize: 9.5 }}>{CONDITIONS_LABEL}</span>
-              <span
-                title={conditionsTitle(resort.cond_rating)}
-                className={`rounded-full border-[1.5px] px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-[0.08em] leading-tight ${chipCls}`}
-              >
-                {ratingLabel}
-              </span>
-            </>
-          )}
+          ) : headline ? (
+            /* Captioned with its system; the conditions rating is in the tooltip, and under the chip when it is ahead of the score. */
+            <HeadlineBadge headline={headline} conditionsRating={resort.cond_rating} />
+          ) : null}
           {!offSeason && hasFreshSnowForecast(snow, forecastTime ?? NaN) && (
             /* pale "sky/snow" pill, ink text — deliberately NOT a rating hue
                so it never collides with the forest "great" chip above it. */

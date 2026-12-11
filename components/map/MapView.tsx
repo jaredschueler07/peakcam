@@ -16,6 +16,7 @@ import Map, {
 } from "react-map-gl/maplibre";
 import maplibregl from "maplibre-gl";
 import type { ResortWithData } from "@/lib/types";
+import { headlineBasis, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import type { RadarFrame } from "@/lib/weather-radar";
 import {
   SATELLITE_TILE_URL,
@@ -72,7 +73,7 @@ function getMapStyle(apiKey: string | undefined): maplibregl.StyleSpecification 
 // ── Sequential metric ramp ────────────────────────────────────────
 // In base-depth / 24h-snow modes markers use a light→dark single-hue (forest)
 // ramp so the COLOR answers the same question as the number, instead of staying
-// pinned to condition rating. `max` = where the ramp saturates to dark; `mid` =
+// pinned to the rating. `max` = where the ramp saturates to dark; `mid` =
 // where the on-marker number flips ink→cream for contrast against the fill.
 const METRIC_RAMP = {
   baseDepth: { max: 100, mid: 45 },
@@ -107,6 +108,14 @@ interface MapViewProps {
    * parent may use this to swap in a no-WebGL notice.
    */
   onWebGLError?: () => void;
+  /**
+   * Today's light Snow Scores keyed by resort id (lib/headline-scores.ts
+   * loadHeadlineScores). With it the pins, the clusters, the legend and the
+   * popup show each resort's headline verdict (lib/headline-rating.ts): its
+   * Snow Score, or its conditions rating when it has none. Without it every
+   * verdict is the conditions rating, named as such.
+   */
+  headlineScores?: HeadlineScoreIndex;
   className?: string;
 }
 
@@ -121,6 +130,7 @@ export default function MapView({
   variant = "sidebar",
   radarFrames = [],
   onWebGLError,
+  headlineScores,
   className = "",
 }: MapViewProps) {
   const mapRef = useRef<MapRef>(null);
@@ -221,10 +231,20 @@ export default function MapView({
   // Filter off-season resorts out BEFORE clustering (so off-season-only regions
   // don't leave a stray cluster) when the "in-season only" toggle is on.
   const geojson = useMemo(() => {
-    const fc = resortsToGeoJSON(resorts);
+    const fc = resortsToGeoJSON(resorts, undefined, headlineScores);
     if (!inSeasonOnly) return fc;
     return { ...fc, features: fc.features.filter((f) => !f.properties.offSeason) };
-  }, [resorts, inSeasonOnly]);
+  }, [resorts, inSeasonOnly, headlineScores]);
+
+  // Which system the verdicts come from: the Snow Score once any resort has
+  // one. It names the third metric pill and heads the legend.
+  const basis = useMemo(() => headlineBasis(headlineScores), [headlineScores]);
+  // An in-season pin with no Snow Score among scored ones: it keeps its
+  // conditions colour and word, and the legend says so.
+  const unscoredPins = useMemo(
+    () => basis === "score" && geojson.features.some((f) => !f.properties.offSeason && f.properties.snowScore == null),
+    [basis, geojson],
+  );
 
   // Find selected resort for popup
   const selectedResort = useMemo(
@@ -304,8 +324,11 @@ export default function MapView({
             ["concat", ["case", ["get", "modelEstimate"], MODEL_MARKER_PREFIX, ""], ["to-string", ["get", "snow24h"]], '"'],
             "—",
           ];
-        case "conditions":
-          return ["get", "condRating"];
+        // The verdict: the Snow Score's number, or the word of the conditions
+        // rating for a resort without one. No model prefix: a score is
+        // computed, not a reading.
+        case "headline":
+          return ["case", ["!=", ["get", "snowScore"], null], ["to-string", ["get", "snowScore"]], ["get", "headlineRating"]];
       }
     })();
     // Blank the on-marker readout for off-season resorts — a neutral dot with no
@@ -314,18 +337,19 @@ export default function MapView({
   }, [metric]);
 
   // ── Metric-dependent marker fill + on-marker text color ─────────
-  // Off-season always wins (neutral bark). In "conditions" mode the fill is the
-  // rating color; in a metric mode it's the sequential ramp (null → no-data
-  // cream). The on-marker number's color tracks fill lightness so it stays
-  // legible at both ends of the ramp.
+  // Off-season always wins (neutral bark). In the verdict mode the fill is the
+  // headline rating's color (the Snow Score's tier, or the conditions rating's
+  // for a resort without a score); in a metric mode it's the sequential ramp
+  // (null → no-data cream). The on-marker number's color tracks fill lightness
+  // so it stays legible at both ends of the ramp.
   const circleColorExpr = useMemo(() => {
     const ratingColor = [
-      "match", ["get", "condRating"],
+      "match", ["get", "headlineRating"],
       "great", "#3c5a3a", "good", "#5a753c", "fair", "#e2a740", "poor", "#a93f20",
       PC_BARK,
     ];
     const byMetric =
-      metric === "conditions"
+      metric === "headline"
         ? ratingColor
         : [
             "case",
@@ -340,8 +364,8 @@ export default function MapView({
   }, [metric]);
 
   const markerTextColorExpr = useMemo(() => {
-    if (metric === "conditions") {
-      return ["match", ["get", "condRating"], "fair", "#2a1f14", "#faf4e6"];
+    if (metric === "headline") {
+      return ["match", ["get", "headlineRating"], "fair", "#2a1f14", "#faf4e6"];
     }
     return [
       "case",
@@ -512,7 +536,7 @@ export default function MapView({
         {/* "Where near me" on both surfaces — the sidebar map used to lack it. */}
         <GeolocateControl position="top-right" />
         <ScaleControl position="bottom-left" />
-        <MapLegend metric={metric} />
+        <MapLegend metric={metric} basis={basis} unscoredPins={unscoredPins} />
 
         {/* Resort markers — clustered GeoJSON source */}
         <Source
@@ -523,15 +547,18 @@ export default function MapView({
           clusterMaxZoom={10}
           clusterRadius={50}
           /* Aggregate a per-rating count into each cluster so the bubble can
-             show the dominant condition of the region, not just a headcount. */
+             show the dominant verdict of the region, not just a headcount. The
+             rating counted is the headline one (the Snow Score's word, or the
+             conditions rating for a resort without a score), in every metric
+             mode; the legend's cluster key names it. */
           clusterProperties={{
-            great: ["+", ["case", ["all", ["!", ["get", "offSeason"]], ["==", ["get", "condRating"], "great"]], 1, 0]],
-            good: ["+", ["case", ["all", ["!", ["get", "offSeason"]], ["==", ["get", "condRating"], "good"]], 1, 0]],
-            fair: ["+", ["case", ["all", ["!", ["get", "offSeason"]], ["==", ["get", "condRating"], "fair"]], 1, 0]],
-            poor: ["+", ["case", ["all", ["!", ["get", "offSeason"]], ["==", ["get", "condRating"], "poor"]], 1, 0]],
+            great: ["+", ["case", ["all", ["!", ["get", "offSeason"]], ["==", ["get", "headlineRating"], "great"]], 1, 0]],
+            good: ["+", ["case", ["all", ["!", ["get", "offSeason"]], ["==", ["get", "headlineRating"], "good"]], 1, 0]],
+            fair: ["+", ["case", ["all", ["!", ["get", "offSeason"]], ["==", ["get", "headlineRating"], "fair"]], 1, 0]],
+            poor: ["+", ["case", ["all", ["!", ["get", "offSeason"]], ["==", ["get", "headlineRating"], "poor"]], 1, 0]],
           }}
         >
-          {/* Cluster circles — filled with the DOMINANT condition color
+          {/* Cluster circles — filled with the DOMINANT rating's color
              (ties break toward the better rating), cream stroke for stamp feel. */}
           <Layer
             id="clusters"
@@ -637,7 +664,7 @@ export default function MapView({
                 16,
                 14,
               ],
-              /* Off-season → neutral bark; conditions mode → rating color;
+              /* Off-season → neutral bark; verdict mode → rating color;
                  metric mode → sequential ramp. See circleColorExpr. */
               "circle-color": circleColorExpr as maplibregl.ExpressionSpecification,
               /* The ink stroke is a REQUIRED accessibility layer, not just a
@@ -770,6 +797,7 @@ export default function MapView({
           >
             <MapPopupCard
               resort={selectedResort}
+              headlineScores={headlineScores}
               onViewResort={handleViewResort}
             />
           </Popup>
@@ -780,6 +808,7 @@ export default function MapView({
       <MapControls
         metric={metric}
         onMetricChange={setMetric}
+        basis={basis}
         weatherLayer={weatherLayer}
         onWeatherLayerChange={(layer) => {
           setWeatherLayer(layer);

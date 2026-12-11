@@ -1,8 +1,10 @@
 import type { Cam, ConditionRating, ResortWithData, SnowReportSource } from "@/lib/types";
 import { camLive } from "@/lib/cam-health";
+import { headlineRating, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import { isOffSeason } from "@/lib/map-utils";
 import { POPULAR_RANK } from "@/lib/popular-resorts";
 import { hubSummary, stateLabel, type Hub, type HubSummary } from "@/lib/hubs";
+import { SNOW_SCORE_LABEL } from "@/lib/rating-labels";
 
 /**
  * Data-derived copy and page-model helpers for the /ski-cams hub pages
@@ -194,13 +196,12 @@ function isPlayableYoutube(cam: Cam): boolean {
   return cam.embed_type === "youtube" && cam.is_active && camLive(cam) === true && /^[\w-]{11}$/.test(cam.youtube_id ?? "");
 }
 
-/**
- * The first playable YouTube cam of the best-rated resorts, `limit` tiles.
- * Best rating first, then deepest base, then the curated popular order, then
- * name — so an off-season hub (every resort "poor", every base 0) still
- * features Vail and Breckenridge rather than whoever sorts first
- * alphabetically. Resorts without a YouTube cam are skipped, not counted.
- */
+/** A resort's Snow Score, or null when it has no usable one (lib/headline-rating.ts decides). */
+function snowScore(resort: ResortWithData, scores: HeadlineScoreIndex): { score: number; rating: ConditionRating } | null {
+  const headline = headlineRating(resort, scores[resort.id]);
+  return headline?.kind === "score" ? headline : null;
+}
+
 /**
  * The caption over the featured tiles. It has to say "that have one": a
  * resort whose cams are stills or iframes is skipped however well it is
@@ -211,9 +212,32 @@ function isPlayableYoutube(cam: Cam): boolean {
 export const FEATURED_HUB_CAMS_CAPTION =
   "The first live YouTube cam from the best-rated resorts that have one. Nothing plays until you ask.";
 
-export function featuredHubCams(resorts: readonly ResortWithData[], limit = 3): FeaturedHubCam[] {
+/** The same caption when the tiles are ranked on the Snow Score. */
+export const FEATURED_HUB_CAMS_CAPTION_BY_SCORE = `The first live YouTube cam from the resorts with the highest ${SNOW_SCORE_LABEL} that have one. Nothing plays until you ask.`;
+
+/**
+ * Which of the two captions is true of these tiles. Scored resorts rank first,
+ * so an unscored first tile means the score ranked none of them.
+ */
+export function featuredHubCamsCaption(featured: readonly FeaturedHubCam[], scores: HeadlineScoreIndex = {}): string {
+  return featured.length > 0 && snowScore(featured[0].resort, scores) ? FEATURED_HUB_CAMS_CAPTION_BY_SCORE : FEATURED_HUB_CAMS_CAPTION;
+}
+
+/**
+ * The first playable YouTube cam of the best resorts, `limit` tiles: highest
+ * Snow Score first, then (and for resorts without one) best conditions
+ * rating, deepest base, the curated popular order, name. Resorts without a
+ * YouTube cam are skipped, not counted.
+ *
+ * Off-season the page passes no scores. Every resort is then "poor" with a 0″
+ * base and the popular order decides, so the hub features Vail and
+ * Breckenridge rather than whichever closed resort still scores highest.
+ */
+export function featuredHubCams(resorts: readonly ResortWithData[], limit = 3, scores: HeadlineScoreIndex = {}): FeaturedHubCam[] {
+  const points = (resort: ResortWithData) => snowScore(resort, scores)?.score ?? -1;
   const ranked = [...resorts].sort(
     (a, b) =>
+      points(b) - points(a) ||
       ratingRank(b.cond_rating) - ratingRank(a.cond_rating) ||
       baseDepth(b) - baseDepth(a) ||
       popularRank(a.slug) - popularRank(b.slug) ||
@@ -452,8 +476,25 @@ function shallowestReporting(resorts: readonly ResortWithData[]): { name: string
   return best;
 }
 
+/**
+ * "The Snow Score is great at 1 resort and good at 11 resorts.": how many of
+ * the hub's resorts are great or good, on the one system that gives them their
+ * verdict. The conditions rating is counted only when no resort has a score;
+ * both counts in one paragraph would contradict each other on the same words.
+ */
+function ratingSentence(resorts: readonly ResortWithData[], scores: HeadlineScoreIndex): string | null {
+  const scored = resorts.flatMap((resort) => snowScore(resort, scores) ?? []);
+  const words = scored.length > 0 ? scored.map(({ rating }) => rating) : resorts.map((resort) => resort.cond_rating);
+  const parts = (["great", "good"] as const).flatMap((word) => {
+    const count = words.filter((rating) => rating === word).length;
+    return count > 0 ? [`${word} at ${plural(count, "resort")}`] : [];
+  });
+  if (parts.length === 0) return null;
+  return `${scored.length > 0 ? `The ${SNOW_SCORE_LABEL} is` : "Conditions rate"} ${joinList(parts)}.`;
+}
+
 /** Paragraph 3: the live numbers in season, honest off-season copy otherwise. */
-function numbersParagraph(hub: Hub, resorts: readonly ResortWithData[], summary: HubSummary, now: Date): string {
+function numbersParagraph(hub: Hub, resorts: readonly ResortWithData[], summary: HubSummary, now: Date, scores: HeadlineScoreIndex): string {
   const n = resorts.length;
   const sentences: string[] = [];
 
@@ -492,14 +533,8 @@ function numbersParagraph(hub: Hub, resorts: readonly ResortWithData[], summary:
         : `${most.name} ${also}picked up ${inches(most.value)} in the last 24 hours${superlative}.`,
     );
   }
-  const great = resorts.filter((resort) => resort.cond_rating === "great").length;
-  const good = resorts.filter((resort) => resort.cond_rating === "good").length;
-  if (great + good > 0) {
-    const parts: string[] = [];
-    if (great > 0) parts.push(`great at ${plural(great, "resort")}`);
-    if (good > 0) parts.push(`good at ${plural(good, "resort")}`);
-    sentences.push(`Conditions rate ${joinList(parts)}.`);
-  }
+  const rated = ratingSentence(resorts, scores);
+  if (rated) sentences.push(rated);
   if (sentences.length === 0) {
     sentences.push(`No ${hubResortsNoun(hub)} is reporting a measurable base right now; readings refresh every six hours.`);
   }
@@ -510,15 +545,15 @@ function numbersParagraph(hub: Hub, resorts: readonly ResortWithData[], summary:
  * Two to three paragraphs for the hub page's "About" block. Paragraph 1 is
  * coverage (count, regions or states, cams), paragraph 2 is provenance, and
  * paragraph 3 is the live numbers — or the off-season note. Empty paragraphs
- * are dropped, never padded.
+ * are dropped, never padded. `scores` is the page's light Snow Score index.
  */
-export function buildHubParagraphs(hub: Hub, resorts: readonly ResortWithData[], now: Date): string[] {
+export function buildHubParagraphs(hub: Hub, resorts: readonly ResortWithData[], now: Date, scores: HeadlineScoreIndex = {}): string[] {
   if (resorts.length === 0) return [];
   const summary = hubSummary(resorts);
   return [
     `${coverageSentence(hub, resorts)} ${camsSentence(resorts)}`,
     provenanceParagraph(hub, resorts),
-    numbersParagraph(hub, resorts, summary, now),
+    numbersParagraph(hub, resorts, summary, now, scores),
   ].filter((paragraph) => paragraph.length > 0);
 }
 

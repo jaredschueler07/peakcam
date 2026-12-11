@@ -223,6 +223,24 @@ test("summarizeNearby: flags a weather-model row and adds nothing to a station r
   assert.equal("modelEstimate" in unknown, false);
 });
 
+test("summarizeNearby: attaches a neighbour's light Snow Score only when the lookup has one", () => {
+  const hits: NearbyHit<NearbySummaryResortLike>[] = [
+    { resort: full("scored"), miles: 1 },
+    { resort: full("unscored"), miles: 2 },
+    { resort: full("unreadable"), miles: 3 },
+  ];
+  const scores: Record<string, { date: string; score: number; rating: string }> = { scored: { date: "2026-12-09", score: 72, rating: "good" } };
+  const [scored, unscored, unreadable] = summarizeNearby(hits, (resort) => (resort.slug === "unreadable" ? null : scores[resort.slug]));
+  assert.deepEqual(scored.score, { date: "2026-12-09", score: 72, rating: "good" });
+  // The conditions rating stays on the row: it is the fallback, and the secondary fact beside a score.
+  assert.equal(scored.rating, "good");
+  assert.equal("score" in unscored, false);
+  assert.equal("score" in unreadable, false);
+  // Without a lookup the rows are what they were before the score led.
+  assert.deepEqual(summarizeNearby(hits), summarizeNearby(hits, () => null));
+  assert.equal("score" in summarizeNearby(hits)[0], false);
+});
+
 // ── Against the real catalogue ───────────────────────────────────────────────
 
 interface CsvResort extends NearbyResortLike {

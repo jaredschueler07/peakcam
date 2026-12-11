@@ -1,4 +1,5 @@
 import { test, expect, type Locator } from '@playwright/test';
+import { isOffSeason } from '../../lib/map-utils';
 
 test('static server fallback has a useful document title', async ({ page }) => {
   const response = await page.goto('/500');
@@ -105,7 +106,9 @@ for (const [width, shown, hidden] of [[390, 'feature-showcase-inline', 'feature-
 
 // Audit #13: "The Goods" was defined only by a hover tooltip on the md+ chip.
 // It is a toggle with an accessible description, a visible hint in the phone
-// filter sheet, and a visible state on the result count while it is on.
+// filter sheet, and a visible state on the result count while it is on. It
+// filters on the Snow Score: the fixture scores Keystone 62 (conditions Fair)
+// and Loveland 48 (conditions Good).
 test('"The Goods" says what it filters, reports its state and shows it on the result count', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
@@ -113,20 +116,23 @@ test('"The Goods" says what it filters, reports its state and shows it on the re
   const count = page.getByText(/Latest reports · \d+ of \d+/);
   await expect(chip).toHaveCount(1);
   await expect(chip).toHaveAttribute('aria-pressed', 'false');
-  await expect(chip).toHaveAccessibleDescription('Resorts whose conditions rating is Great or Good.');
+  await expect(chip).toHaveAccessibleDescription('Resorts whose Snow Score is Great or Good (55 or higher).');
   await expect(count).toHaveText('Latest reports · 9 of 9');
   await chip.click();
   await expect(chip).toHaveAttribute('aria-pressed', 'true');
-  await expect(count).toHaveText('Latest reports · 7 of 9 · Conditions: Great or Good only');
-  await expect(page.locator('[data-resort-slug="keystone"]')).toHaveCount(0);
+  await expect(count).toHaveText('Latest reports · 7 of 9 · Snow Score: Great or Good only');
+  await expect(page.locator('[data-resort-slug="keystone"]')).toHaveCount(1);
+  await expect(page.locator('[data-resort-slug="loveland"]')).toHaveCount(0);
+  await expect(page.locator('[data-resort-slug="beaver-creek"]')).toHaveCount(0);
 
   // The sheet is a modal dialog, so it carries its own visible definition.
   await page.getByRole('button', { name: /^Filters/ }).click();
   const sheet = page.getByRole('dialog', { name: 'Filters and sort' });
-  await expect(sheet.getByText('The Goods: resorts whose conditions rating is Great or Good.')).toBeVisible();
+  await expect(sheet.getByText('Snow Score', { exact: true })).toBeVisible();
+  await expect(sheet.getByText('The Goods: resorts whose Snow Score is Great or Good (55 or higher).')).toBeVisible();
   const sheetChip = sheet.getByRole('button', { name: 'The Goods' });
   await expect(sheetChip).toHaveAttribute('aria-pressed', 'true');
-  await expect(sheetChip).toHaveAccessibleDescription('The Goods: resorts whose conditions rating is Great or Good.');
+  await expect(sheetChip).toHaveAccessibleDescription('The Goods: resorts whose Snow Score is Great or Good (55 or higher).');
   await expect(sheet.getByRole('button', { name: 'Fair', exact: true })).toHaveAttribute('aria-pressed', 'false');
   await sheetChip.click();
   await expect(sheetChip).toHaveAttribute('aria-pressed', 'false');
@@ -137,7 +143,52 @@ test('"The Goods" says what it filters, reports its state and shows it on the re
   await page.setViewportSize({ width: 1440, height: 1000 });
   await expect(chip).toHaveCount(1);
   await expect(chip).toHaveAttribute('aria-pressed', 'false');
-  await expect(chip).toHaveAccessibleDescription('Resorts whose conditions rating is Great or Good.');
+  await expect(chip).toHaveAccessibleDescription('Resorts whose Snow Score is Great or Good (55 or higher).');
+});
+
+// The Snow Score is a card's one verdict. The fixture scores every resort but
+// Beaver Creek, which falls back to its conditions rating under that name.
+test('a home card shows one verdict: the Snow Score, or the labelled conditions rating', async ({ page }) => {
+  // The fixture's resorts are in Colorado: from May to October their cards say Off-season instead.
+  test.skip(isOffSeason(39.4, new Date()), 'the cards show no verdict in the local summer');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/');
+  const verdict = (slug: string) => page.locator(`[data-resort-slug="${slug}"] [data-rating-system]`);
+  await expect(verdict('vail')).toHaveText('Snow Score77 GREAT');
+  await expect(verdict('vail')).toHaveAttribute('data-rating-system', 'score');
+  await expect(verdict('beaver-creek')).toHaveText('ConditionsFAIR');
+  await expect(verdict('beaver-creek')).toHaveAttribute('data-rating-system', 'conditions');
+  // The status the score counted is in the caption; the conditions rating gets
+  // its own line only where it outranks the score's word.
+  await expect(verdict('winter-park')).toHaveText('Snow Score · Pre-season57 GOOD');
+  await expect(verdict('loveland')).toHaveText('Snow Score48 FAIRConditions today: Good');
+  await expect(page.getByTestId('snow-scores-unavailable')).toHaveCount(0);
+});
+
+test('the rating chips and the Best sort read the Snow Score', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto('/');
+  const cards = page.getByTestId('resort-card');
+  const order = () => cards.evaluateAll((elements) => elements.map((element) => element.getAttribute('data-resort-slug')));
+  await expect(cards).toHaveCount(9);
+
+  // Popular: the curated two, then the Best order. Best: highest score first, the unscored resort last in its tier.
+  const best = ['breckenridge', 'vail', 'arapahoe-basin', 'steamboat', 'keystone', 'copper-mountain', 'winter-park', 'loveland', 'beaver-creek'];
+  await expect.poll(order).toEqual(['vail', 'breckenridge', ...best.slice(2)]);
+  await page.getByRole('button', { name: 'Best', exact: true }).click();
+  await expect.poll(order).toEqual(best);
+
+  await expect(page.getByTestId('rating-filter-basis')).toHaveText('Snow Score');
+  const chip = (name: string) => page.getByRole('button', { name, exact: true });
+  await chip('Fair').click();
+  await expect.poll(order).toEqual(['loveland', 'beaver-creek']);
+  await chip('Great').click();
+  await expect.poll(order).toEqual(['breckenridge', 'vail']);
+  // Literal: a pre-season resort with a Good score stays in, under its caption.
+  await chip('Good').click();
+  await expect.poll(order).toEqual(['arapahoe-basin', 'steamboat', 'keystone', 'copper-mountain', 'winter-park']);
+  await chip('Any Score').click();
+  await expect(cards).toHaveCount(9);
 });
 
 // Audit #16: no production feed writes trail counts, so "Runs" was an em dash
@@ -187,7 +238,7 @@ test('home navs are labelled and touch targets reach 44px on a coarse pointer', 
   expect(await links.count()).toBeGreaterThanOrEqual(5);
   for (const link of await links.all()) expect(await height(link), await link.innerText()).toBeGreaterThanOrEqual(44);
   await expect(poster.getByRole('link', { name: 'Sign In' })).toBeVisible();
-  for (const name of ['Fresh Snow', 'The Goods', 'Any Condition', /All States/]) {
+  for (const name of ['Fresh Snow', 'The Goods', 'Any Score', /All States/]) {
     expect(await height(page.getByRole('button', { name }))).toBeGreaterThanOrEqual(44);
   }
 

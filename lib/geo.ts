@@ -1,3 +1,4 @@
+import type { HeadlineScoreInput } from "@/lib/headline-rating";
 import type { Cam, ConditionRating, SnowReport, SnowReportSource } from "@/lib/types";
 
 /**
@@ -141,7 +142,10 @@ export interface NearbyResortSummary {
   modelEstimate?: true;
   /** Active cams only. */
   camCount: number;
+  /** The conditions rating: the card's labelled fallback when there is no `score`, and the secondary fact beside one. */
   rating: ConditionRating | null;
+  /** The neighbour's light Snow Score, present only when it has a usable one: the card's verdict (lib/headline-rating.ts). */
+  score?: HeadlineScoreInput;
 }
 
 /** The subset of a resort row the summary needs; ResortWithData satisfies it. */
@@ -162,15 +166,27 @@ function finiteOrNull(value: number | null | undefined): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-export function summarizeNearby<T extends NearbySummaryResortLike>(hits: readonly NearbyHit<T>[]): NearbyResortSummary[] {
-  return hits.map(({ resort, miles }) => ({
-    slug: resort.slug,
-    name: resort.name,
-    miles,
-    baseDepth: finiteOrNull(resort.snow_report?.base_depth),
-    newSnow24h: finiteOrNull(resort.snow_report?.new_snow_24h),
-    ...(resort.snow_report?.source === "open_meteo" ? { modelEstimate: true as const } : {}),
-    camCount: resort.cams.filter((cam) => cam.is_active).length,
-    rating: isRating(resort.cond_rating) ? resort.cond_rating : null,
-  }));
+/**
+ * `scoreFor` looks a neighbour up in the page's light score index
+ * (lib/headline-scores.ts); the `score` key is attached only for a resort
+ * that has one, so an unscored row is the same object it always was.
+ */
+export function summarizeNearby<T extends NearbySummaryResortLike>(
+  hits: readonly NearbyHit<T>[],
+  scoreFor?: (resort: T) => HeadlineScoreInput | null | undefined,
+): NearbyResortSummary[] {
+  return hits.map(({ resort, miles }) => {
+    const score = scoreFor?.(resort);
+    return {
+      slug: resort.slug,
+      name: resort.name,
+      miles,
+      baseDepth: finiteOrNull(resort.snow_report?.base_depth),
+      newSnow24h: finiteOrNull(resort.snow_report?.new_snow_24h),
+      ...(resort.snow_report?.source === "open_meteo" ? { modelEstimate: true as const } : {}),
+      camCount: resort.cams.filter((cam) => cam.is_active).length,
+      rating: isRating(resort.cond_rating) ? resort.cond_rating : null,
+      ...(score ? { score } : {}),
+    };
+  });
 }
