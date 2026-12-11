@@ -310,3 +310,9 @@ test("/map reads the scores once, fail soft, and hands the light index to the li
   assert.match(wrapper, /<MapView\b(?:(?!\/>)[\s\S])*\bheadlineScores=\{headlineScores\}/);
   assert.match(wrapper, /<MapBottomSheet\b(?:(?!\/>)[\s\S])*\bheadlineScores=\{headlineScores\}/);
 });
+
+test("the metric pills are tighter on a touch phone, where they share a row with the zoom buttons", () => {
+  // Checked in a browser at 390 and 320 px; this keeps the two steps and the 44px target from being dropped by accident.
+  const source = code("components/map/MapControls.tsx");
+  assert.match(source, /min-h-11 pointer-coarse:px-4 max-\[420px\]:pointer-coarse:px-2 max-\[340px\]:pointer-coarse:px-1 /);
+});

@@ -155,7 +155,7 @@ export default function MapControls({
               key={m}
               onClick={() => onMetricChange(m)}
               // Tighter on a phone: at full padding the three names run under the zoom buttons.
-              className={`px-3 py-1 min-h-11 pointer-coarse:px-4 max-[420px]:pointer-coarse:px-2 text-[11.5px] font-bold rounded-full border-[1.5px] transition-colors duration-150 uppercase tracking-[0.06em] max-[420px]:tracking-normal ${
+              className={`px-3 py-1 min-h-11 pointer-coarse:px-4 max-[420px]:pointer-coarse:px-2 max-[340px]:pointer-coarse:px-1 text-[11.5px] font-bold rounded-full border-[1.5px] transition-colors duration-150 uppercase tracking-[0.06em] max-[420px]:tracking-normal ${
                 isActive
                   ? "bg-ink text-cream-50 border-ink"
                   : "border-transparent text-bark hover:text-ink"
