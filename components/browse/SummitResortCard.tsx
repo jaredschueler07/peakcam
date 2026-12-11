@@ -178,8 +178,9 @@ export function SummitResortCard({ resort, score, favorited, onToggleFavorite, a
                 keeps the conditions rating a scored card no longer shows in
                 the chip's tooltip, or on a line under the chip when it
                 outranks the score's word (components/ui/Badge.tsx). The row
-                lines up on the chip, so the marks beside it sit in a box of
-                the chip's height. */}
+                lines up on its bottom edge: the chip, or that line on the few
+                cards that have it. The marks beside it sit in a box of the
+                chip's height. */}
             <div className="flex items-end justify-between gap-2 pt-1">
               <div className="flex min-w-0 flex-wrap items-end gap-x-2 gap-y-1">
                 {offSeason ? (
