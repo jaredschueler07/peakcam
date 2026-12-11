@@ -1,7 +1,10 @@
 import { ImageResponse } from "next/og";
 import { getResortBySlug, getLatestArchivedStill } from "@/lib/supabase";
 import { isOffSeason, OFF_SEASON_COLOR, parseConditionsString } from "@/lib/map-utils";
-import { CONDITIONS_LABEL } from "@/lib/rating-labels";
+import { headlineRating } from "@/lib/headline-rating";
+import { loadHeadlineScores } from "@/lib/headline-scores";
+import { formatOpeningDate } from "@/lib/openings";
+import { headlineCaption, headlineStatusText } from "@/lib/rating-labels";
 import { formatMountainTime, isModelEstimate } from "@/lib/quotable";
 import type { CamTimelineFrame } from "@/lib/cam-timeline";
 
@@ -39,10 +42,25 @@ export default async function OgImage({
   }
 
   const offSeason = resort ? isOffSeason(resort.lat, new Date()) : false;
+  // The card's one verdict (lib/headline-rating.ts): the resort's Snow Score
+  // from the index every page reads, else its conditions rating, each under
+  // its own name. loadHeadlineScores() fails soft to an empty index, so an
+  // unreadable score table gives the conditions chip, never a 500. Off-season
+  // shows neither.
+  const headline = resort && !offSeason ? headlineRating(resort, (await loadHeadlineScores())[resort.id]) : null;
+  // Social platforms keep this image for days, so a score never goes out
+  // without its day: "SNOW SCORE · DEC 9". The status the score counted, when
+  // the mountain was not open, has a line of its own, as in HeadlineBadge: on
+  // one line it pushes the rest of the row off the card.
+  const scoreDay = headline?.kind === "score" ? formatOpeningDate(headline.date) : "";
+  const verdictCaption = headline ? [headlineCaption(headline.kind), scoreDay].filter(Boolean).join(" · ") : null;
+  const verdictStatus = headline?.kind === "score" && headline.status ? headlineStatusText(headline.status) : null;
+  const verdictWord = headline?.rating.toUpperCase() ?? "SNOW REPORT";
+  const verdict = headline?.kind === "score" ? `${headline.score} ${verdictWord}` : verdictWord;
   const condColor = resort
     ? offSeason
       ? OFF_SEASON_COLOR
-      : (COND_COLOR[resort.cond_rating] ?? "#60C8FF")
+      : ((headline && COND_COLOR[headline.rating]) ?? "#60C8FF")
     : "#60C8FF";
   const snow = resort?.snow_report;
   // The card is cached by social platforms for days, so it never says "live"
@@ -257,16 +275,24 @@ export default async function OgImage({
             borderTop: "1px solid #1A2840",
           }}
         >
-          {/* Condition badge, captioned like the stats beside it: the Snow
-              Score uses the same four words (lib/rating-labels.ts). A caption
-              adds no width; "CONDITIONS: FAIR" inline adds 126px to a row
-              that is already full for a median-length narrative. */}
+          {/* The verdict, captioned like the stats beside it: both ratings
+              use the same four words (lib/rating-labels.ts), so the caption
+              says which one this is. "CONDITIONS: FAIR" inline would add
+              126px to a row that is already full for a median-length
+              narrative. */}
           <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", flexShrink: 0 }}>
-            {resort && !offSeason && (
+            {verdictCaption && (
+              <div
+                style={{ fontSize: 11, color: "#4A6480", letterSpacing: "0.12em", marginBottom: verdictStatus ? 2 : 5, display: "flex" }}
+              >
+                {verdictCaption.toUpperCase()}
+              </div>
+            )}
+            {verdictStatus && (
               <div
                 style={{ fontSize: 11, color: "#4A6480", letterSpacing: "0.12em", marginBottom: 5, display: "flex" }}
               >
-                {CONDITIONS_LABEL.toUpperCase()}
+                {verdictStatus.toUpperCase()}
               </div>
             )}
           <div
@@ -282,7 +308,7 @@ export default async function OgImage({
               letterSpacing: "0.15em",
             }}
           >
-            {resort ? (offSeason ? "OFF-SEASON" : resort.cond_rating.toUpperCase()) : "LIVE CAMS"}
+            {resort ? (offSeason ? "OFF-SEASON" : verdict) : "LIVE CAMS"}
           </div>
           </div>
 
@@ -334,13 +360,18 @@ export default async function OgImage({
             </div>
           )}
 
-          {/* Conditions string */}
+          {/* Today's narrative or tags. Captioned "TODAY", not "CONDITIONS":
+              beside a column headed "SNOW SCORE" that word would read as the
+              conditions rating, and this column is not a rating. It gives
+              way: the dated score caption is wider than "CONDITIONS", and a
+              long narrative wraps instead of leaving the card. */}
           {conditionsNarrative && (
             <div
               style={{
                 display: "flex",
                 flexDirection: "column",
                 alignItems: "flex-start",
+                flexShrink: 1,
                 paddingLeft: 16,
                 borderLeft: "1px solid #1A2840",
               }}
@@ -348,7 +379,7 @@ export default async function OgImage({
               <div
                 style={{ fontSize: 11, color: "#4A6480", letterSpacing: "0.12em", display: "flex" }}
               >
-                CONDITIONS
+                TODAY
               </div>
               <div
                 style={{ fontSize: 20, fontWeight: 700, color: "#E8F0F8", lineHeight: 1.2, display: "flex" }}

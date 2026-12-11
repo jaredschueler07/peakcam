@@ -613,7 +613,7 @@ const CHIP_LABELS: Record<string, string[]> = {
   "components/compare/ComparePage.tsx": ["CONDITIONS_TODAY_LABEL", "SNOW_SCORE_LABEL"],
   "components/dashboard/DashboardWidget.tsx": ["CONDITIONS_LABEL", "conditionsText"],
   "components/resort/ScoreCard.tsx": ["SNOW_SCORE_LABEL"],
-  "app/resorts/[slug]/opengraph-image.tsx": ["CONDITIONS_LABEL"],
+  "app/resorts/[slug]/opengraph-image.tsx": ["headlineCaption", "headlineStatusText"],
 };
 
 /** Where a bare pill is allowed, and the header (or headers, all required) in that file that names its system. */
