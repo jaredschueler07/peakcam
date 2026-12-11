@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { getAllResorts } from "@/lib/supabase";
+import { loadHeadlineScores } from "@/lib/headline-scores";
+import type { HeadlineScoreIndex } from "@/lib/headline-rating";
 import { ComparePage } from "@/components/compare/ComparePage";
 import { isCompareIndexable, parseCompareSlugs } from "@/lib/compare-params";
 import type { ResortWithData } from "@/lib/types";
@@ -82,9 +84,12 @@ export default async function ComparePageRoute({ searchParams }: Props) {
   // render as an empty comparison. Anything else that throws while rendering
   // still lands on the route's error.tsx boundary.
   let allResorts: ResortWithData[] = [];
+  // loadHeadlineScores() never throws: a score outage leaves the index empty and
+  // every verdict on the conditions rating, and is not a failed load.
+  let headlineScores: HeadlineScoreIndex = {};
   let loadFailed = false;
   try {
-    allResorts = await getAllResorts();
+    [allResorts, headlineScores] = await Promise.all([getAllResorts(), loadHeadlineScores()]);
   } catch {
     loadFailed = true;
     console.warn("[PeakCam] Could not fetch resorts for compare page.");
@@ -109,6 +114,7 @@ export default async function ComparePageRoute({ searchParams }: Props) {
         initialResorts={compareResorts}
         missingSlugs={loadFailed ? [] : missingSlugs}
         loadFailed={loadFailed}
+        headlineScores={headlineScores}
       />
     </main>
   );
