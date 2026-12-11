@@ -5,7 +5,8 @@
 // PeakCam tool the plan names (the handlers in lib/mcp/tools.ts),
 // and returns an AskAnswer: the tool's structured result, the resort(s),
 // citations, and a dated, source-labelled sentence. The sentences for
-// conditions, powder and percent-of-normal are lib/quotable.ts verbatim; the
+// conditions, powder and percent-of-normal are lib/quotable.ts verbatim (a
+// single-resort conditions answer adds the Snow Score sentence after it); the
 // rest are built here from the tool output with quotable's formatters, so
 // every number carries its source and time. Unanswerable questions come back
 // with `answerable: false`, suggestions, and (when the data source offers
@@ -16,8 +17,10 @@ import type { CallToolResult } from "@/lib/mcp/types";
 import type { ResortWithData } from "@/lib/types";
 import type { PublicApiCatalog } from "@/lib/public-api/data";
 import { PUBLIC_API_ATTRIBUTION, PUBLIC_API_LICENSE_URL } from "@/lib/public-api/headers";
-import type { AskAnswerPublic, AskResortRef, CamListPublic, PowderListPublic, ResortPublic, SeasonPublic } from "@/lib/public-api/schema";
+import type { AskAnswerPublic, AskResortRef, CamListPublic, PowderListPublic, ResortPublic, ResortStatusPublic, SeasonPublic } from "@/lib/public-api/schema";
 import { resortCanonicalUrl } from "@/lib/public-api/serialize";
+import { leadingScore, snowScoreAnswerSentence } from "@/lib/public-api/headline-text";
+import { SNOW_SCORE_LABEL } from "@/lib/rating-labels";
 import { SITE_URL } from "@/lib/site";
 import { stateLabel } from "@/lib/hubs";
 import { formatOpeningDate, toPacificDay } from "@/lib/openings";
@@ -214,20 +217,31 @@ function historySentence(doc: { name: string; source: string | null; station: { 
   return `At ${where}, snow depth went from ${inches(oldest.snowDepthIn!)} on ${formatOpeningDate(oldest.date)} to ${inches(newest.snowDepthIn!)} on ${formatOpeningDate(newest.date)} (${sign}${Math.round(delta * 10) / 10} in. over ${doc.days} days).`;
 }
 
+/**
+ * The Snow Score sits with the resort's name, outside "reports …": it is
+ * PeakCam's number, not the station's. One closing sentence says what the
+ * score is and dates it when the scores share a day; otherwise each carries
+ * its own. A resort with no leading score says nothing about a rating.
+ */
 function compareSentence(doc: { resorts: Array<Omit<ResortPublic, "cams">> }): { text: string; asOf: string | null } {
   const asOf = doc.resorts.reduce<string | null>((best, r) => {
     const t = r.snow?.reportedAt ?? null;
     return t && (!best || t > best) ? t : best;
   }, null);
+  const scoreDays = [...new Set(doc.resorts.flatMap((r) => leadingScore(r.headline)?.date ?? []))];
+  const sharedDay = scoreDays.length === 1 ? scoreDays[0] : null;
   const parts = doc.resorts.map((r) => {
     const s = r.snow;
     if (!s) return `${r.name} has no snow report`;
+    const lead = leadingScore(r.headline);
+    const name = lead ? `${r.name} (${SNOW_SCORE_LABEL} ${lead.score}, ${lead.rating}${lead.date && !sharedDay ? `, ${formatOpeningDate(lead.date)}` : ""})` : r.name;
     const bits: string[] = [];
     if (s.newSnow24h.value != null) bits.push(`${inches(s.newSnow24h.value)} in 24 h`);
     if (s.baseDepth.value != null) bits.push(`base ${inches(s.baseDepth.value)}`);
-    return `${r.name} ${bits.length ? `reports ${bits.join(", ")}` : "reports no depth or new-snow values"} (${sourceLabel(s.source)}, season ${r.season.status})`;
+    return `${name} ${bits.length ? `reports ${bits.join(", ")}` : "reports no depth or new-snow values"} (${sourceLabel(s.source)}, season ${r.season.status})`;
   });
-  return { text: `${asOf ? `As of ${formatMountainTime(asOf)}, ` : ""}${parts.join("; ")}.`, asOf };
+  const scored = scoreDays.length ? ` The ${SNOW_SCORE_LABEL} is PeakCam's own 0–100 rating${sharedDay ? `, as of ${formatOpeningDate(sharedDay)}` : ""}.` : "";
+  return { text: `${asOf ? `As of ${formatMountainTime(asOf)}, ` : ""}${parts.join("; ")}.${scored}`, asOf };
 }
 
 function profileSentence(doc: { name: string; location: { region: string; state: string; country: string; lat: number; lon: number; baseElevationFt: number | null; summitElevationFt: number | null }; websiteUrl: string | null; station: { name: string | null; elevationFt: number | null } | null }): string {
@@ -354,7 +368,10 @@ export async function answerQuestion(ctx: AskContext, rawQuestion: string, optio
   switch (plan.intent) {
     case "conditions": {
       const q = resortSentence(first!, now, { station: stationFor(first!), opening: catalog.openings.get(first!.id) ?? null });
-      sentence = q.text;
+      // The snow numbers come first with their source and time; the Snow Score follows with its own day, so `asOf` stays the report's.
+      const doc = structured as unknown as ResortPublic & { data?: { status?: { value: ResortStatusPublic | null } } };
+      const score = snowScoreAnswerSentence(doc.headline, doc.data?.status?.value);
+      sentence = score ? `${q.text} ${score}` : q.text;
       asOf = q.asOf;
       break;
     }

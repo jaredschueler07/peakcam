@@ -1103,10 +1103,36 @@ test("ask routes a question to a tool, quotes a dated sentence and cites the res
   assert.equal(answer.resort?.slug, "breckenridge");
   assert.match(answer.sentence, /^As of .* MT Dec 20, the Breckenridge SNOTEL station/);
   assert.match(answer.sentence, /9 in\. of new snow in 24 h/);
+  // The Snow Score follows the snow numbers under its own name and its own day; `asOf` stays the report's time.
+  assert.ok(answer.sentence.endsWith("% of normal. PeakCam Snow Score: 61 of 100 (good), as of Dec 19."), answer.sentence);
   assert.deepEqual(answer.citations, ["https://www.peakcam.io/resorts/breckenridge"]);
   assert.equal(answer.asOf, "2026-12-20T12:00:00.000Z");
   assert.equal((answer.data as { slug: string }).slug, "breckenridge");
   assert.match(text(res), /Routed to get_resort_conditions/);
+});
+
+test("ask names the Snow Score on a single-resort and a compare answer, and nothing where it does not lead", async () => {
+  const sentence = async (question: string, from = buildTools(DATA)) => {
+    const ask = from.find((t) => t.name === "ask")!;
+    return AskAnswerSchema.parse((await ask.handler(ask.inputSchema.parse({ question }))).structuredContent).sentence;
+  };
+  // No score row: the conditions rating is the fallback and the answer stays the snow numbers alone.
+  assert.match(await sentence("How is the snow at Ski Portillo?"), /base 20 in\.$/);
+  // Scores from two days: each carries its own, next to the resort's name and outside "reports …", which is the station's.
+  assert.match(
+    await sentence("Compare Alta and Breckenridge"),
+    /MT Dec 20, Alta \(Snow Score 82, great, Dec 20\) reports 12 in\. in 24 h, base 60 in\. \(SNOTEL, season open\); Breckenridge \(Snow Score 61, good, Dec 19\) reports 9 in\. in 24 h, base 38 in\. \(SNOTEL, season open\)\. The Snow Score is PeakCam's own 0–100 rating\.$/,
+  );
+  // One score day: it is said once. The unscored resort has no parenthetical.
+  assert.match(
+    await sentence("Compare Alta and Ski Portillo"),
+    /Alta \(Snow Score 82, great\) reports .*; Ski Portillo reports 3 in\. .* The Snow Score is PeakCam's own 0–100 rating, as of Dec 20\.$/,
+  );
+  // The score table not served: both answers are exactly the snow sentences they were.
+  const bare = buildTools(fixtureData({ catalog: async () => ({ ...catalog(), scores: undefined }) }));
+  for (const question of ["How much snow did Breck get?", "Compare Alta and Breckenridge"]) {
+    assert.doesNotMatch(await sentence(question, bare), /Snow Score/, question);
+  }
 });
 
 test("get_resort_conditions leads with the Snow Score, then Conditions today", async () => {
