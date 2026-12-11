@@ -346,12 +346,14 @@ export default function MethodologyPage() {
         </ul>
         <p className="mb-4">
           <strong>The thin-base limit.</strong> A base under {THIN_BASE_IN} inches holds the score at{" "}
-          {THIN_BASE_MAX_SCORE}, the top of fair, whatever the components add up to. Percent of normal
+          {THIN_BASE_MAX_SCORE}, the top of fair, at most, however much more the components add up to. Percent of normal
           compares a date with the same date in other years, so in early December a resort can be well
           ahead of normal with very little snow on the ground; the limit keeps that from reading as good
           skiing. A storm is no exception: a day the conditions rating calls great can still read fair
           here while the base is thin. The components keep their points, and the resort page and the API
-          both say when the limit applied. A resort with no base depth on file is not limited.
+          both say when the limit lowered the score. Where a resort has no station the base is the weather
+          model&apos;s, and the reason says so; a modelled zero counts here even at an open resort, where
+          the conditions document leaves it out. A resort with no base depth on file is not limited.
         </p>
         <p className="mb-4">
           The score&apos;s four-tier label uses the same words as the conditions rating, cut at fixed

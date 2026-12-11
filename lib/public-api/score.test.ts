@@ -81,12 +81,39 @@ test("a score the thin-base limit held carries `cap` and says so in its tagline;
   assert.deepEqual(serializeScoreLight({ ...ROW, score: 54, rating: "fair", components: thin }), { date: "2026-12-20", score: 54, rating: "fair" });
 });
 
+test("the leaders sentence names the rows it heads, also when resorts tie at the limit", () => {
+  // Four Colorado resorts held at 54: the rows put the one with new snow first, so the sentence does too.
+  const held = (name: string, newSnow24h: number) => resort({ id: name, name, slug: name.toLowerCase(), state: "CO", snow_report: report({ base_depth: 8, new_snow_24h: newSnow24h }) });
+  const resorts = [held("Arapahoe", 0), held("Buttermilk", 0), held("Copper", 0), held("Vail", 10)];
+  const scores = Object.fromEntries(resorts.map((r) => [r.id, { ...ROW, resort_id: r.id, score: 54, rating: "fair" as const }]));
+  const list = serializeSnowReportList(resorts, { sort: "score", state: "CO" }, { now: NOW, scores });
+  assert.deepEqual(list.resorts.map((r) => r.name), ["Vail", "Arapahoe", "Buttermilk", "Copper"]);
+  assert.match(list.sentence, /Vail \(54 of 100\), Arapahoe \(54\) and Buttermilk \(54\)/);
+  // The other orders keep the same sentence: it is about the scores, not the column sorted on.
+  assert.equal(serializeSnowReportList(resorts, { sort: "name" }, { now: NOW, scores }).sentence, list.sentence);
+});
+
+test("`cap` is additive: a 1.3.0 body without it still fits the schema, and the published schemas do not require it", () => {
+  const { cap, ...before } = serializeScore(resort(), ROW);
+  assert.equal(cap, null);
+  assert.ok(ResortScoreSchema.safeParse(before).success);
+  const openapi = buildOpenApiDocument() as unknown as { components: { schemas: Record<string, { required?: string[]; properties?: Record<string, unknown> }> } };
+  const file = (buildJsonSchemas() as Record<string, { required?: string[]; properties?: Record<string, unknown> }>)["resort-score"];
+  for (const schema of [openapi.components.schemas.ResortScore, file]) {
+    assert.ok(schema.properties && "cap" in schema.properties);
+    assert.ok(schema.required?.includes("components") && !schema.required.includes("cap"));
+  }
+});
+
 test("the published texts quote the limit's own numbers", () => {
   // The descriptions spell the numbers out, as they do the ladder's; this is the tie to lib/score.ts.
   const openapi = JSON.stringify(buildOpenApiDocument());
   for (const [name, text] of [["openapi", openapi], ["llms-full", buildLlmsFull()]] as const) {
     assert.ok(text.includes(`a base under ${THIN_BASE_IN} in holds`) || text.includes(`A base under ${THIN_BASE_IN} in holds`), name);
     assert.ok(text.includes(`at ${THIN_BASE_MAX_SCORE}`), name);
+    // A ceiling, not a value: a thin base whose components add to 22 scores 22.
+    assert.ok(text.includes("(the top of fair) at most"), name);
+    assert.ok(!/whatever the components|No other score moves/.test(text), name);
   }
   const files = buildJsonSchemas() as Record<string, { description?: string }>;
   assert.match(files["score-cap"].description ?? "", new RegExp(`under ${THIN_BASE_IN} in holds the score at ${THIN_BASE_MAX_SCORE}`));

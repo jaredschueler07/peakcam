@@ -10,6 +10,7 @@ import {
   STATUS_POINTS,
   THIN_BASE_IN,
   THIN_BASE_MAX_SCORE,
+  THIN_BASE_MODEL_REASON,
   THIN_BASE_REASON,
   buildScoreInput,
   componentClauses,
@@ -20,6 +21,7 @@ import {
   interpolate,
   isThinBase,
   parseStoredComponents,
+  recordedStatus,
   recentSnowComponent,
   reportScoreSource,
   scoreCap,
@@ -147,7 +149,9 @@ test("depth with a withheld percentage: same points, and the basis says withheld
   assert.deepEqual(depthComponent({ baseDepthIn: 40, pctOfNormal: 110, source: "snotel", pctWithheld: true }), depthComponent({ baseDepthIn: 40, pctOfNormal: 110, source: "snotel" }));
   assert.equal(depthComponent({ baseDepthIn: null, pctOfNormal: null, source: "snotel", pctWithheld: true }).basis, "no base depth on file");
   // The whole score is unchanged, and so is the version: wording is not a formula change.
-  const base = input({ depth: { baseDepthIn: 10, pctOfNormal: null, source: "snotel" } });
+  // On a 20 in base, so the thin-base limit cannot hide a change in the points.
+  const base = input({ depth: { baseDepthIn: 20, pctOfNormal: null, source: "snotel" } });
+  assert.equal(scoreCap(computeScore(base).score, computeScore(base).components), null);
   assert.equal(computeScore({ ...base, depth: { ...base.depth, pctWithheld: true } }).score, computeScore(base).score);
   assert.equal(SCORE_VERSION, "score-v2");
 });
@@ -381,6 +385,43 @@ test("an exact 54 that nothing held is a plain sum", () => {
 });
 
 // ── Stored rows and copy ─────────────────────────────────────
+
+test("a limit on a modelled depth names the weather model, never the resort's own base", () => {
+  // Whistler Blackcomb on 2026-12-10: open, no station, the model's grid cell at 2 in.
+  for (const baseDepthIn of [0, 2]) {
+    const held = computeScore(input({ depth: { baseDepthIn, pctOfNormal: null, source: "model" } }));
+    const cap = scoreCap(held.score, held.components);
+    assert.equal(cap?.reason, THIN_BASE_MODEL_REASON);
+    assert.match(scoreSentence({ name: "Whistler Blackcomb", slug: "whistler-blackcomb" }, { ...held, cap }).text, /is 54 of 100 \(fair\), held there because the weather model puts the base under 12 in\.: /);
+  }
+});
+
+test("a past day scored again keeps the status it was recorded with; a day with none is scored from the dates", () => {
+  // Big White, 2026-12-06: the lift feed showed it open and it has no opening date, so the dates alone say unknown.
+  const live = computeScore(input({ status: { value: "OPEN", source: "operator" } }));
+  const recorded = recordedStatus(JSON.parse(JSON.stringify(live.components)));
+  assert.deepEqual(recorded, live.components.operatingStatus);
+  const again = computeScore(input({ status: { value: "UNKNOWN", source: "none", recorded } }));
+  assert.deepEqual(again, live);
+  for (const recordedNone of [null, undefined]) {
+    assert.equal(computeScore(input({ status: { value: "UNKNOWN", source: "none", recorded: recordedNone } })).components.operatingStatus.points, 0);
+  }
+  // A status recorded as unknown is a record too; a row without the component is not.
+  const unknown = computeScore(input({ status: { value: "UNKNOWN", source: "none" } }));
+  assert.equal(recordedStatus(unknown.components)?.points, 0);
+  const open = live.components.operatingStatus;
+  for (const raw of [null, undefined, "x", {}, { operatingStatus: {} }, { operatingStatus: { points: 10 } }]) assert.equal(recordedStatus(raw), null);
+  // Nor is one the scorer could not have written: it falls back to the dates rather than score on it.
+  for (const bad of [{ points: 25 }, { points: -5 }, { points: Number.NaN }, { points: 5 }, { source: undefined }, { source: "snotel" }, { basis: "not recorded" }]) {
+    assert.equal(recordedStatus({ operatingStatus: { ...open, ...bad } }), null, JSON.stringify(bad));
+  }
+  for (const value of ["OPEN", "CLOSED_TODAY", "PRE_SEASON", "OFF_SEASON", "UNKNOWN"] as const) {
+    for (const source of ["operator", "profile", "none"] as const) {
+      const { components } = computeScore(input({ status: { value, source } }));
+      assert.deepEqual(recordedStatus(JSON.parse(JSON.stringify(components))), components.operatingStatus);
+    }
+  }
+});
 
 test("parseStoredComponents rebuilds every id from jsonb and fills gaps as empty", () => {
   const r = computeScore(input());

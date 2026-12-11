@@ -481,12 +481,12 @@ export const ScoreComponentsSchema = z
   });
 
 const SCORE_CAP_DOC =
-  "The limit that held a Snow Score below what its components add to. One limit exists: a base under 12 in holds the score at 54, the top of fair.";
+  "The limit that held a Snow Score below what its components add to. One limit exists: a base under 12 in holds the score at 54 (the top of fair) at most.";
 export const ScoreCapSchema = z
   .object({
     max: z.number().int().min(0).max(100).describe("The limit, and so the score."),
     uncapped: z.number().int().min(0).max(100).describe("What the components add to without the limit."),
-    reason: z.string().describe("Why, as a clause to quote: \"the base is under 12 in.\""),
+    reason: z.string().describe("Why, as a clause to quote: \"the base is under 12 in.\", or \"the weather model puts the base under 12 in.\" where the depth is modelled."),
   })
   .describe(SCORE_CAP_DOC)
   .register(publicApiRegistry, { id: "ScoreCap", description: SCORE_CAP_DOC });
@@ -498,7 +498,7 @@ export const ResortScoreSchema = z
     rating: ConditionRatingSchema.describe("The score's four-tier label: great ≥ 75, good ≥ 55, fair ≥ 35, else poor. A different system from the conditions `rating`; the two may disagree. On today's score this is the word peakcam.io leads with for the resort (`headline`)."),
     tagline: z.string().describe("Dated sentence to quote: the score, its rating and the components strongest first."),
     components: ScoreComponentsSchema,
-    cap: ScoreCapSchema.nullable().describe("Set when the thin-base limit lowered this score; null when the score is the plain sum of its components."),
+    cap: ScoreCapSchema.nullable().optional().describe("Set when the thin-base limit lowered this score; null when the score is the plain sum of its components."),
     scoredBy: z.literal("algorithmic").describe("Always `algorithmic`: a fixed function of measured and modelled inputs, never an editorial call."),
     version: z.string().describe("Formula version, e.g. `score-v2`; a change re-scores the history."),
   })

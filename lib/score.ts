@@ -83,6 +83,8 @@ export const THIN_BASE_IN = RATING_THRESHOLDS.fair.earlySeasonMinDepth;
 export const THIN_BASE_MAX_SCORE = SCORE_RATING_LADDER.good - 1;
 /** Why a score was held, as a clause: "held there because …". */
 export const THIN_BASE_REASON = `the base is under ${THIN_BASE_IN} in.`;
+/** The same, where the depth is the weather model's and not a measurement of the resort's base. */
+export const THIN_BASE_MODEL_REASON = `the weather model puts the base under ${THIN_BASE_IN} in.`;
 
 export type ScoreSource = "snotel" | "model" | "operator" | "profile" | "derived" | "none";
 /** Where a snow report's numbers come from, as the depth and recent-snow components label them. */
@@ -137,6 +139,12 @@ export interface ScoreInput {
   status: {
     value: ResortStatus;
     source: "operator" | "profile" | "none";
+    /**
+     * The component the day was scored with at the time (recordedStatus),
+     * when a past day is scored again. It wins over `value`: the lift feed is
+     * an observation of its own day and cannot be read afterwards.
+     */
+    recorded?: ScoreComponent | null;
   };
 }
 
@@ -352,6 +360,7 @@ export function snowQualityComponent(q: ScoreInput["quality"], r: ScoreInput["re
 }
 
 export function statusComponent(s: ScoreInput["status"]): ScoreComponent {
+  if (s.recorded) return s.recorded;
   const max = SCORE_WEIGHTS.operatingStatus;
   const sourceWord = s.source === "operator" ? "operator feed or confirmed date" : s.source === "profile" ? "projected date" : "nothing on file";
   return { points: STATUS_POINTS[s.value], max, basis: `${STATUS_WORD[s.value]} (${sourceWord})`, source: s.source };
@@ -383,7 +392,7 @@ export interface ScoreCap {
   max: number;
   /** What the components add to without it. */
   uncapped: number;
-  /** A clause: "the base is under 12 in." */
+  /** A clause: "the base is under 12 in.", or THIN_BASE_MODEL_REASON for a modelled depth. */
   reason: string;
 }
 
@@ -395,7 +404,8 @@ export interface ScoreCap {
  */
 export function scoreCap(score: number, components: ScoreComponents): ScoreCap | null {
   const uncapped = componentTotal(components);
-  return score === THIN_BASE_MAX_SCORE && uncapped > score ? { max: THIN_BASE_MAX_SCORE, uncapped, reason: THIN_BASE_REASON } : null;
+  if (score !== THIN_BASE_MAX_SCORE || uncapped <= score) return null;
+  return { max: THIN_BASE_MAX_SCORE, uncapped, reason: components.depthVsNormal.source === "model" ? THIN_BASE_MODEL_REASON : THIN_BASE_REASON };
 }
 
 export function computeScore(input: ScoreInput): ScoreResult {
@@ -559,6 +569,17 @@ export function parseStoredComponents(raw: unknown): ScoreComponents {
     };
   }
   return out;
+}
+
+/** The operating-status component a stored `resort_scores.components` carries, or null when it is not one statusComponent() could have written. */
+export function recordedStatus(raw: unknown): ScoreComponent | null {
+  const c = parseStoredComponents(raw).operatingStatus;
+  const statuses = Object.keys(STATUS_POINTS) as ResortStatus[];
+  const known = statuses.some((value) => (["operator", "profile", "none"] as const).some((source) => {
+    const s = statusComponent({ value, source });
+    return s.points === c.points && s.basis === c.basis && s.source === c.source;
+  }));
+  return known ? c : null;
 }
 
 function isSource(v: unknown): v is ScoreSource {

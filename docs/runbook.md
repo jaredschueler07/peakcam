@@ -817,7 +817,7 @@ curl -s https://www.peakcam.io/api/v1/resorts | jq '[.resorts[].headline] | {sno
 
 | Job | What it does | Schedule | Notes |
 | --- | --- | --- | --- |
-| `com.peakcam.score-sync` (`npm run score-sync`) | Per resort: the newest `snow_reports` row of the day (publishable % of normal, 24/48 h, tags), `snowpack_daily` back 14 days (7-day new-snow sum, days since a ≥ 1 in day, 3-day high), the summit (else base) forecast runs issued that day blended with `lib/forecast/blend.ts` (7-day total, model count, first-day high for model resorts), `deriveStatus` over `resort_openings` + `latest_operator_status` (today only; past days rest on the dates) → `computeScore` → upsert `resort_scores` | 07:45 and 19:45 local | ~4 PostgREST reads per resort, 150 ms apart, ≈ 2 min for 148 resorts. `--dry-run` reads with the anon key and writes nothing; `--resort slug`; `--backfill N` scores the N days ending today (one set of reads per resort, N rows). Exit 1 only when every resort failed. |
+| `com.peakcam.score-sync` (`npm run score-sync`) | Per resort: the newest `snow_reports` row of the day (publishable % of normal, 24/48 h, tags), `snowpack_daily` back 14 days (7-day new-snow sum, days since a ≥ 1 in day, 3-day high), the summit (else base) forecast runs issued that day blended with `lib/forecast/blend.ts` (7-day total, model count, first-day high for model resorts), `deriveStatus` over `resort_openings` + `latest_operator_status` (today only; a past day keeps the status its stored row recorded, and rests on the dates when it has no row) → `computeScore` → upsert `resort_scores` | 07:45 and 19:45 local | ~4 PostgREST reads per resort, 150 ms apart, ≈ 2 min for 148 resorts. `--dry-run` reads with the anon key and writes nothing; `--resort slug`; `--backfill N` scores the N days ending today (one set of reads per resort, N rows). Exit 1 only when every resort failed. |
 
 Deploy on the mini (user `maestro_admin`, checkout `/Users/maestro_admin/peakcam/peakcam`),
 after the merge has reached `main` and `git pull` there:
@@ -847,20 +847,23 @@ curl -s https://www.peakcam.io/ | grep -o 'data-testid="featured-score-sentence"
 
 **`score-v2` (2026-12-10): the thin-base limit.** A report with a known base under 12 in (`THIN_BASE_IN`, the
 conditions engine's `fair.earlySeasonMinDepth`) scores 54 at most (`THIN_BASE_MAX_SCORE`, the top of fair).
-Before it, Whistler Blackcomb read 55 "good" on 2 in and Aspen Mountain 61 "good" on 11 in. Every other score is the
-v1 number. Over the 45 days to 2026-12-10 it would have moved 81 of the 800 scores at good or better, at most
+Before it, Whistler Blackcomb read 55 "good" on 2 in (the weather model's figure) and Aspen Mountain 61 "good" on
+11 in. The formula changes no other score. Over the 45 days to 2026-12-10 it would have moved 81 of the 800 scores at good or better, at most
 six resorts on one day. A row is capped when it is written, so after the merge the mini has to pull and re-score;
 until then the site shows v1 scores under a v2 label:
 
 ```bash
-ssh mini 'zsh -l -c "cd /Users/maestro_admin/peakcam/peakcam && git pull --ff-only && npx tsx scripts/score-sync.ts --dry-run --resort aspen-mountain | tail -3"'   # v2; never above 54 while the base is under 12 in
+ssh mini 'zsh -l -c "cd /Users/maestro_admin/peakcam/peakcam && git pull --ff-only && npx tsx scripts/score-sync.ts --dry-run --resort aspen-mountain | tail -5"'   # the first line says score-v2; a 54 whose points add to more was held by the limit
 ssh mini 'zsh -l -c "cd /Users/maestro_admin/peakcam/peakcam && npx tsx scripts/score-sync.ts --backfill 30 | tail -3"'                                        # rewrites the 30-day window for every resort
-curl -s https://www.peakcam.io/api/v1/resorts/aspen-mountain/score-components | jq '.today | {score, rating, cap, tagline}'
+curl -s https://www.peakcam.io/api/v1/resorts/aspen-mountain/score-components | jq '.today | {score, rating, cap, tagline}'   # allow 15 min after the write, then ask twice: the first reply can be the cached one
 ```
 
-The backfill reads past days' operating status from the dates, not the lift feed, so a past day can also move
-by the 5 or 10 status points. Skipping it is safe: today's row is right from the next scheduled run, and only the
-sparkline keeps the old numbers for up to 30 days.
+The backfill keeps each past day's operating status as its stored row recorded it, because the lift feed cannot be
+read afterwards. (Re-deriving it from the dates would have moved about 840 past rows in the 30 days to 2026-12-10,
+against about 60 that the limit moves.) So a corrected opening date does not reach days already scored. The snow
+report and the forecast are read again, and a past day takes its last ones, which can be newer than what the 19:45
+run saw: expect small shifts on a few days. Skipping the backfill is safe: today's row is right from the next
+scheduled run, and only the sparkline and the API's `history` keep the old numbers for up to 30 days.
 
 Re-scoring after a formula change: bump `SCORE_VERSION` in `lib/score.ts`, merge, then
 `npx tsx scripts/score-sync.ts --backfill 30` on the mini rewrites the window (the upsert

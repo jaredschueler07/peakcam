@@ -12,7 +12,7 @@ import Link from "next/link";
 import type { ConditionRating } from "@/lib/types";
 import type { ResortScoreHistoryPublic } from "@/lib/public-api/schema";
 import { SCORE_COMPONENT_IDS, SCORE_COMPONENT_LABELS } from "@/lib/score";
-import { SNOW_SCORE_LABEL, scoreVsConditionsNote, snowScoreTitle } from "@/lib/rating-labels";
+import { SNOW_SCORE_LABEL, limitExplainsGap, scoreVsConditionsNote, snowScoreTitle } from "@/lib/rating-labels";
 
 const RING_STROKE: Record<ConditionRating, string> = {
   great: "text-great",
@@ -173,11 +173,11 @@ export function ScoreCard({ doc, resortName, conditionsRating = null }: ScoreCar
           </p>
           {conditionsRating && (
             <p className="mt-2 text-[12px] leading-snug text-bark-dk" data-testid="score-vs-conditions">
-              {scoreVsConditionsNote(conditionsRating, today.rating)}
+              {scoreVsConditionsNote(conditionsRating, today.rating, today.cap)}
               {conditionsRating !== today.rating && (
                 <>
                   {" "}
-                  <Link href="/methodology#headline" className="underline underline-offset-2 hover:text-ink">
+                  <Link href={limitExplainsGap(conditionsRating, today.cap) ? "/methodology#score" : "/methodology#headline"} className="underline underline-offset-2 hover:text-ink">
                     How the two differ
                   </Link>
                   .

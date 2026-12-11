@@ -321,6 +321,14 @@ test("the card always says what today's snow report rates on its own, and explai
   const below = scoreCardNote(scoreDoc("fair", 44), "great");
   assert.ok(below?.text.startsWith("Today's snow report on its own rates Great. That is the conditions rating "), below?.text);
 
+  // A storm on a thin base: the limit is the reason, and the link goes to the paragraph about it.
+  const stormDoc = scoreDoc("fair", 54);
+  stormDoc.today!.cap = { max: 54, uncapped: 88, reason: "the base is under 12 in." };
+  const storm = scoreCardNote(stormDoc, "great");
+  assert.match(storm?.text ?? "", /the Snow Score stops at 54 because the base is under 12 in\. How the two differ \.$/);
+  assert.match(storm!.html, /href="\/methodology#score"/);
+  assert.match(scoreCardNote(stormDoc, "poor")!.html, /href="\/methodology#headline"/);
+
   // The same word in both systems: the short line, and nothing to explain.
   for (const rating of ["great", "good", "fair", "poor"] as ConditionRating[]) {
     const same = scoreCardNote(scoreDoc(rating, 50), rating);

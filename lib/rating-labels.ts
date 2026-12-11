@@ -49,14 +49,27 @@ export function conditionsTitle(rating: string): string {
 }
 
 /**
+ * True when a limit held the score on a day the conditions rating calls great:
+ * the limit, not the score's other inputs, is the difference. Great is the one
+ * tier new snow reaches on any base (RATING_RULE_COPY); good needs a deep one.
+ */
+export function limitExplainsGap<T>(conditionsRating: string, cap: T | null | undefined): cap is T {
+  return cap != null && conditionsRating === "great";
+}
+
+/**
  * The Snow Score card's line about the other rating, on the card whenever the
  * resort is in season: what today's snow report rates on its own. When that
  * word is not the score's, the line goes on to name the rating and say why
- * two labels on one page can differ.
+ * two labels on one page can differ. `cap` is the limit that held the score
+ * (lib/score.ts scoreCap): beside a great conditions rating it is the reason.
  */
-export function scoreVsConditionsNote(conditionsRating: string, scoreRating: string): string {
+export function scoreVsConditionsNote(conditionsRating: string, scoreRating: string, cap?: { max: number; reason: string } | null): string {
   const word = ratingWord(conditionsRating);
   if (conditionsRating === scoreRating) return `Today's snow report on its own also rates ${word}.`;
+  if (limitExplainsGap(conditionsRating, cap)) {
+    return `Today's snow report on its own rates ${word}. That is the conditions rating, which new snow can lift on a thin base; the ${SNOW_SCORE_LABEL} stops at ${cap.max} because ${cap.reason}`;
+  }
   return `Today's snow report on its own rates ${word}. That is the conditions rating (new snow, base depth, percent of normal); the ${SNOW_SCORE_LABEL} also counts the last 7 days of snow, the 7-day forecast and whether the lifts are turning, so the two can differ.`;
 }
 

@@ -9,7 +9,8 @@
  * `snowpack_daily` rows (7-day new snow, days since snow, 3-day high), the
  * stored multi-model forecast runs issued that day (`forecast_runs` +
  * `forecast_daily`, blended with lib/forecast/blend.ts) and the P6 derived
- * operating status from `resort_openings` and `latest_operator_status` —
+ * operating status from `resort_openings` and `latest_operator_status`, or
+ * for a past day the status its stored row was scored with —
  * runs the pure lib/score.ts and upserts one `resort_scores` row per resort
  * per day (idempotent on (resort_id, date)).
  *
@@ -37,7 +38,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { SCORED_BY, SCORE_VERSION, buildScoreInput, computeScore, type ScoreDailyRow, type ScoreReportRow, type ScoreResult } from "../lib/score.js";
+import { SCORED_BY, SCORE_VERSION, buildScoreInput, computeScore, recordedStatus, type ScoreComponent, type ScoreDailyRow, type ScoreReportRow, type ScoreResult } from "../lib/score.js";
 import { deriveStatus, type OperatorReport } from "../lib/conditions-contract.js";
 import type { OperatorReading } from "../lib/operator-day.js";
 import { resortTimeZone } from "../lib/resort-timezone.js";
@@ -282,6 +283,15 @@ async function fetchRuns(resortId: string, since: string): Promise<StoredRun[]> 
   return assembleStoredRuns(picked, daily);
 }
 
+/** The operating status each stored day was scored with, so a backfill keeps what the lift feed showed then. */
+async function fetchRecordedStatus(resortId: string, since: string): Promise<Map<string, ScoreComponent>> {
+  const rows = (await fetchPagedSoft<{ date: string; components: unknown }>(`resort_scores?resort_id=eq.${resortId}&date=gte.${since}&select=date,components&order=date.asc`)) ?? [];
+  return new Map(rows.flatMap((r) => {
+    const status = recordedStatus(r.components);
+    return status ? [[r.date, status] as const] : [];
+  }));
+}
+
 async function writeScores(resortId: string, results: ScoreResult[]): Promise<void> {
   const rows = results.map((r) => ({
     resort_id: resortId,
@@ -400,13 +410,19 @@ async function main(): Promise<void> {
   for (const resort of resorts) {
     try {
       const hasStation = Boolean(resort.snotel_station_id);
-      const [reports, daily, runs] = await Promise.all([fetchReports(resort.id, since), fetchDaily(resort, since), fetchRuns(resort.id, since)]);
+      const [reports, daily, runs, recorded] = await Promise.all([
+        fetchReports(resort.id, since),
+        fetchDaily(resort, since),
+        fetchRuns(resort.id, since),
+        days.length > 1 ? fetchRecordedStatus(resort.id, since) : new Map<string, ScoreComponent>(),
+      ]);
       const dailyTyped = dailyRows(daily);
       const opening = openings.get(resort.id) ?? null;
       const hemisphere = resort.lat < 0 ? "south" : "north";
       const results: ScoreResult[] = [];
       for (const day of days) {
-        // The operator feed is an observation of now, so only today's row reads it; past days rest on the dates.
+        // The operator feed is an observation of now, so only today's row reads it. A past day keeps the status
+        // its stored row recorded; one with no row rests on the dates.
         const status = deriveStatus({ opening, hemisphere, localDate: day, operator: day === today ? operatorReport(operators.get(resort.id), operatorReadings.get(resort.id)) : null, now: day === today ? now : new Date(`${day}T23:59:59Z`), timeZone: resortTimeZone(resort) });
         const input = buildScoreInput({
           date: day,
@@ -414,7 +430,7 @@ async function main(): Promise<void> {
           report: reportForDay(reports, day, hasStation),
           daily: dailyTyped,
           forecast: forecastForDay(runs, day),
-          status: { value: status.status, source: status.source === "operator" ? "operator" : status.source === "profile" ? "profile" : "none" },
+          status: { value: status.status, source: status.source === "operator" ? "operator" : status.source === "profile" ? "profile" : "none", recorded: day === today ? null : recorded.get(day) },
         });
         results.push(computeScore(input));
       }
