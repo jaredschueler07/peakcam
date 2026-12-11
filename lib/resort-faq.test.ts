@@ -147,6 +147,9 @@ test("a fully described resort gets every identity question plus the operational
   // superseded "right now" one.
   assert.ok(questions.includes("Does Alta Ski Area have live webcams?"));
   assert.ok(questions.includes("Where does Alta Ski Area's snow data come from?"));
+  // The rating user reports can move is the conditions rating, by its name everywhere else on the page.
+  assert.match(by["Where does Alta Ski Area's snow data come from?"], /they can move the conditions rating by one tier — they never change the depth number\./);
+  for (const item of faq) assert.doesNotMatch(item.answer, /\bcondition rating\b/, item.question);
   assert.ok(!questions.some((q) => /have right now\?$/.test(q)));
 });
 
