@@ -124,6 +124,8 @@ test("/methodology#headline says which rating leads, when the other stands in, a
     assert.ok(html.includes(`id="${anchor}"`), `#${anchor} is gone`);
   }
   has(text, "The one it leads with is the Snow Score: one number from 0 to 100");
+  // The map opens on Base Depth, where a pin's colour is its depth; the clusters are what the headline colours in every mode.
+  has(text, "It sets the chip on a resort's card, the color of a cluster on the map and what the rating filters keep.");
   has(text, "The other is the conditions rating, which reads today's snow report alone.");
   // The captions and the demoted name are the ones the site prints (lib/rating-labels.ts).
   has(text, `“${conditionsTodayText("fair")},”`);

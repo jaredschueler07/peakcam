@@ -88,7 +88,7 @@ export default function MethodologyPage() {
           </a>
           : one number from 0 to 100 that counts today&apos;s snowpack, the last seven days of snow,
           the next seven days of forecast and whether the lifts are turning. It sets the chip on a
-          resort&apos;s card, the color of its map marker and what the rating filters keep. The
+          resort&apos;s card, the color of a cluster on the map and what the rating filters keep. The
           other is the{" "}
           <a href="#conditions" className="underline underline-offset-2 hover:text-ink">
             conditions rating

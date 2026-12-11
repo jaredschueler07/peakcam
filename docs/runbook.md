@@ -792,7 +792,7 @@ documents. The read path (`getLatestScoresIndex()`) treats the newest row at mos
 soft to `available: false` / `score: null` while the table is empty.
 
 **The site's headline rating depends on this job.** Since the 1.3.0 release the Snow Score is the one rating a
-card, a map marker, a rating filter and the API's `headline` lead with, and the conditions rating is the
+card, a map cluster, a rating filter and the API's `headline` lead with, and the conditions rating is the
 labelled fallback. What to expect when the job is late or stopped:
 
 - One or two missed runs: the newest row still leads, with its own date. Nothing on the page is wrong.
