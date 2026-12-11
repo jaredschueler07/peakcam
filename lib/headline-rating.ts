@@ -86,8 +86,9 @@ export function matchesHeadlineFilter(headline: HeadlineRating | null | undefine
  * own tiebreak (new snow, name) to decide.
  */
 export function compareHeadline(a: HeadlineRating | null | undefined, b: HeadlineRating | null | undefined): number {
-  const tier = (h: HeadlineRating | null | undefined) => (h ? TIER_RANK[h.rating] : 99);
-  const points = (h: HeadlineRating | null | undefined) => (h?.kind === "score" ? h.score : -1);
+  // Both guards keep the order total for a verdict somebody built by hand: an unknown word would make the difference NaN, which reads as "equal".
+  const tier = (h: HeadlineRating | null | undefined) => (h && isTier(h.rating) ? TIER_RANK[h.rating] : 99);
+  const points = (h: HeadlineRating | null | undefined) => (h?.kind === "score" && Number.isFinite(h.score) ? h.score : -1);
   return tier(a) - tier(b) || points(b) - points(a);
 }
 

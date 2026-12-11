@@ -91,6 +91,14 @@ test("without scores: rating first, then new snow, and nothing unless one pick i
   assert.deepEqual(pickFeatured([resort("fair", { cond_rating: "fair" }), resort("poor", { cond_rating: "poor" })], null, NOVEMBER), []);
 });
 
+test("the strip ranks on the numbers its chips print, and an index with no real entry is no index", () => {
+  const resorts = [resort("dry"), resort("deep", { snow_report: { new_snow_24h: 12 } })];
+  // Both chips print 60, so the new snow decides, not the hidden fraction.
+  assert.deepEqual(pickFeatured(resorts, { dry: { score: 60.4, rating: "good" }, deep: { score: 60.1, rating: "good" } }, NOVEMBER).map((r) => r.id), ["deep", "dry"]);
+  // headlineBasis() calls this "conditions", so the strip ranks on the conditions rating too.
+  assert.deepEqual(pickFeatured([resort("great", { cond_rating: "great" })], { great: undefined }, NOVEMBER).map((r) => r.id), ["great"]);
+});
+
 test("the input array is not reordered and the limit is honoured", () => {
   const resorts = [resort("a", { cond_rating: "fair" }), resort("b", { cond_rating: "great" }), resort("c", { cond_rating: "good" })];
   const before = resorts.map((r) => r.id);

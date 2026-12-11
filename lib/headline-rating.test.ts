@@ -166,6 +166,19 @@ test("compareHeadline is a consistent order", () => {
   assert.deepEqual([...shuffled].sort(compareHeadline), all);
 });
 
+test("compareHeadline keeps its order for a verdict headlineRating would not have built", () => {
+  const broken = (rating: string, score: number) => ({ kind: "score", rating, score, date: null, status: null }) as unknown as HeadlineRating;
+  for (const bad of [broken("epic", 50), broken("toString", 99)]) {
+    for (const good of [scored(90), unscored("great"), scored(0), unscored("poor")]) {
+      assert.ok(compareHeadline(bad, good) > 0, "an unknown word sorts with the resorts that have no verdict");
+      assert.ok(compareHeadline(good, bad) < 0);
+    }
+  }
+  // A number that is not one sorts after every real one in its tier.
+  assert.ok(compareHeadline(broken("good", Number.NaN), scored(55)) > 0);
+  assert.ok(compareHeadline(scored(55), broken("good", Number.NaN)) < 0);
+});
+
 test("with no scores the order is the conditions-rating order the Best sort had before", () => {
   // components/browse/BrowsePage.tsx before the Snow Score led: CONDITION_ORDER, unknown 99.
   const CONDITION_ORDER: Record<string, number> = { great: 0, good: 1, fair: 2, poor: 3 };
