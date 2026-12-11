@@ -204,6 +204,11 @@ test("a page is on the score basis once any resort has a score, and on condition
   for (const none of [null, undefined, {}, { a: null }, { a: undefined }]) assert.equal(headlineBasis(none), "conditions", JSON.stringify(none));
   assert.equal(headlineBasis({ "id-alta": { score: 72, rating: "good" } }), "score");
   assert.equal(headlineBasis({ a: null, b: { score: 0, rating: "poor" } }), "score");
+  // An entry headlineRating() would not lead with does not name the page's filters after the Snow Score.
+  for (const bad of [{ score: Number.NaN, rating: "great" }, { score: 80, rating: "epic" }, { score: 80, rating: null }, {}]) {
+    assert.equal(headlineBasis({ a: bad }), "conditions", JSON.stringify(bad));
+    assert.equal(headlineBasis({ a: bad, b: { score: 40, rating: "fair" } }), "score");
+  }
 });
 
 // ── conditionsOutranks ───────────────────────────────────────

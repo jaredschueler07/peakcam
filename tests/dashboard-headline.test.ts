@@ -10,7 +10,8 @@ import { createElement } from "react";
 import { DashboardWidget } from "../components/dashboard/DashboardWidget";
 import { dashboardScoresSince, resolveWidgets } from "../hooks/useDashboard";
 import type { HeadlineScoreInput } from "../lib/headline-rating";
-import type { ResolvedWidget, Resort, SnowReport, WidgetConfig } from "../lib/types";
+import { toHeadlineScore } from "../lib/headline-score-rows";
+import type { ResolvedWidget, Resort, ResortScoreRow, SnowReport, WidgetConfig } from "../lib/types";
 import { renderWithRouter } from "./helpers/render-with-router";
 
 process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://db.test";
@@ -108,7 +109,7 @@ test("the hook reads one light row per resort, newest first, inside the site's w
   const { resolved, calls } = await resolveAlta({ resort_scores: ok(row("2026-12-09", 81, "great"), row("2026-12-08", 44, "fair")) });
   assert.deepEqual(resolved.score, { date: "2026-12-09", score: 81, rating: "great" });
   assert.deepEqual(calls.resort_scores, [
-    ["select", "resort_id, date, score, rating"],
+    ["select", "resort_id, date, score, rating, depth_source:components->depthVsNormal->>source, recent_source:components->recentSnow7d->>source"],
     ["in", "resort_id", ["alta"]],
     ["gte", "date", "2026-12-06"],
     ["order", "date", { ascending: false }],
@@ -130,13 +131,29 @@ test("a failed score read costs the score and nothing else", async (t) => {
   assert.deepEqual(warned.mock.calls.map((call) => call.arguments), [["[PeakCam] Could not fetch dashboard scores:", "permission denied"]]);
 });
 
-test("a score with no snow report behind it is not a verdict", async (t) => {
-  const scores = { resort_scores: ok(row("2026-12-09", 12, "poor")) };
-  assert.equal((await resolveAlta({ ...scores, latest_snow_reports: ok() })).resolved.score, undefined);
-  // A failed snow read proves nothing about the report: the score stays.
-  t.mock.method(console, "warn", () => {});
-  const failed = { data: null, error: { message: "timeout" } };
-  assert.equal((await resolveAlta({ ...scores, latest_snow_reports: failed })).resolved.score?.score, 12);
+test("a score with no snow report behind it is not a verdict, even when an old report is on file", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: IN_SEASON });
+  const sources = (depth: string | null, recent: string | null) => ({ depth_source: depth, recent_source: recent });
+  const newest = { ...row("2026-12-09", 22, "poor"), ...sources("none", "none") };
+  // The snow report read still returns Alta's last row (BASE), as it does for a report too old for the score to count.
+  assert.equal((await resolveAlta({ resort_scores: ok(newest) })).resolved.score, undefined);
+  // Yesterday's score does not stand in for it: the server pages read the newest row only.
+  assert.equal((await resolveAlta({ resort_scores: ok(newest, { ...row("2026-12-08", 81, "great"), ...sources("snotel", "snotel") }) })).resolved.score, undefined);
+  // One measured half is a report; sources the row does not name prove nothing.
+  for (const kept of [sources("snotel", "none"), sources("none", "model"), sources(null, null)]) {
+    assert.equal((await resolveAlta({ resort_scores: ok({ ...newest, ...kept }) })).resolved.score?.score, 22);
+  }
+});
+
+test("the dashboard drops exactly the stored rows the server pages drop", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: IN_SEASON });
+  for (const depth of ["none", "snotel", "model"]) {
+    for (const recent of ["none", "snotel", "model"]) {
+      const stored = { ...row("2026-12-09", 40, "fair"), components: { depthVsNormal: { source: depth }, recentSnow7d: { source: recent } } } as unknown as ResortScoreRow;
+      const { resolved } = await resolveAlta({ resort_scores: ok({ ...row("2026-12-09", 40, "fair"), depth_source: depth, recent_source: recent }) });
+      assert.deepEqual(resolved.score ?? null, toHeadlineScore(stored), `${depth}/${recent}`);
+    }
+  }
 });
 
 test("a newest row with no rating word does not bring back an older day's score", async () => {

@@ -50,6 +50,24 @@ const TIER_RANK: Record<ConditionRating, number> = { great: 0, good: 1, fair: 2,
 const isTier = (value: unknown): value is ConditionRating => typeof value === "string" && Object.hasOwn(TIER_RANK, value);
 const isHeadlineStatus = (value: unknown): value is HeadlineStatus => value === "PRE_SEASON" || value === "OFF_SEASON";
 
+/** Whether a light score is a verdict: a finite number with one of the four words. */
+const isUsable = (score: unknown): score is HeadlineScoreInput & { rating: ConditionRating } => {
+  const light = score as Partial<HeadlineScoreInput> | null | undefined;
+  return light != null && typeof light.score === "number" && Number.isFinite(light.score) && isTier(light.rating);
+};
+
+/**
+ * True when a stored score was computed with no snow report: its depth and its
+ * recent-snow components both name "none" as their source. Such a score can
+ * earn forecast and status points only (30 at most), so it would read "poor
+ * snow" when it means "no data". One rule for the server pages
+ * (lib/headline-score-rows.ts) and the dashboard's own read
+ * (hooks/useDashboard.ts). Missing sources prove nothing: the score stands.
+ */
+export function scoredWithoutSnowReport(depthSource: unknown, recentSnowSource: unknown): boolean {
+  return depthSource === "none" && recentSnowSource === "none";
+}
+
 /**
  * The one verdict for a resort: its Snow Score when it has a usable one, else
  * its conditions rating, else null (nothing to show: the surface prints its
@@ -57,7 +75,7 @@ const isHeadlineStatus = (value: unknown): value is HeadlineStatus => value === 
  * the four tiers, is not usable.
  */
 export function headlineRating(resort: { cond_rating?: string | null }, score?: HeadlineScoreInput | null): HeadlineRating | null {
-  if (score && typeof score.score === "number" && Number.isFinite(score.score) && isTier(score.rating)) {
+  if (isUsable(score)) {
     return {
       kind: "score",
       rating: score.rating,
@@ -94,13 +112,13 @@ export function compareHeadline(a: HeadlineRating | null | undefined, b: Headlin
 
 /**
  * Which system a page's rating filters, "best" sort and their copy name: the
- * Snow Score once any resort has one, the conditions rating when the index is
- * missing or empty.
+ * Snow Score once any resort has a usable one, the conditions rating when the
+ * index is missing, empty or holds nothing headlineRating() would lead with.
  */
 export function headlineBasis(scores: Readonly<Record<string, unknown>> | null | undefined): HeadlineKind {
   if (!scores) return "conditions";
   for (const id in scores) {
-    if (Object.hasOwn(scores, id) && scores[id] != null) return "score";
+    if (Object.hasOwn(scores, id) && isUsable(scores[id])) return "score";
   }
   return "conditions";
 }

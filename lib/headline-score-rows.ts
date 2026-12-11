@@ -24,7 +24,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { ResortStatus } from "@/lib/conditions-contract";
-import type { HeadlineScoreIndex, HeadlineScoreInput, HeadlineStatus } from "@/lib/headline-rating";
+import { scoredWithoutSnowReport, type HeadlineScoreIndex, type HeadlineScoreInput, type HeadlineStatus } from "@/lib/headline-rating";
 import { STATUS_POINTS, scoreRating, statusComponent } from "@/lib/score";
 import type { ResortScoreRow } from "@/lib/types";
 
@@ -51,15 +51,10 @@ export function scoredStatus(row: Pick<ResortScoreRow, "components">): ResortSta
   return typeof basis === "string" ? (STATUS_BY_WORDS.get(statusWords(basis)) ?? null) : null;
 }
 
-/**
- * True when the row says it was scored with no snow report: the depth and the
- * recent-snow components both rest on nothing. A row that does not carry
- * those components at all proves nothing either way and keeps its score, as
- * it does on the resort page and in the API.
- */
-function scoredWithoutSnowReport(row: Pick<ResortScoreRow, "components">): boolean {
+/** A row that does not carry the two components at all proves nothing either way and keeps its score, as it does on the resort page and in the API. */
+function rowHasNoSnowReport(row: Pick<ResortScoreRow, "components">): boolean {
   const components = storedComponents(row);
-  return components.depthVsNormal?.source === "none" && components.recentSnow7d?.source === "none";
+  return scoredWithoutSnowReport(components.depthVsNormal?.source, components.recentSnow7d?.source);
 }
 
 /** The stored number: a number, or a numeric string. `Number()` alone reads null and "" as 0, which would invent a score. */
@@ -76,7 +71,7 @@ function storedNumber(value: unknown): number {
  */
 export function toHeadlineScore(row: ResortScoreRow): HeadlineScoreInput | null {
   const value = storedNumber(row.score);
-  if (!Number.isFinite(value) || scoredWithoutSnowReport(row)) return null;
+  if (!Number.isFinite(value) || rowHasNoSnowReport(row)) return null;
   const score = Math.max(0, Math.min(100, Math.round(value)));
   const counted = scoredStatus(row);
   const status: HeadlineStatus | null = counted === "PRE_SEASON" || counted === "OFF_SEASON" ? counted : null;

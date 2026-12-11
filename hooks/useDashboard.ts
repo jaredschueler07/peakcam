@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 import { withResolvedCamNames } from "@/lib/cam-name";
 import { subscribeFavoritesChanged } from "@/lib/favorites-events";
-import type { HeadlineScoreInput } from "@/lib/headline-rating";
+import { scoredWithoutSnowReport, type HeadlineScoreInput } from "@/lib/headline-rating";
 import {
   type WidgetConfig,
   type UserFavorite,
@@ -193,7 +193,8 @@ export async function resolveWidgets(
       // resort is its current score and a capped response only loses old days.
       supabase
         .from("resort_scores")
-        .select("resort_id, date, score, rating")
+        // The two sources say whether a snow report was behind the score; the whole breakdown is far larger and not needed.
+        .select("resort_id, date, score, rating, depth_source:components->depthVsNormal->>source, recent_source:components->recentSnow7d->>source")
         .in("resort_id", ids)
         .gte("date", dashboardScoresSince(new Date()))
         .order("date", { ascending: false }),
@@ -232,12 +233,16 @@ export async function resolveWidgets(
     if (scoresResult.error) {
       console.warn("[PeakCam] Could not fetch dashboard scores:", scoresResult.error.message);
     } else {
-      for (const row of (scoresResult.data ?? []) as Pick<ResortScoreRow, "resort_id" | "date" | "score" | "rating">[]) {
-        // A score with no snow report behind it means "no data", not "poor snow" (lib/headline-score-rows.ts makes
-        // the same cut from the score's components, which are not read here).
-        if (!snowResult.error && !snowByResort.has(row.resort_id)) continue;
+      type ScoreRow = Pick<ResortScoreRow, "resort_id" | "date" | "score" | "rating"> & { depth_source?: string | null; recent_source?: string | null };
+      const seen = new Set<string>();
+      for (const row of (scoresResult.data ?? []) as ScoreRow[]) {
+        // Only a resort's newest row counts. When that one is not a verdict the conditions rating leads, as on every
+        // other page; an older day's score does not stand in for it.
+        if (seen.has(row.resort_id)) continue;
+        seen.add(row.resort_id);
+        if (scoredWithoutSnowReport(row.depth_source, row.recent_source)) continue;
         // A row with no rating word is not a verdict either: lib/headline-rating.ts falls back to the conditions rating.
-        if (!scoreByResort.has(row.resort_id)) scoreByResort.set(row.resort_id, { date: row.date, score: row.score, rating: row.rating ?? "" });
+        scoreByResort.set(row.resort_id, { date: row.date, score: row.score, rating: row.rating ?? "" });
       }
     }
   }
