@@ -1,4 +1,4 @@
-import { test, beforeEach, afterEach } from "node:test";
+import { test, before, beforeEach, afterEach } from "node:test";
 import assert from "node:assert";
 import { readFileSync } from "node:fs";
 import {
@@ -67,6 +67,12 @@ function captureConsole() {
 }
 
 const ORIGINAL_KEY = process.env.RESEND_API_KEY;
+
+// Let Node emit pending loader warnings before tests intercept console.error.
+// On Node 26 the tsx deprecation otherwise lands during the first paced send.
+before(async () => {
+  await new Promise<void>((resolve) => setImmediate(resolve));
+});
 
 beforeEach(() => {
   process.env.RESEND_API_KEY = "re_test_key_1234567890";

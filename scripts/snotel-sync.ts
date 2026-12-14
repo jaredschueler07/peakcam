@@ -16,7 +16,6 @@
 
 import { hasCurrentSnowForecast } from "../lib/snow-forecast.js";
 import { getHourlyForecast } from "../lib/weather.js";
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,7 +30,6 @@ import {
 import {
   computeConditions,
   type ConditionsInput,
-  type UserConditionReport,
 } from "../lib/conditions-engine.js";
 
 // Single source of truth for the NWS snow heuristic + gridpoint resolution.
@@ -48,25 +46,15 @@ import {
 // IndexNow ping for the pages whose report changed in this run (end of main,
 // only when INDEXNOW_ENABLED=1). Pure module: importing it reads no env.
 import { pingIndexNow } from "./indexnow-ping.js";
+// The write side shared with scripts/model-sync.ts.
+import { createSnowReportWriter } from "../lib/snow-report-writer.js";
+import { loadEnv, sleep, supabaseHeaders } from "./rest-helpers.mjs";
 
 // ─── Load .env.local manually ────────────────────────────────────────────
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
-function loadEnv(filePath: string): void {
-  if (!fs.existsSync(filePath)) return;
-  const lines = fs.readFileSync(filePath, "utf-8").split("\n");
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq === -1) continue;
-    const key = trimmed.slice(0, eq).trim();
-    const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (key && !(key in process.env)) process.env[key] = val;
-  }
-}
 
 loadEnv(path.join(ROOT, ".env.local"));
 loadEnv(path.join(ROOT, ".env"));
@@ -81,11 +69,8 @@ if (!SUPABASE_URL || !SERVICE_KEY) {
   process.exit(1);
 }
 
-const supaHeaders = {
-  apikey: SERVICE_KEY,
-  Authorization: `Bearer ${SERVICE_KEY}`,
-  "Content-Type": "application/json",
-};
+const supaHeaders = supabaseHeaders(SERVICE_KEY, { json: true });
+const writer = createSnowReportWriter({ supabaseUrl: SUPABASE_URL, headers: supaHeaders });
 
 const SNOTEL_BASE = "https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1";
 
@@ -95,9 +80,6 @@ function fmtDate(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
 
 // ─── Types ────────────────────────────────────────────────────────────────
 
@@ -231,47 +213,6 @@ async function getPreviousDay(
   };
 }
 
-// ─── Step 4: Upsert to snowpack_daily ─────────────────────────────────────
-
-async function upsertSnowpackDaily(
-  resortId: string,
-  stationId: string,
-  date: string,
-  validated: ReturnType<typeof validateReading>,
-  newSnowIn: number | null,
-): Promise<void> {
-  const body = {
-    resort_id: resortId,
-    station_id: stationId,
-    date,
-    snow_depth_in: validated.snowDepthIn,
-    swe_in: validated.sweIn,
-    precip_accum_in: validated.precipAccumIn,
-    temp_obs_f: validated.tempObsF,
-    temp_max_f: validated.tempMaxF,
-    temp_min_f: validated.tempMinF,
-    qc_flag: validated.qcFlag,
-    // Daily new snow (migration 030): the same positive depth delta the
-    // report's new_snow_24h carries, so the season history and the report
-    // agree. Null when yesterday is not in the AWDB window.
-    new_snow_in: newSnowIn,
-  };
-
-  const resp = await fetch(`${SUPABASE_URL}/rest/v1/snowpack_daily`, {
-    method: "POST",
-    headers: {
-      ...supaHeaders,
-      Prefer: "resolution=merge-duplicates",
-    },
-    body: JSON.stringify(body),
-  });
-
-  if (!resp.ok) {
-    const text = await resp.text();
-    throw new Error(`snowpack_daily upsert failed (${resp.status}): ${text}`);
-  }
-}
-
 // ─── Step 5: Compute new snow deltas ──────────────────────────────────────
 
 function computeDeltas(days: ParsedDay[]): { newSnow24h: number; newSnow48h: number } {
@@ -312,19 +253,6 @@ async function fetchSweHistory(
   const rows: { swe_in: number | null }[] = await resp.json();
   // Returned newest-first, reverse to oldest-first
   return rows.map((r) => r.swe_in).reverse();
-}
-
-// ─── Step 7b: Fetch recent user conditions reports ───────────────────────
-
-async function fetchUserReports(
-  resortId: string,
-): Promise<UserConditionReport[]> {
-  const cutoff = new Date(Date.now() - 24 * 3600_000).toISOString();
-  const url =
-    `${SUPABASE_URL}/rest/v1/user_conditions?resort_id=eq.${resortId}&is_flagged=eq.false&created_at=gte.${cutoff}&select=snow_quality,visibility,wind,trail_conditions`;
-  const resp = await fetch(url, { headers: supaHeaders });
-  if (!resp.ok) return [];
-  return await resp.json();
 }
 
 // ─── Step 8: Fetch NWS forecast summary & Grid Data ────────────────────────
@@ -411,68 +339,6 @@ function getGridVal(layer: any): number | null {
   return layer.values[0].value;
 }
 
-// ─── Step 9: Insert snow_reports (append-only) ───────────────────────────
-
-async function insertSnowReport(
-  resortId: string,
-  latest: ParsedDay,
-  deltas: { newSnow24h: number; newSnow48h: number },
-  conditions: ReturnType<typeof computeConditions>,
-  snowingNow: boolean = false,
-): Promise<void> {
-  
-  // Combine tags and narrative into the single conditions string field
-  const conditionsString = `${conditions.tags.join(",")}||${conditions.narrative}`;
-
-  const body = {
-    resort_id: resortId,
-    base_depth: latest.snowDepthIn != null ? Math.round(latest.snowDepthIn) : null,
-    new_snow_24h: deltas.newSnow24h,
-    new_snow_48h: deltas.newSnow48h,
-    swe_in: latest.sweIn,
-    pct_of_normal: conditions.pctOfNormal,
-    trend_7d: conditions.trend7d,
-    outlook: conditions.outlook,
-    auto_cond_rating: conditions.condRating,
-    conditions: conditionsString,
-    snowing_now: snowingNow,
-    source: "snotel",
-    updated_at: new Date().toISOString(),
-  };
-
-  const resp = await fetch(`${SUPABASE_URL}/rest/v1/snow_reports`, {
-    method: "POST",
-    headers: supaHeaders,
-    body: JSON.stringify(body),
-  });
-
-  if (!resp.ok) {
-    const text = await resp.text();
-    throw new Error(`snow_reports insert failed (${resp.status}): ${text}`);
-  }
-}
-
-// ─── Step 10: Update resorts.cond_rating ──────────────────────────────────
-
-async function updateResortRating(
-  resortId: string,
-  condRating: string,
-): Promise<void> {
-  const resp = await fetch(
-    `${SUPABASE_URL}/rest/v1/resorts?id=eq.${resortId}`,
-    {
-      method: "PATCH",
-      headers: supaHeaders,
-      body: JSON.stringify({ cond_rating: condRating }),
-    },
-  );
-
-  if (!resp.ok) {
-    const text = await resp.text();
-    throw new Error(`resorts.cond_rating update failed (${resp.status}): ${text}`);
-  }
-}
-
 // ─── Main ─────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
@@ -529,13 +395,22 @@ async function main(): Promise<void> {
       const hasYesterday = days.length >= 2 && days[days.length - 2].snowDepthIn != null && latest.snowDepthIn != null;
 
       // 4e. Upsert to snowpack_daily
-      await upsertSnowpackDaily(
-        resort.id,
-        resort.snotel_station_id,
-        latest.date,
-        validated,
-        hasYesterday ? deltas.newSnow24h : null,
-      );
+      await writer.upsertSnowpackDaily({
+        resort_id: resort.id,
+        station_id: resort.snotel_station_id,
+        date: latest.date,
+        snow_depth_in: validated.snowDepthIn,
+        swe_in: validated.sweIn,
+        precip_accum_in: validated.precipAccumIn,
+        temp_obs_f: validated.tempObsF,
+        temp_max_f: validated.tempMaxF,
+        temp_min_f: validated.tempMinF,
+        qc_flag: validated.qcFlag,
+        // Daily new snow (migration 030): the same positive depth delta the
+        // report's new_snow_24h carries, so the season history and the report
+        // agree. Null when yesterday is not in the AWDB window.
+        new_snow_in: hasYesterday ? deltas.newSnow24h : null,
+      });
 
       // 4f. Lookup normals for today's day-of-water-year
       const dowy = dayOfWaterYear(new Date());
@@ -544,7 +419,7 @@ async function main(): Promise<void> {
       // 4g. Get 7-day SWE history + user reports
       const [sweHistory, userReports] = await Promise.all([
         fetchSweHistory(resort.id),
-        fetchUserReports(resort.id),
+        writer.fetchUserReports(resort.id),
       ]);
 
       // 4h. Fetch NWS forecast summary
@@ -585,10 +460,20 @@ async function main(): Promise<void> {
       const conditions = computeConditions(conditionsInput);
 
       // 4j. Insert into snow_reports (append-only)
-      await insertSnowReport(resort.id, latest, deltas, conditions, forecast.snowingNow);
+      await writer.insertSnowReport({
+        resortId: resort.id,
+        source: "snotel",
+        baseDepthIn: latest.snowDepthIn,
+        newSnow24hIn: deltas.newSnow24h,
+        newSnow48hIn: deltas.newSnow48h,
+        sweIn: latest.sweIn,
+        pctOfNormal: conditions.pctOfNormal,
+        conditions,
+        snowingNow: forecast.snowingNow,
+      });
 
       // 4k. Update resorts.cond_rating
-      await updateResortRating(resort.id, conditions.condRating);
+      await writer.updateResortRating(resort.id, conditions.condRating);
       changedResorts.push({ slug: resort.slug, state: resort.state });
 
       // Log per-resort status

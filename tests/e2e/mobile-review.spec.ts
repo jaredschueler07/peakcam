@@ -44,11 +44,17 @@ test.describe("mobile layout and navigation", () => {
   test("public alerts signup opens without a management token", async ({ page }) => {
     const response = await page.goto("/alerts");
     expect(response?.status()).toBe(200);
-    await page.getByRole("button", { name: "Get powder alerts", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Get powder alerts" });
-    await expect(dialog).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(dialog).toHaveCount(0);
+    const search = page.getByRole("textbox", { name: "Search resorts" });
+    await search.fill("Breckenridge");
+    const resort = page.getByRole("button", { name: /Breckenridge/i });
+    await resort.click();
+    await expect(resort).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: /^Continue/ }).click();
+    await expect(page.getByText("Alerts for 1 mountain")).toBeVisible();
+    await expect(page.getByRole("list", { name: "Selected mountains" })).toContainText("Breckenridge");
+    await page.getByRole("button", { name: "Change", exact: true }).click();
+    await expect(search).toBeEnabled();
+    await expect(resort.first()).toHaveAttribute("aria-pressed", "true");
   });
 
   test("password recovery sends the safe callback and handles completion without exposing account existence", async ({ page }) => {

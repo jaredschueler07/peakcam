@@ -67,24 +67,13 @@ import { detectFeedOpening, feedOpeningEvidence, type FeedOpeningOpening } from 
 import type { OperatorReading } from "../lib/operator-day.js";
 import { localDay, resortTimeZone } from "../lib/resort-timezone.js";
 import { SITE_URL } from "../lib/site.js";
+import { loadEnv, sleep, supabaseHeaders } from "./rest-helpers.mjs";
 
 // ─── Env ──────────────────────────────────────────────────────────────────
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
-function loadEnv(filePath: string): void {
-  if (!fs.existsSync(filePath)) return;
-  for (const line of fs.readFileSync(filePath, "utf-8").split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq === -1) continue;
-    const key = trimmed.slice(0, eq).trim();
-    const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (key && !(key in process.env)) process.env[key] = val;
-  }
-}
 loadEnv(path.join(ROOT, ".env.local"));
 loadEnv(path.join(ROOT, ".env"));
 
@@ -114,13 +103,8 @@ if (!DRY_RUN && (!SUPABASE_URL || !SERVICE_KEY)) {
   process.exit(1);
 }
 
-const writeHeaders = {
-  apikey: SERVICE_KEY ?? "",
-  Authorization: `Bearer ${SERVICE_KEY ?? ""}`,
-  "Content-Type": "application/json",
-};
+const writeHeaders = supabaseHeaders(SERVICE_KEY ?? "", { json: true });
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Pause between two operator requests (nearly every resort is its own host). */
 const PAUSE_MS = 500;
 
@@ -141,7 +125,7 @@ async function fetchResorts(): Promise<ResortRow[]> {
   if (SUPABASE_URL && key) {
     let url = `${SUPABASE_URL}/rest/v1/resorts?select=id,slug,name,state,country,lat,lng&is_active=eq.true&order=slug`;
     if (ONLY_SLUG) url += `&slug=eq.${encodeURIComponent(ONLY_SLUG)}`;
-    const res = await fetch(url, { headers: { apikey: key, Authorization: `Bearer ${key}` } });
+    const res = await fetch(url, { headers: supabaseHeaders(key) });
     if (!res.ok) throw new Error(`Supabase resorts fetch failed: ${res.status}`);
     return (await res.json()) as ResortRow[];
   }
@@ -196,8 +180,7 @@ interface StoredReading {
 }
 
 function readHeaders(): Record<string, string> {
-  const key = SERVICE_KEY ?? ANON_KEY ?? "";
-  return { apikey: key, Authorization: `Bearer ${key}` };
+  return supabaseHeaders(SERVICE_KEY ?? ANON_KEY ?? "");
 }
 
 /** PostgREST's "column does not exist": migration 037 has not been applied. */

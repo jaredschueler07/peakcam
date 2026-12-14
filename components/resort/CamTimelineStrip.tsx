@@ -3,6 +3,7 @@
 import type { Cam } from "@/lib/types";
 import type { CamTimeline, CamTimelineFrame } from "@/lib/cam-timeline";
 import { camDisplayName } from "@/lib/cam-name";
+import { formatUtcDateTime } from "@/lib/format-date";
 import { useHydrated } from "@/lib/use-hydrated";
 
 /**
@@ -106,15 +107,6 @@ function formatInches(value: number | null): string {
   return `${Number.isInteger(value) ? value : value.toFixed(1)}″`;
 }
 
-const UTC_TIME = new Intl.DateTimeFormat("en-US", {
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  timeZone: "UTC",
-  timeZoneName: "short",
-});
-
 /**
  * Hydration-safe capture time: the page is server-rendered (UTC) and
  * ISR-cached, so the first paint shows the UTC time and the browser's zone
@@ -127,6 +119,6 @@ function FrameTime({ iso }: { iso: string }) {
   if (Number.isNaN(d.getTime())) return null;
   const label = hydrated
     ? d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
-    : UTC_TIME.format(d);
+    : formatUtcDateTime(d);
   return <time dateTime={iso}>{label}</time>;
 }

@@ -7,6 +7,7 @@ import { CamCaption, CamPlayer } from "@/components/cam/CamPlayer";
 import { CamLightbox } from "@/components/cam/CamLightbox";
 import { CamTimelineStrip } from "@/components/resort/CamTimelineStrip";
 import { camLive } from "@/lib/public-api/serialize";
+import { formatUtcDateTime } from "@/lib/format-date";
 import { useHydrated } from "@/lib/use-hydrated";
 
 interface Props {
@@ -60,8 +61,6 @@ export function WebcamGrid({ cams, resortSlug, resortName, resortUrl, timelines 
   );
 }
 
-const UTC_TIME = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" });
-
 /**
  * "Live · checked Oct 18, 6:02 AM UTC" — the same health rule as the public API's `cams[].live`.
  * A link-out is only ever probed as a web page (HTTP status), so it says what
@@ -81,7 +80,7 @@ function CamHealth({ cam }: { cam: Cam }) {
     checked && !Number.isNaN(checked.getTime())
       ? hydrated
         ? checked.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
-        : UTC_TIME.format(checked)
+        : formatUtcDateTime(checked)
       : null;
   return (
     <p className="mt-1 px-1 font-mono text-[11px] uppercase tracking-wider text-bark">

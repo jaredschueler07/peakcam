@@ -665,14 +665,26 @@ test("writes a run row around the run and delivers a verifiable signed webhook p
   }
 });
 
-test("a weather-model report still alerts, and the email and the webhook say it is an estimate", async () => {
+test("a weather-model report still alerts, and the email and the webhook say it is an estimate", () => checkSourceAlerts(false));
+test("a mid-batch Resend 429 retries only the refused alert", () => checkSourceAlerts(true));
+
+async function checkSourceAlerts(throttleSecond: boolean) {
   const restoreEnv = withTriggerEnv();
   const originalFetch = globalThis.fetch;
   const { GET } = await import("../../app/api/alerts/trigger/route");
   const secret = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
   const deliveries = new Map<string, string>();
   try {
-    const sent = captureMail();
+    const attempts: string[] = [];
+    const sent: SentMail[] = [];
+    setEmailClientForTests({ emails: { send: async (payload: SentMail) => {
+      attempts.push(payload.to);
+      if (throttleSecond && attempts.length === 2) {
+        return { data: null, error: { name: "rate_limit_exceeded", message: "slow down", statusCode: 429 } };
+      }
+      sent.push(payload);
+      return { data: { id: "test" }, error: null };
+    } } } as unknown as EmailClient);
     globalThis.fetch = async (input, init) => {
       const url = String(input);
       const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
@@ -712,6 +724,10 @@ test("a weather-model report still alerts, and the email and the webhook say it 
     assert.equal(response.status, 200);
     assert.equal(body.sent, 2, "a model estimate over the threshold still sends");
 
+    assert.equal(sent.length, 2);
+    const recipients = sent.map((mail) => mail.to);
+    assert.deepEqual(attempts, throttleSecond ? [...recipients, recipients[1]] : recipients);
+
     const model = sent.find((m) => m.to === "model@example.com")!;
     assert.equal(model.subject, 'About 10" of new snow at Shames Mountain (model estimate) — PeakCam');
     assert.match(model.html, /in 24h · model estimate/);
@@ -745,7 +761,7 @@ test("a weather-model report still alerts, and the email and the webhook say it 
     setEmailClientForTests(null);
     restoreEnv();
   }
-});
+}
 
 test("a view without the source column falls back to the old select and still alerts", async () => {
   const restoreEnv = withTriggerEnv();

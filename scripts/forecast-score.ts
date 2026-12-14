@@ -30,7 +30,6 @@
  * grading (or the other way round).
  */
 
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -50,26 +49,13 @@ import { assembleStoredRuns, type ForecastDailyRow, type ForecastRunRow, type St
 import { modelLabel, type ForecastPoint } from "../lib/forecast/open-meteo-models.js";
 import { resortTimeZone } from "../lib/resort-timezone.js";
 import { STATION_INDEX } from "../lib/stations.js";
-import { fetchPagedRest } from "./rest-helpers.mjs";
+import { fetchPagedRest, loadEnv, supabaseHeaders } from "./rest-helpers.mjs";
 
 // ─── Load .env.local manually ────────────────────────────────────────────
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
-function loadEnv(filePath: string): void {
-  if (!fs.existsSync(filePath)) return;
-  const lines = fs.readFileSync(filePath, "utf-8").split("\n");
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq === -1) continue;
-    const key = trimmed.slice(0, eq).trim();
-    const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (key && !(key in process.env)) process.env[key] = val;
-  }
-}
 
 loadEnv(path.join(ROOT, ".env.local"));
 loadEnv(path.join(ROOT, ".env"));
@@ -82,11 +68,7 @@ if (!SUPABASE_URL || !SERVICE_KEY) {
   process.exit(1);
 }
 
-const supaHeaders = {
-  apikey: SERVICE_KEY,
-  Authorization: `Bearer ${SERVICE_KEY}`,
-  "Content-Type": "application/json",
-};
+const supaHeaders = supabaseHeaders(SERVICE_KEY, { json: true });
 
 // ─── Parse args ────────────────────────────────────────────────────────────
 

@@ -24,6 +24,15 @@ export function formatUtcDate(iso: string): string {
   return UTC_DATE.format(d);
 }
 
+/** WebKit joins date and time with "at" where Node uses a comma.
+ * Keep the first render identical until the visitor's local time is available. */
+export function formatUtcDateTime(date: Date): string {
+  if (Number.isNaN(date.getTime())) return "";
+  const hour = date.getUTCHours();
+  const minute = String(date.getUTCMinutes()).padStart(2, "0");
+  return `${UTC_DATE.format(date)}, ${hour % 12 || 12}:${minute} ${hour < 12 ? "AM" : "PM"} UTC`;
+}
+
 /** "Sep 27, 9:52 AM" in the *browser's* zone — client-only (post-hydration). */
 export function formatLocalDateTime(iso: string): string {
   const d = new Date(iso);

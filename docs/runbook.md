@@ -596,7 +596,7 @@ was renamed or removed.
   `season.operatingStatus`, `season.statusBasis`, `season.openedOn`, `season.projectionPassed` and
   `operatingStatus` on the list rows come from `deriveSeasonState()`; see "Operator status" below.
 
-**Additive change, 2026-12-10** (`PUBLIC_API_VERSION` 1.3.0; the Snow Score is the site's headline rating).
+**Additive change, 2026-12-14** (`PUBLIC_API_VERSION` 1.3.0; the Snow Score is the site's headline rating).
 Nothing was renamed or removed, and `rating`, `snow.rating`, `score` and `recommendableToday` keep their
 values.
 
@@ -620,7 +620,7 @@ values.
 - The release date is written in `lib/public-api/llms-full.ts` ("Versioning and deprecation"). Change it
   there, in `agent-surface.test.ts` and above if the merge lands on another day.
 
-**Additive change, 2026-12-10** (`PUBLIC_API_VERSION` 1.4.0; the thin-base limit). `cap` (`{max, uncapped,
+**Additive change, 2026-12-14** (`PUBLIC_API_VERSION` 1.4.0; the thin-base limit). `cap` (`{max, uncapped,
 reason}` or null; schema file `score-cap.json`) on a resort's Snow Score, wherever the score carries its
 components. It is worked out on read (`scoreCap()` in `lib/score.ts`), so `resort_scores` keeps its shape. The
 values that move are the scores themselves: see "score-v2" under "Snow Score" below. Same date note as above.
@@ -845,7 +845,7 @@ curl -s https://www.peakcam.io/resorts/alta/index.md | grep '^Snow Score:'   # t
 curl -s https://www.peakcam.io/ | grep -o 'data-testid="featured-score-sentence"'
 ```
 
-**`score-v2` (2026-12-10): the thin-base limit.** A report with a known base under 12 in (`THIN_BASE_IN`, the
+**`score-v2` (2026-12-14): the thin-base limit.** A report with a known base under 12 in (`THIN_BASE_IN`, the
 conditions engine's `fair.earlySeasonMinDepth`) scores 54 at most (`THIN_BASE_MAX_SCORE`, the top of fair).
 Before it, Whistler Blackcomb read 55 "good" on 2 in (the weather model's figure) and Aspen Mountain 61 "good" on
 11 in. The formula changes no other score. Over the 45 days to 2026-12-10 it would have moved 81 of the 800 scores at good or better, at most

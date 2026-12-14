@@ -35,7 +35,6 @@
  * that serves these rows carries the credit (lib/public-api/forecast.ts).
  */
 
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -53,25 +52,13 @@ import { retryDelayMs, withOpenMeteoRetry } from "../lib/open-meteo-retry.js";
 import { issueHour, type ForecastRunRow } from "../lib/forecast/store.js";
 import { pageParams, readAllPages } from "../lib/paged-read.js";
 import { DELETE_AFTER_DAYS, PRUNE_BEFORE_UTC_HOUR, THIN_AFTER_DAYS, isPruneRun, selectRunsToDelete } from "../lib/forecast/retention.js";
+import { loadEnv, sleep, supabaseHeaders } from "./rest-helpers.mjs";
 
 // ─── Load .env.local manually ────────────────────────────────────────────
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
-function loadEnv(filePath: string): void {
-  if (!fs.existsSync(filePath)) return;
-  const lines = fs.readFileSync(filePath, "utf-8").split("\n");
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq === -1) continue;
-    const key = trimmed.slice(0, eq).trim();
-    const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (key && !(key in process.env)) process.env[key] = val;
-  }
-}
 
 loadEnv(path.join(ROOT, ".env.local"));
 loadEnv(path.join(ROOT, ".env"));
@@ -102,8 +89,8 @@ if (!SUPABASE_URL || !READ_KEY || (!dryRun && !SERVICE_KEY)) {
   process.exit(1);
 }
 
-const readHeaders = { apikey: READ_KEY, Authorization: `Bearer ${READ_KEY}` };
-const writeHeaders = { apikey: SERVICE_KEY ?? "", Authorization: `Bearer ${SERVICE_KEY ?? ""}`, "Content-Type": "application/json" };
+const readHeaders = supabaseHeaders(READ_KEY);
+const writeHeaders = supabaseHeaders(SERVICE_KEY ?? "", { json: true });
 
 // ─── Constants ────────────────────────────────────────────────────────────
 
@@ -117,9 +104,6 @@ const CALL_GAP_MS = 150;
 const END_PASS_WAIT_MS = 90_000;
 const DELETE_CHUNK = 100;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
 
 // ─── Types ────────────────────────────────────────────────────────────────
 

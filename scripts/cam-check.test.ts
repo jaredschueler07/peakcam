@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { evaluate, overallStatus, parseMini, toMarkdown, type Facts } from "./cam-check";
+import { dbFacts, evaluate, overallStatus, parseMini, toMarkdown, type Facts } from "./cam-check";
 
 const MINI_OUT = `@@NOW 1760565000
 @@GIT 0837a84
@@ -107,4 +107,26 @@ test("parseMini reads archive-enabled stills summary and archived-only runs are 
   assert.deepEqual(m.stillsLastRun, { stored: 0, archived: 240, keepers: 12, blank: 0, failed: 3 });
   const alerts = evaluate(facts({ mini: m }));
   assert.equal(alerts.some((a) => a.code === "capture_all_failed"), false);
+});
+
+test("inactive auto-disabled cameras count toward outages but never toward active stills", async (t) => {
+  const env = process.env;
+  t.after(() => { process.env = env; });
+  process.env = { ...env, NEXT_PUBLIC_SUPABASE_URL: "https://db.test", NEXT_PUBLIC_SUPABASE_ANON_KEY: "fixture" };
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/resorts")) return Response.json([]);
+    assert.equal(url.pathname, "/rest/v1/cams");
+    assert.equal(url.searchParams.get("or"), "(is_active.eq.true,auto_disabled.eq.true)");
+    return Response.json([
+      { is_active: true, auto_disabled: false, consecutive_failures: 3 },
+      { is_active: false, auto_disabled: true, still_url: "old.jpg", still_captured_at: "2026-01-01T00:00:00Z" },
+    ]);
+  });
+  const facts = await dbFacts();
+  assert.equal(facts.ok, true, facts.error);
+  assert.equal(facts.camsActive, 1);
+  assert.equal(facts.autoDisabled, 1);
+  assert.equal(facts.stills, 0);
+  assert.equal(facts.failing3plus, 1);
 });

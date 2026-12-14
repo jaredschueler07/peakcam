@@ -28,27 +28,15 @@
  * SITE_URL overrides the target (default https://www.peakcam.io).
  */
 
-import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { loadEnv, supabaseHeaders } from "./rest-helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
-function loadEnv(file) {
-  if (!fs.existsSync(file)) return;
-  for (const line of fs.readFileSync(file, "utf-8").split("\n")) {
-    const t = line.trim();
-    if (!t || t.startsWith("#")) continue;
-    const eq = t.indexOf("=");
-    if (eq === -1) continue;
-    const k = t.slice(0, eq).trim();
-    const v = t.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (k && !(k in process.env)) process.env[k] = v;
-  }
-}
 loadEnv(path.join(ROOT, ".env.local"));
 
 const SITE = process.env.SITE_URL || "https://www.peakcam.io";
@@ -242,7 +230,7 @@ if (!SUPABASE_URL || !SUPABASE_ANON) {
 }
 const resortLookup = await j(
   `${SUPABASE_URL}/rest/v1/resorts?slug=eq.${encodeURIComponent(args["resort-slug"])}&select=id,name&is_active=eq.true`,
-  { headers: { apikey: SUPABASE_ANON, Authorization: `Bearer ${SUPABASE_ANON}` } }
+  { headers: supabaseHeaders(SUPABASE_ANON) }
 );
 if (resortLookup.status !== 200 || !Array.isArray(resortLookup.body) || resortLookup.body.length === 0) {
   console.error("  Could not resolve resort slug:", resortLookup.status, resortLookup.body);

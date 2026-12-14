@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert";
-import { formatUtcDate, formatLocalDateTime, timeAgo } from "./format-date";
+import { formatUtcDate, formatUtcDateTime, formatLocalDateTime, timeAgo } from "./format-date";
 
 test("formatUtcDate is timezone-independent (safe for SSR + hydration)", () => {
   // 23:30 UTC on Sep 27 is already Sep 28 in UTC+2 — a local formatter would
@@ -25,4 +25,11 @@ test("timeAgo is a pure function of (iso, now)", () => {
   assert.strictEqual(timeAgo("2026-09-27T09:00:00.000Z", now), "3h ago");
   assert.strictEqual(timeAgo("2026-09-25T12:00:00.000Z", now), "2d ago");
   assert.strictEqual(timeAgo("nope", now), "");
+});
+
+test("UTC camera timestamps use the same separators on Node and WebKit", () => {
+  assert.equal(formatUtcDateTime(new Date("2026-12-14T17:26:34Z")), "Dec 14, 5:26 PM UTC");
+  assert.equal(formatUtcDateTime(new Date("2026-12-14T18:05:00-06:00")), "Dec 15, 12:05 AM UTC");
+  assert.equal(formatUtcDateTime(new Date("2026-12-14T12:00:00Z")), "Dec 14, 12:00 PM UTC");
+  assert.equal(formatUtcDateTime(new Date(NaN)), "");
 });

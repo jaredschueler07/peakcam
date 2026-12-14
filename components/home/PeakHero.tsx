@@ -18,7 +18,7 @@ export function PeakHero({ resortCount, freshness }: PeakHeroProps) {
       : "Both Hemispheres";
 
   return (
-    <div className="pc-topo relative py-6 md:py-0 md:h-[100svh] w-full overflow-hidden">
+    <div className="pc-topo relative py-3 sm:py-6 md:py-0 md:h-[100svh] w-full overflow-hidden">
       {/* Subtle warmth radials layered over topo */}
       <div className="absolute inset-0 pointer-events-none">
         <div className="absolute inset-0 bg-[radial-gradient(1200px_600px_at_10%_-10%,rgba(217,85,47,0.10),transparent_60%)]" />
@@ -59,7 +59,7 @@ export function PeakHero({ resortCount, freshness }: PeakHeroProps) {
       </nav>
 
       {/* Content — massive Fraunces headline with italic alpen accent */}
-      <div className="relative z-10 h-full flex flex-col items-center justify-center px-6">
+      <div className="relative z-10 h-full flex flex-col items-center justify-center px-4 sm:px-6">
         {/* Entrances are CSS keyframes that only describe the start state
             (tailwind.config.ts), so the server HTML carries the headline, the
             subhead and the CTA at their visible resting style: nothing waits
@@ -76,7 +76,7 @@ export function PeakHero({ resortCount, freshness }: PeakHeroProps) {
 
           {/* Wordmark is decorative type, not the page heading — the h1 below
               carries the actual headline for a11y/SEO. */}
-          <div className="font-display font-black whitespace-nowrap text-5xl sm:text-6xl md:text-[16vw] lg:text-[13rem] xl:text-[15rem] leading-[0.88] tracking-[-0.03em] mb-4">
+          <div className="font-display font-black whitespace-nowrap text-5xl sm:text-6xl md:text-[16vw] lg:text-[13rem] xl:text-[15rem] leading-[0.88] tracking-[-0.03em] mb-2 sm:mb-4">
             <span className="text-ink">Peak</span>
             <span className="text-alpen italic font-bold">Cam</span>
           </div>
@@ -85,7 +85,7 @@ export function PeakHero({ resortCount, freshness }: PeakHeroProps) {
               as plain text so crawlers and answer engines can lift it verbatim. */}
           {freshness && freshness.segments.length > 0 && (
             <p
-              className="mx-auto mb-5 max-w-2xl text-balance text-[14px] leading-snug text-bark-dk sm:text-[15px] md:text-base"
+              className="mx-auto mb-2 sm:mb-5 max-w-2xl text-balance text-[14px] leading-snug text-bark-dk sm:text-[15px] md:text-base"
               data-testid="home-freshness"
             >
               {freshness.segments.map((segment, index) =>
@@ -106,7 +106,7 @@ export function PeakHero({ resortCount, freshness }: PeakHeroProps) {
           )}
 
           <h1
-            className="font-display italic font-bold text-xl md:text-4xl text-bark-dk mb-4 tracking-tight motion-safe:animate-hero-fade-2"
+            className="font-display italic font-bold text-xl md:text-4xl text-bark-dk mb-2 sm:mb-4 tracking-tight motion-safe:animate-hero-fade-2"
           >
             Where&rsquo;s it good?
           </h1>

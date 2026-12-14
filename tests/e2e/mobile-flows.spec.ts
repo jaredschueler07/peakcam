@@ -8,8 +8,9 @@ test("favorite sign-in uses the account form and restores focus", async ({ page 
   await page.goto("/");
   const favorite = page.locator('[data-resort-slug="vail"]').getByRole("button", { name: /favorite/i });
   await favorite.click();
-  const dialog = page.getByRole("dialog", { name: "Sign in to PeakCam" });
-  await expect(dialog).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Create a free PeakCam account" });
+  await expect(dialog.getByRole("heading", { name: "Save Vail Mountain." })).toBeVisible();
+  await dialog.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(dialog.getByLabel("Password", { exact: true })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Forgot password?" })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 420 });
@@ -20,16 +21,25 @@ test("favorite sign-in uses the account form and restores focus", async ({ page 
   await expect(favorite).toBeFocused();
 });
 
-test("panorama previews preserve the full frame and detail video waits for a tap", async ({ page }) => {
+test("panorama thumbnails fill the card and detail video waits for a tap", async ({ page }) => {
+  // Use a stable wide still so upstream failures cannot remove the image mid-test.
+  await page.route("**/*", route => route.request().resourceType() === "image"
+    ? route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300"/>' })
+    : route.fallback());
   await page.goto("/");
   const image = page.locator('[data-resort-slug="aspen-snowmass"] img').first();
   await image.scrollIntoViewIfNeeded();
-  await expect(image).toHaveCSS("object-fit", "contain");
+  await image.evaluate((el: HTMLImageElement) => { el.loading = "eager"; });
+  await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBe(1200);
+  await expect(image).toHaveCSS("object-fit", "cover");
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/resorts/breckenridge");
   await expect(page.locator("iframe")).toHaveCount(0);
   const camera = page.locator("#cameras");
-  await camera.getByRole("button", { name: /Tap to load live cam/i }).first().click();
+  await camera.getByRole("button", { name: /Tap to (?:load (?:live )?cam|try)/i }).first().click();
   await expect(camera.locator("iframe")).toHaveCount(1);
+  expect(errors).toEqual([]);
 });
 
 test("snow report region picker and map layers reduce persistent controls", async ({ page }) => {

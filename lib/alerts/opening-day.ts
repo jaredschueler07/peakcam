@@ -4,7 +4,7 @@
 // Given the resorts whose confirmed opening is today, the alert_preferences
 // rows that opted in for those resorts, and the log of opening emails already
 // sent today, decide who gets one email and which resorts it lists. No I/O:
-// app/api/alerts/trigger/route.ts fetches, this decides, the route sends and
+// lib/alerts/trigger.ts fetches, this decides, the trigger sends and
 // logs. lib/alerts/opening-day.test.ts covers the rules.
 // ─────────────────────────────────────────────────────────────
 

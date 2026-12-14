@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { Cam } from "@/lib/types";
 import { clipDurationSeconds, type CamTimelapseClip, type CamTimelapses } from "@/lib/cam-timelapse";
 import { camDisplayName } from "@/lib/cam-name";
+import { formatUtcDateTime } from "@/lib/format-date";
 import { useHydrated } from "@/lib/use-hydrated";
 
 /**
@@ -192,14 +193,12 @@ function ClipCaption({ clip, storm = false }: { clip: CamTimelapseClip; storm?: 
   );
 }
 
-const UTC_TIME = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC", timeZoneName: "short" });
-
 /** Hydration-safe instant: UTC on the server-rendered first paint, the browser's zone after hydration (same pattern as CamTimelineStrip). */
 function ClipTime({ iso }: { iso: string }) {
   const hydrated = useHydrated();
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
-  const label = hydrated ? d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : UTC_TIME.format(d);
+  const label = hydrated ? d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : formatUtcDateTime(d);
   return <time dateTime={iso}>{label}</time>;
 }
 

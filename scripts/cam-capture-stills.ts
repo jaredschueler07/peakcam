@@ -56,20 +56,11 @@ import { fileURLToPath } from "node:url";
 import type { Cam } from "../lib/types.js";
 import { providerStill } from "../lib/cam-preview.js";
 import { ARCHIVE_RETENTION_DAYS, PRUNE_LOOKBACK_DAYS, archivePath, isKeeper, pruneWindow, selectPrune, type PruneRow } from "../lib/cam-timeline.js";
-import { fetchPagedRest, readTextCapped } from "./rest-helpers.mjs";
+import { fetchPagedRest, loadEnv, readTextCapped, supabaseHeaders } from "./rest-helpers.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // ─── env ─────────────────────────────────────────────────────────────────
-function loadEnv(file: string) {
-  if (!fs.existsSync(file)) return;
-  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
-    const t = line.trim(); if (!t || t.startsWith("#")) continue;
-    const eq = t.indexOf("="); if (eq === -1) continue;
-    const key = t.slice(0, eq).trim(); const val = t.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (key && !(key in process.env)) process.env[key] = val;
-  }
-}
 loadEnv(path.join(ROOT, ".env.local")); loadEnv(path.join(ROOT, ".env"));
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -77,7 +68,7 @@ const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 // (frameStats, isBlankFrame) and must load with no env at all.
 const invokedDirectly = !!process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (invokedDirectly && (!SUPABASE_URL || !SERVICE_KEY)) { console.error("Missing NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY"); process.exit(1); }
-const sb = { apikey: SERVICE_KEY ?? "", Authorization: `Bearer ${SERVICE_KEY ?? ""}` };
+const sb = supabaseHeaders(SERVICE_KEY ?? "");
 
 const args = process.argv.slice(2);
 const DRY = args.includes("--dry-run");

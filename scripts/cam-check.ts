@@ -29,21 +29,12 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import type { Cam } from "../lib/types.js";
 import { cameraPreviews } from "../lib/cam-preview.js";
-import { fetchPagedRest, readTextCapped } from "./rest-helpers.mjs";
+import { fetchPagedRest, loadEnv, readTextCapped, supabaseHeaders } from "./rest-helpers.mjs";
 
 const exec = promisify(execFile);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // ─── env ─────────────────────────────────────────────────────────────────
-function loadEnv(file: string) {
-  if (!fs.existsSync(file)) return;
-  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
-    const t = line.trim(); if (!t || t.startsWith("#")) continue;
-    const eq = t.indexOf("="); if (eq === -1) continue;
-    const key = t.slice(0, eq).trim(); const val = t.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (key && !(key in process.env)) process.env[key] = val;
-  }
-}
 loadEnv(path.join(ROOT, ".env.local")); loadEnv(path.join(ROOT, ".env"));
 
 const args = process.argv.slice(2);
@@ -91,23 +82,25 @@ export interface SiteFacts {
 export interface Facts { ts: string; baseline: number; db: DbFacts; mini: MiniFacts; site: SiteFacts }
 
 // ─── db ──────────────────────────────────────────────────────────────────
-async function dbFacts(): Promise<DbFacts> {
+export async function dbFacts(): Promise<DbFacts> {
   const empty: DbFacts = { ok: false, resorts: 0, camsActive: 0, autoDisabled: 0, failing3plus: 0, stills: 0, newestStillAt: null, newestStillAgeH: null, stillsOlder48h: 0, coverage: 0, noPreview: [], capturedFronted: [], sampleStillUrls: [] };
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !key) return { ...empty, error: "missing NEXT_PUBLIC_SUPABASE_URL / key in .env.local" };
-  const H = { apikey: key, Authorization: `Bearer ${key}` };
+  const H = supabaseHeaders(key);
   try {
     const resorts = await fetchPagedRest<{ id: string; slug: string }>(
       url,
       "resorts?select=id,slug&is_active=eq.true&order=slug",
       H,
     );
-    const cams = await fetchPagedRest<Cam & { resort_id: string }>(
+    const rows = await fetchPagedRest<Cam & { resort_id: string }>(
       url,
-      "cams?select=*&is_active=eq.true&order=id",
+      "cams?select=*&or=(is_active.eq.true,auto_disabled.eq.true)&order=id",
       H,
     );
+    // Auto-disabled cameras can be inactive. Only active rows contribute to previews.
+    const cams = rows.filter((c) => c.is_active);
     const now = Date.now();
     const withStill = cams.filter((c) => c.still_url && c.still_captured_at);
     const newest = withStill.map((c) => Date.parse(c.still_captured_at!)).reduce((a, b) => Math.max(a, b), 0);
@@ -115,7 +108,7 @@ async function dbFacts(): Promise<DbFacts> {
       ok: true,
       resorts: resorts.length,
       camsActive: cams.length,
-      autoDisabled: cams.filter((c) => c.auto_disabled).length,
+      autoDisabled: rows.filter((c) => c.auto_disabled).length,
       failing3plus: cams.filter((c) => !c.auto_disabled && c.consecutive_failures >= 3).length,
       stills: withStill.length,
       newestStillAt: newest ? new Date(newest).toISOString() : null,

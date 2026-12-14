@@ -69,26 +69,17 @@ import {
 } from "../lib/cam-timelapse.js";
 import { STORAGE_BUCKET as STILLS_BUCKET, THIN_BUCKET_HOURS, filterRetained, thinBucket } from "../lib/cam-timeline.js";
 import { resortLocalDay } from "../lib/resort-timezone.js";
-import { chunkArray, fetchPagedRest } from "./rest-helpers.mjs";
+import { chunkArray, fetchPagedRest, loadEnv, supabaseHeaders } from "./rest-helpers.mjs";
 
 const exec = promisify(execFile);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // ─── env ─────────────────────────────────────────────────────────────────
-function loadEnv(file: string) {
-  if (!fs.existsSync(file)) return;
-  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
-    const t = line.trim(); if (!t || t.startsWith("#")) continue;
-    const eq = t.indexOf("="); if (eq === -1) continue;
-    const key = t.slice(0, eq).trim(); const val = t.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (key && !(key in process.env)) process.env[key] = val;
-  }
-}
 loadEnv(path.join(ROOT, ".env.local")); loadEnv(path.join(ROOT, ".env"));
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 if (!SUPABASE_URL || !SERVICE_KEY) { console.error("Missing NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY"); process.exit(1); }
-const sb = { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` };
+const sb = supabaseHeaders(SERVICE_KEY);
 
 const args = process.argv.slice(2);
 const flag = (name: string) => args.includes(name);

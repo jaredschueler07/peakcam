@@ -30,25 +30,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { parse } from "csv-parse/sync";
 import type { SeasonPass } from "../lib/types.js";
 import { SEASON_PASSES } from "../lib/resort-profile.js";
-import { fetchPagedRest } from "./rest-helpers.mjs";
+import { fetchPagedRest, loadEnv } from "./rest-helpers.mjs";
 
 // ─── Load .env.local manually (same as scripts/snotel-sync.ts) ──────────────
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 
-function loadEnv(filePath: string): void {
-  if (!fs.existsSync(filePath)) return;
-  for (const line of fs.readFileSync(filePath, "utf-8").split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const eq = trimmed.indexOf("=");
-    if (eq === -1) continue;
-    const key = trimmed.slice(0, eq).trim();
-    const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, "");
-    if (key && !(key in process.env)) process.env[key] = val;
-  }
-}
 
 // ─── CSV shape ──────────────────────────────────────────────────────────────
 

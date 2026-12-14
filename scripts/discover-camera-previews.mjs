@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parse } from "dotenv";
-import { fetchPagedRest, readTextCapped } from "./rest-helpers.mjs";
+import { fetchPagedRest, readTextCapped, supabaseHeaders } from "./rest-helpers.mjs";
 
 const env = {
   ...(fs.existsSync(".env") ? parse(fs.readFileSync(".env")) : {}),
@@ -16,7 +16,7 @@ const env = {
   const data = await fetchPagedRest(
     urlBase,
     "cams?select=embed_url&is_active=eq.true&embed_type=eq.iframe&embed_url=ilike.*roundshot.com*&order=id",
-    { apikey: key, Authorization: `Bearer ${key}` },
+    supabaseHeaders(key),
   );
   const results = {};
   for (const row of data) {
