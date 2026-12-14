@@ -4,6 +4,16 @@
 import { SITE_URL } from "@/lib/site";
 import { Resend } from "resend";
 import type { CreateEmailOptions, CreateEmailResponse } from "resend";
+import {
+  createSendGate,
+  DEFAULT_MIN_INTERVAL_MS,
+  isRetryableRateLimit,
+  MAX_RATE_LIMIT_RETRIES,
+  rateLimitRetryDelayMs,
+  realSleep,
+  type SendGate,
+  type SendGateOptions,
+} from "@/lib/email-rate-limit";
 
 const FROM = "PeakCam Alerts <alerts@send.peakcam.io>";
 
@@ -100,6 +110,23 @@ export function setEmailClientForTests(client: EmailClient | null): void {
   clientOverride = client;
 }
 
+// Every send in this process goes through one gate, so the powder-alert
+// cron, opening-day emails and signup mail together stay under Resend's
+// per-second limit. See lib/email-rate-limit.ts.
+const defaultGateOptions: SendGateOptions = {
+  minIntervalMs: DEFAULT_MIN_INTERVAL_MS,
+  now: () => Date.now(),
+  sleep: realSleep,
+};
+let gateOptions: SendGateOptions = defaultGateOptions;
+let sendGate: SendGate = createSendGate(gateOptions);
+
+/** Test seam: a gate with a fake clock and sleep. `null` restores the real one. */
+export function setEmailRateLimitForTests(options: Partial<SendGateOptions> | null): void {
+  gateOptions = options ? { ...defaultGateOptions, ...options } : defaultGateOptions;
+  sendGate = createSendGate(gateOptions);
+}
+
 function resolveClient(explicit?: EmailClient): EmailClient | EmailFailure {
   if (explicit) return explicit;
   if (clientOverride) return clientOverride;
@@ -124,6 +151,7 @@ function likelyCause(name: string, message: string): string {
     case "invalid_from_address":
       return `the FROM address (${FROM}) is not usable with this account`;
     case "rate_limit_exceeded":
+      return `Resend kept refusing at its per-second rate limit after ${MAX_RATE_LIMIT_RETRIES} retries — this send was dropped`;
     case "daily_quota_exceeded":
     case "monthly_quota_exceeded":
       return "the Resend account is over quota / rate limited — this send was dropped";
@@ -157,17 +185,32 @@ export async function sendEmail(
   }
 
   let response: CreateEmailResponse;
-  try {
-    response = await resolved.emails.send({
-      ...opts.payload,
-      from: FROM,
-      to: opts.to,
-    } as CreateEmailOptions);
-  } catch (err) {
-    // Network/transport failure — the SDK does throw for these.
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(`${tag} ${opts.emailType} to ${opts.to} failed (transport): ${message}`);
-    return { ok: false, error: { kind: "api_error", name: "transport_error", message } };
+  for (let attempt = 0; ; attempt++) {
+    await sendGate.acquire();
+    try {
+      response = await resolved.emails.send({
+        ...opts.payload,
+        from: FROM,
+        to: opts.to,
+      } as CreateEmailOptions);
+    } catch (err) {
+      // Network/transport failure — the SDK does throw for these. Not
+      // retried: the request may have been accepted, and a retry could
+      // mail the subscriber twice.
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`${tag} ${opts.emailType} to ${opts.to} failed (transport): ${message}`);
+      return { ok: false, error: { kind: "api_error", name: "transport_error", message } };
+    }
+
+    // A 429 means Resend did not take the email, so sending it again is
+    // safe. Hold every send back for the wait, not just this one.
+    if (!response.error || !isRetryableRateLimit(response.error) || attempt >= MAX_RATE_LIMIT_RETRIES) break;
+    const headers = (response as { headers?: Record<string, string> | null }).headers;
+    const delay = rateLimitRetryDelayMs(attempt, headers);
+    console.warn(
+      `${tag} ${opts.emailType} to ${opts.to} rate limited by Resend — retry ${attempt + 1} of ${MAX_RATE_LIMIT_RETRIES} in ${delay} ms`
+    );
+    sendGate.pause(delay);
   }
 
   if (response.error) {
