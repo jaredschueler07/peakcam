@@ -255,6 +255,20 @@ const DAILY = [
   { date: "2026-12-21", snowDepthIn: 58, sweIn: null, newSnowIn: 8, qcFlag: "valid", tempMaxF: 20 },
 ];
 
+test("a dry spell scores the same in a 30-day backfill and a single nightly run", () => {
+  const date = "2026-12-30";
+  const rows = Array.from({ length: 30 }, (_, i) => ({
+    ...DAILY[0], date: `2026-12-${String(i + 1).padStart(2, "0")}`, newSnowIn: i === 1 ? 4 : 0,
+  }));
+  const build = (daily: typeof rows) => buildScoreInput({
+    date, hasStation: true, report: null, daily, forecast: null, status: { value: "UNKNOWN", source: "none" },
+  });
+  const nightly = build(rows.slice(-15)); // the scored date plus 14 preceding dates
+  assert.equal(nightly.recent.daysSinceSnow, 14);
+  assert.deepEqual(build(rows), nightly);
+  assert.deepEqual(computeScore(build(rows)), computeScore(nightly));
+});
+
 test("row helpers: 7-day sum, days since a snow day and the 3-day high respect the scored date", () => {
   assert.equal(sumNewSnow(DAILY, "2026-12-14", "2026-12-20"), 11);
   assert.equal(daysSinceSnowDay(DAILY, "2026-12-20"), 1);

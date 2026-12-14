@@ -49,6 +49,8 @@ export const SCORE_VERSION = "score-v2";
 export const SCORED_BY = "algorithmic" as const;
 /** Days of history the sparkline and the score-components document carry. */
 export const SCORE_HISTORY_DAYS = 30;
+/** Number of preceding dates read by a nightly score, in addition to the scored day. */
+export const DAILY_LOOKBACK_DAYS = 14;
 
 export const SCORE_COMPONENT_IDS = ["depthVsNormal", "recentSnow7d", "forecast7d", "snowQuality", "operatingStatus"] as const;
 export type ScoreComponentId = (typeof SCORE_COMPONENT_IDS)[number];
@@ -505,10 +507,13 @@ export function tempMax3d(rows: readonly ScoreDailyRow[], date: string): number 
 export function buildScoreInput(row: ScoreRowInput): ScoreInput {
   const { date, report, hasStation } = row;
   const reportSource = reportScoreSource(report?.source, hasStation);
-  const daily = deriveNewSnow(normalizeRows(row.daily.filter((r) => r.date <= date)));
-  const tempRows = row.daily.filter((r) => r.date <= date);
+  // A batch fetch spans several scoring dates. Bound each one before deriving snow
+  // so even the first depth delta sees the same history as a single nightly run.
+  const since = addDays(date, -DAILY_LOOKBACK_DAYS);
+  const windowRows = row.daily.filter((r) => r.date >= since && r.date <= date);
+  const daily = deriveNewSnow(normalizeRows(windowRows));
   // Only snotel-sync writes daily temperatures; model resorts fall back to the blend's first-day high.
-  const stationTemp = tempMax3d(tempRows, date);
+  const stationTemp = tempMax3d(windowRows, date);
   const tempMaxF3d = stationTemp ?? (row.forecast?.tempMaxC != null ? cToF(row.forecast.tempMaxC) : null);
   return {
     date,

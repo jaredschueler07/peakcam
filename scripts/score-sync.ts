@@ -37,7 +37,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { SCORED_BY, SCORE_VERSION, buildScoreInput, computeScore, recordedStatus, type ScoreComponent, type ScoreDailyRow, type ScoreReportRow, type ScoreResult } from "../lib/score.js";
+import { DAILY_LOOKBACK_DAYS, SCORED_BY, SCORE_VERSION, buildScoreInput, computeScore, recordedStatus, type ScoreComponent, type ScoreDailyRow, type ScoreReportRow, type ScoreResult } from "../lib/score.js";
 import { deriveStatus, type OperatorReport } from "../lib/conditions-contract.js";
 import type { OperatorReading } from "../lib/operator-day.js";
 import { resortTimeZone } from "../lib/resort-timezone.js";
@@ -83,8 +83,6 @@ const PACE_MS = 150;
 const IN_CHUNK = 60;
 /** A report counts for a day when it was written on that day or the two before it (a silent station carries forward, labelled by its own time). */
 const REPORT_MAX_AGE_DAYS = 2;
-/** Daily rows needed behind the first scored day: a 7-day sum and "days since snow" up to two weeks back. */
-const DAILY_LOOKBACK_DAYS = 14;
 
 // ─── Dates (Mountain time, where the stations' days are counted) ──────────
 
