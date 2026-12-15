@@ -16,7 +16,10 @@
  *   youtube     the watch page: playable, embeddable and live right now
  *   image       HTTP 2xx, image bytes, and a Last-Modified no older than
  *               IMAGE_STALE_DAYS when the server sends one
- *   camstreamer the YouTube stream its embed page currently serves
+ *   camstreamer the YouTube stream its embed page currently serves; outside
+ *               the hours an operator publishes for that embed
+ *               (PUBLISHED_STREAM_HOURS), yesterday's stream that ended at
+ *               the scheduled close is recorded but not counted
  *   ipcamlive   the provider's stream-state endpoint
  *   brownrice   the snapshot must not say "Invalid webcam name", then the
  *               HTTP status of the embed page
@@ -529,10 +532,132 @@ export function brownriceVerdict({ ok, contentType = "", body = null }) {
  * one), so it always counts — and so does a camstreamer embed, which is
  * judged as YouTube.
  */
-export function countsTowardDisable(check, lat, date) {
+export function countsTowardDisable(check, lat, date, hours = null) {
   if (!check || check.ok) return true;
   if (check.noStream || check.staleImage) return !isOffSeasonAt(lat, date);
+  if (isKnownOffHoursEnd(check, hours, date)) return false;
   return true;
+}
+
+// ─── Published stream hours ─────────────────────────────────────────────
+//
+// Some operators stream only part of the day and say so on their own page.
+// Sunrise Park (2026-12-15): "The live feed above starts at 6:30 am each day
+// and runs until 6:30 pm", Arizona time. Each day is a new YouTube stream, and
+// between 18:30 and 06:30 the camstreamer embed serves the day's ended stream.
+// The job runs once a day at 06:00 Central (05:00 Arizona in winter, 04:00 in
+// summer, because Arizona keeps no daylight saving time), so it only ever saw
+// that ended stream and disabled the Base cam after three mornings, though it
+// had streamed every day.
+//
+// The rule is narrow on purpose. Outside the published hours, a camstreamer
+// "stream ended" is not counted only when the stream it serves ended at the
+// most recent scheduled close (within END_TOLERANCE). A stream that stopped
+// mid-day, or a cam that skipped a whole day, still ends somewhere else and
+// counts as before, so a real outage stays visible within the usual three
+// runs. Inside the hours everything counts as before. A removed, private or
+// unembeddable stream counts at any hour. Hours apply only in the months
+// listed (in the cam's own time zone); outside them the row is judged as
+// before, because nobody has checked that season's schedule.
+
+/** Each entry is one camstreamer embed and the operator's published hours. */
+export const PUBLISHED_STREAM_HOURS = Object.freeze([
+  Object.freeze({
+    camstreamerId: "yPpbEyLAB0qTEviDanrvK7qV2jmPqxfh8DtYYF6K",
+    label: "Sunrise Park — Sunrise Base Live",
+    timeZone: "America/Phoenix",
+    open: "06:30",
+    close: "18:30",
+    months: Object.freeze([11, 12, 1, 2, 3, 4]),
+    source: "https://sunrise.ski/winter/trails-and-camera/ (read 2026-12-15)",
+  }),
+  Object.freeze({
+    camstreamerId: "R71P21FF2bgBuDND103MQxOHShh6dAEZtC5hDAWA",
+    label: "Sunrise Park — Sunrise Peak Live",
+    timeZone: "America/Phoenix",
+    open: "06:30",
+    close: "18:30",
+    months: Object.freeze([11, 12, 1, 2, 3, 4]),
+    source: "https://sunrise.ski/winter/trails-and-camera/ (read 2026-12-15)",
+  }),
+]);
+
+/** Minutes after the published opening still treated as off-hours (a stream starts a few seconds to minutes late). */
+export const OPEN_GRACE_MINUTES = 15;
+/** How far from the scheduled close a served stream may have ended and still be the normal end of the day. */
+export const END_TOLERANCE_MINUTES = 20;
+
+/** Pure. The id in a `camstreamer.com/embed/<id>` URL; null for anything else. */
+export function camstreamerEmbedId(embedUrl) {
+  if (!isCamstreamerUrl(embedUrl)) return null;
+  const m = new URL(embedUrl).pathname.match(/^\/embed\/([A-Za-z0-9_-]+)\/?$/);
+  return m ? m[1] : null;
+}
+
+/** Pure. The published-hours entry for a cam's embed URL, or null. */
+export function publishedHoursFor(embedUrl, table = PUBLISHED_STREAM_HOURS) {
+  const id = camstreamerEmbedId(embedUrl);
+  if (!id) return null;
+  return table.find((h) => h.camstreamerId === id) ?? null;
+}
+
+function hhmm(text) {
+  const m = /^(\d{2}):(\d{2})$/.exec(text ?? "");
+  if (!m) throw new Error(`bad HH:MM "${text}"`);
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+/** Pure. Wall-clock parts of `date` in an IANA time zone: { year, month, day, minutes }. */
+export function zonedParts(date, timeZone) {
+  const parts = {};
+  for (const p of new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    minute: "numeric",
+  }).formatToParts(date)) {
+    if (p.type !== "literal") parts[p.type] = Number(p.value);
+  }
+  return { year: parts.year, month: parts.month, day: parts.day, minutes: parts.hour * 60 + parts.minute };
+}
+
+/** Pure. The instant (ms) when the wall clock in `timeZone` reads `minutes` after midnight on y-m-d. */
+export function zonedWallTimeToUtc(year, month, day, minutes, timeZone) {
+  const wall = Date.UTC(year, month - 1, day, 0, minutes);
+  const offsetAt = (t) => {
+    const z = zonedParts(new Date(t), timeZone);
+    return Date.UTC(z.year, z.month - 1, z.day, 0, z.minutes) - Math.floor(t / 60000) * 60000;
+  };
+  let t = wall - offsetAt(wall);
+  t = wall - offsetAt(t);
+  return t;
+}
+
+/**
+ * Pure. True when a failed camstreamer check is the operator's published
+ * nightly gap rather than an outage: the check ran outside the published
+ * hours, in a listed month, and the stream the embed served ended "stream
+ * ended" at the most recent scheduled close. Anything else is false.
+ */
+export function isKnownOffHoursEnd(check, hours, now) {
+  if (!hours || !check || check.ok || !check.youtubeDead) return false;
+  if (check.youtubeReason !== YOUTUBE_ENDED) return false;
+  const endedAt = Date.parse(check.streamEndedAt ?? "");
+  if (!Number.isFinite(endedAt)) return false;
+  const local = zonedParts(now, hours.timeZone);
+  if (!hours.months.includes(local.month)) return false;
+  const open = hhmm(hours.open);
+  const close = hhmm(hours.close);
+  const inHours = local.minutes >= open + OPEN_GRACE_MINUTES && local.minutes < close;
+  if (inHours) return false;
+  // The most recent scheduled close: today's once it has passed, else yesterday's.
+  const dayOffset = local.minutes >= close ? 0 : -1;
+  const d = new Date(Date.UTC(local.year, local.month - 1, local.day + dayOffset));
+  const lastClose = zonedWallTimeToUtc(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), close, hours.timeZone);
+  return Math.abs(endedAt - lastClose) <= END_TOLERANCE_MINUTES * 60000;
 }
 
 // ─── Step 1: Fetch all cams ─────────────────────────────────────────────
@@ -745,6 +870,8 @@ async function checkCamOnce(cam, timeout) {
         retryable: false,
         youtubeDead: true,
         youtubeProbed: true,
+        youtubeReason: live.reason,
+        streamEndedAt: live.endedAt ?? null,
       };
     }
     return { ok, status: resp.status, youtubeProbed: true, ...(live.verdict === "unknown" ? { livenessUnknown: true } : {}) };
@@ -757,6 +884,22 @@ async function checkCamOnce(cam, timeout) {
  * One GET of the watch page → youtubeLiveness(). Never throws and never
  * reports a failure of its own: any trouble is { verdict: "unknown" }.
  */
+/**
+ * Pure. When the watch page is a live stream that is no longer broadcasting,
+ * the instant it ended (ISO string from liveBroadcastDetails.endTimestamp);
+ * null otherwise. A stream that is still live also carries an endTimestamp
+ * (its scheduled end), so that one is ignored.
+ */
+export function youtubeStreamEnd(html) {
+  if (typeof html !== "string" || !html) return null;
+  const m = html.match(/"liveBroadcastDetails":\{([^{}]*)\}/);
+  if (!m) return null;
+  if (!/"isLiveNow":false/.test(m[1])) return null;
+  const end = m[1].match(/"endTimestamp":"([^"]+)"/);
+  if (!end || !Number.isFinite(Date.parse(end[1]))) return null;
+  return end[1];
+}
+
 async function probeYoutubeLiveness(videoId, timeout) {
   try {
     const resp = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`, {
@@ -766,7 +909,7 @@ async function probeYoutubeLiveness(videoId, timeout) {
     });
     const html = await resp.text();
     if (!resp.ok) return { verdict: "unknown", reason: null };
-    return youtubeLiveness(html);
+    return { ...youtubeLiveness(html), endedAt: youtubeStreamEnd(html) };
   } catch {
     return { verdict: "unknown", reason: null };
   }
@@ -819,6 +962,7 @@ async function main() {
   }
   const now = new Date();
   let offSeasonDark = 0;
+  let offHoursDark = 0;
   const reasons = { youtubeDead: 0, staleImage: 0, notImage: 0, livenessUnknown: 0 };
 
   const results = { working: [], dead: [] };
@@ -857,10 +1001,19 @@ async function main() {
     // Seasonal darkness (no ipcamlive stream, a still that stopped updating)
     // at an off-season resort is expected: record the check but do not count
     // it toward the auto-disable threshold. See countsTowardDisable().
-    const countFailure = countsTowardDisable(check, latByResort.get(cam.resort_id), now);
+    // A camstreamer stream that ended at the operator's published closing time,
+    // checked before the next opening, is not counted either (see
+    // isKnownOffHoursEnd()).
+    const hours = publishedHoursFor(cam.embed_url);
+    const countFailure = countsTowardDisable(check, latByResort.get(cam.resort_id), now, hours);
     if (!check.ok && !countFailure) {
-      offSeasonDark++;
-      console.log(`  ....  off-season, not counted toward auto-disable: ${cam.name}`);
+      if (isKnownOffHoursEnd(check, hours, now)) {
+        offHoursDark++;
+        console.log(`  ....  outside published hours (${hours.open}–${hours.close} ${hours.timeZone}), stream ended at the scheduled close, not counted: ${cam.name}`);
+      } else {
+        offSeasonDark++;
+        console.log(`  ....  off-season, not counted toward auto-disable: ${cam.name}`);
+      }
     }
 
     // Update last_checked_at, tally consecutive failures, and auto-disable/recover
@@ -907,7 +1060,7 @@ async function main() {
     `\n[cam-health] Done. ${results.working.length}/${cams.length} cams healthy.`
   );
   console.log(
-    `[cam-health] ${disabledCount} disabled this run, ${recoveredCount} recovered, ${tlsCount} failing TLS, ${offSeasonDark} off-season with no stream (not counted)`
+    `[cam-health] ${disabledCount} disabled this run, ${recoveredCount} recovered, ${tlsCount} failing TLS, ${offSeasonDark} off-season with no stream (not counted), ${offHoursDark} outside published stream hours (not counted)`
   );
   console.log(
     `[cam-health] Dead by rule: ${reasons.youtubeDead} YouTube stream ended/unavailable, ${reasons.staleImage} image frame older than ${IMAGE_STALE_DAYS} days, ${reasons.notImage} image URL not serving an image; ${reasons.livenessUnknown} YouTube liveness unknown (HTTP status only)`

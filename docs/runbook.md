@@ -232,7 +232,7 @@ value below zero. The site and the API call a checked row `live` at `0` (`lib/ca
 |---|---|---|
 | `youtube` | the watch page says playable, embeddable and live now | `youtube: stream ended`, `youtube: unavailable`, `youtube: login required`, `youtube: not embeddable`, `youtube: not a live stream` |
 | `image` | HTTP 2xx, the body starts with JPEG/PNG/GIF/WebP bytes (or is `image/*` and not markup), and `Last-Modified`, when sent, is at most 5 days old (`IMAGE_STALE_DAYS`) | `image: not an image (<content type>)`, `image: frame N days old`, or the HTTP/TLS error |
-| camstreamer `…/embed/<id>` | the YouTube stream the embed page currently serves is live | `camstreamer → youtube: …` |
+| camstreamer `…/embed/<id>` | the YouTube stream the embed page currently serves is live (outside an embed's published hours, see below) | `camstreamer → youtube: …` |
 | ipcamlive player | the provider's stream-state endpoint reports a stream | `ipcamlive: no stream` |
 | Brownrice player (`player.brownrice.com`, `liveN.brownrice.com`) | the snapshot `player.brownrice.com/snapshot/<stream>` is not the provider's "Invalid webcam name." page, and the player page answers below 400 | `brownrice: invalid webcam name`, or the HTTP/TLS error |
 | other `iframe` / `link` | HTTP status below 400 | the HTTP/TLS error |
@@ -252,6 +252,21 @@ value below zero. The site and the API call a checked row `live` at `0` (`lib/ca
   `last_checked_at` for such a row and nothing else, so its counter and both switches stay as
   they were. A dead YouTube id counts in any season, because the id never returns; a restarted
   stream gets a new one.
+- **Published stream hours.** Some operators stream only part of the day and publish the hours.
+  `PUBLISHED_STREAM_HOURS` in the script lists them per camstreamer embed, with the operator's
+  page and the date it was read (today: Sunrise Park Base and Peak, 06:30–18:30
+  `America/Phoenix`, November to April). Outside those hours a camstreamer `stream ended` is
+  recorded but not counted **only** when the served stream ended at the most recent scheduled
+  close (within 20 minutes; the first 15 minutes after opening still count as closed). A stream
+  that stopped mid-day, a skipped day, a removed/private/unembeddable stream, a missing end
+  time, a month not listed and any check inside the hours all count as before. The job's
+  schedule is unchanged: 06:00 Central is 05:00 in Arizona in winter and 04:00 under daylight
+  saving time, which is why the daily run only ever saw Sunrise Base's ended overnight stream
+  and disabled it (2026-12-13..15) though it streamed every day. Limitation: an uncounted check
+  never recovers an auto-disabled row, and the daily run is always outside these hours, so a
+  row disabled this way stays off until someone re-enables it or an in-hours run sees it live.
+  To add an embed: read the operator's own page, confirm on the channel that streams end at the
+  stated close, and add an entry with its `source`.
 - **Not done / proposal: an off-season dark stream still reads live.** A row at `0` that goes
   dark off-season keeps `0`, and `camLive()` reads a checked row at `0` as live (Portillo on
   2026-12-09: six of six "live" with five dark streams). Nothing changes for these rows until the
