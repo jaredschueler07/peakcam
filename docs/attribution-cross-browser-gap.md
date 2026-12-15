@@ -1,19 +1,19 @@
 # Known gap: sign-up confirmations opened in a different browser
 
-Status: open, documented in December 2026 with the last-touch attribution change (`lib/utm-attribution.ts`).
+Status: open, documented in December 2026 with the last paid touch change (`lib/utm-attribution.ts`).
 Regression tests: `lib/utm-attribution.test.ts`, under "Known gap".
 
 ## What happens today
 
 1. A visitor lands from an ad, for example `/ski-cams/colorado?utm_source=facebook&utm_campaign=co-test-w51&utm_content=v1-livecams`.
-   `PageViewTracker` stores that campaign touch in this browser's localStorage (`peakcam_last_touch_v1`).
+   `PageViewTracker` stores that paid touch for 7 days in this browser's localStorage (`peakcam_last_paid_touch_v1`).
 2. They sign up with email. The confirmation email links to
    `/auth/callback?token_hash=…&type=signup&next=…` (`supabase/email-templates/confirmation.html`).
 3. They open the email on a phone, or in the mail app's built-in browser. That is a **different browser**:
    - The `token_hash` path verifies server-side, so the sign-in works and the redirect carries `?welcome=signup`.
      `SignupWelcomeTracker` fires `auth_signup_completed`, the Meta `CompleteRegistration` mirror and the Google signup conversion **in the second browser**.
-   - That browser has no stored campaign touch, no PostHog identity from the first visit and no Meta or Google ad cookies.
-     So the completion is counted but **not attributed**: no `last_touch_*` properties, and the ad platforms can't tie it to the click.
+   - That browser has no stored paid touch, no PostHog identity from the first visit and no Meta or Google ad cookies.
+     So the completion is counted but **not attributed**: no `last_paid_touch_*` properties, and the ad platforms can't tie it to the click.
 4. Links that still use the PKCE `code` flow (invites, email change, any confirmation email sent before the templates switched)
    fail outright in a second browser with `auth_callback_failed { reason: "missing_code_verifier" }`, and no completion event fires.
    That cohort is already counted through `AUTH_CALLBACK_FAILED`.
@@ -23,7 +23,7 @@ Alert sign-ups are not affected: they complete in the same browser, with no emai
 
 ## How to read it until it is fixed
 
-- Treat `auth_signup_completed` without `last_touch_*` as "unknown source", not "organic".
+- Treat `auth_signup_completed` without `last_paid_touch_*` as "unknown source", not "organic".
 - For a paid test, judge on alert sign-ups (`alert_signup_succeeded`, same-browser) first, and on account sign-ups second.
 - `auth_signup_submitted` fires in the first browser, so it carries the campaign through PostHog's own properties: compare submitted vs completed per campaign to size the gap.
 
@@ -33,10 +33,10 @@ Carry only the already-sanitized campaign tags through the confirmation link, so
 
 1. In `AuthForm`, when building `emailRedirectTo`, append the stored touch's `utm_source`, `utm_medium`, `utm_campaign` and `utm_content` to the `next` path
    (for example `next=/favorites?utm_source=facebook&utm_campaign=co-test-w51&utm_content=v1-livecams`).
-   Use the values from `readLastTouch()`, which have already passed the allowlist: at most 80 characters each, letters, digits and a few separators, never `@`.
+   Use the values from `readLastPaidTouch()`, which have already passed the allowlist: only the four campaign fields, at most 80 characters each, letters, digits and a few separators, never `@`. Only a live paid touch (under 7 days) is carried.
 2. `resolveNext()` and `safeNext()` already keep a same-origin path with its query, so the redirect after verification lands on that URL with the tags.
-3. `SignupWelcomeTracker` calls `rememberCampaignTouch(window.location.href)` before it fires `AUTH_SIGNUP_COMPLETED`,
-   so the completion carries `last_touch_*` even if `PageViewTracker` hasn't run yet. Add `last_touch_carried: true` so carried touches can be told apart.
+3. `SignupWelcomeTracker` calls `rememberPaidTouch(window.location.href)` before it fires `AUTH_SIGNUP_COMPLETED`,
+   so the completion carries `last_paid_touch_*` even if `PageViewTracker` hasn't run yet. Add `last_paid_touch_carried: true` so carried touches can be told apart.
 4. Update the "known gap" test so the second browser gets the touch, and add a test that the carried URL holds nothing beyond the four tags.
 
 What this deliberately does not do:

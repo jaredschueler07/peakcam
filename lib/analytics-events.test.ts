@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert";
 import posthog from "posthog-js";
 import { EVENTS, track, whenPostHogReady } from "./analytics-events";
-import { LAST_TOUCH_KEY, rememberCampaignTouch } from "./utm-attribution";
+import { LAST_PAID_TOUCH_KEY, rememberPaidTouch } from "./utm-attribution";
 
 test("EVENTS has the required product event names", () => {
   assert.deepStrictEqual(EVENTS, {
@@ -217,11 +217,12 @@ test("track() ignores events without scheduling pending drain when NEXT_PUBLIC_P
   });
 });
 
-// ── Last-touch attribution on conversions (lib/utm-attribution.ts) ──────────
+// ── Last paid touch on conversions (lib/utm-attribution.ts) ─────────────────
 // Synthetic URLs and a stubbed capture only: nothing leaves the process.
 
 const PILOT_V2 =
-  "https://www.peakcam.io/alerts?utm_source=facebook&utm_medium=paid&utm_campaign=co-test-w51&utm_content=v2-powderalert&fbclid=IwAR0synthetic";
+  "https://www.peakcam.io/alerts?utm_source=facebook&utm_medium=paid&utm_campaign=co-test-w51&utm_content=v2-powderalert&utm_term=synthetic-term&fbclid=IwAR0synthetic";
+const NEWSLETTER = "https://www.peakcam.io/snow-report/colorado?utm_source=newsletter&utm_medium=email&utm_campaign=storm-dec";
 
 function stubLocalStorage() {
   const store = new Map<string, string>();
@@ -233,10 +234,11 @@ function stubLocalStorage() {
   return store;
 }
 
-test("conversion events carry the stored last campaign touch; other events do not", async () => {
+test("conversion events carry the last paid touch; other events do not", async () => {
   await withBrowserPostHog(async (calls) => {
     stubLocalStorage();
-    rememberCampaignTouch(PILOT_V2);
+    rememberPaidTouch(PILOT_V2);
+    rememberPaidTouch(NEWSLETTER);
     ph.__loaded = true;
     track(EVENTS.RESORT_VIEWED, { resort_slug: "vail" });
     track(EVENTS.ALERT_SIGNUP_SUBMITTED, { resort_count: 2 });
@@ -245,10 +247,15 @@ test("conversion events carry the stored last campaign touch; other events do no
     assert.deepStrictEqual(calls[0], ["resort_viewed", { resort_slug: "vail" }]);
     assert.deepStrictEqual(calls[1], ["alert_signup_submitted", { resort_count: 2 }]);
     for (const [name, props] of calls.slice(2)) {
-      assert.equal(props?.last_touch_utm_campaign, "co-test-w51", name);
-      assert.equal(props?.last_touch_utm_content, "v2-powderalert", name);
-      assert.equal(props?.last_touch_click_id, "fbclid", name);
-      assert.ok(!JSON.stringify(props).includes("IwAR0synthetic"), "click id value never sent");
+      assert.equal(props?.last_paid_touch_utm_source, "facebook", `${name}: newsletter must not overwrite paid`);
+      assert.equal(props?.last_paid_touch_utm_campaign, "co-test-w51", name);
+      assert.equal(props?.last_paid_touch_utm_content, "v2-powderalert", name);
+      assert.equal(props?.last_paid_touch_landing, "/alerts", name);
+      assert.equal(props?.last_paid_touch_click_type, "meta", name);
+      const json = JSON.stringify(props);
+      for (const absent of ["IwAR0synthetic", "synthetic-term", "utm_term", "newsletter"]) {
+        assert.ok(!json.includes(absent), `${name} must not carry ${absent}`);
+      }
     }
     assert.equal(calls[2][1]?.resort_count, 2, "caller properties are kept");
   });
@@ -257,7 +264,8 @@ test("conversion events carry the stored last campaign touch; other events do no
 test("a direct visit with no stored touch sends conversions unchanged", async () => {
   await withBrowserPostHog(async (calls) => {
     const store = stubLocalStorage();
-    rememberCampaignTouch("https://www.peakcam.io/alerts");
+    rememberPaidTouch("https://www.peakcam.io/alerts");
+    rememberPaidTouch(NEWSLETTER);
     assert.equal(store.size, 0);
     ph.__loaded = true;
     track(EVENTS.ALERT_SIGNUP_SUCCEEDED, { resort_count: 1 });
@@ -268,15 +276,32 @@ test("a direct visit with no stored touch sends conversions unchanged", async ()
 test("Do Not Track: no touch is stored and conversions carry no attribution", async () => {
   await withBrowserPostHog(async (calls) => {
     const store = stubLocalStorage();
-    rememberCampaignTouch(PILOT_V2);
-    assert.ok(store.has(LAST_TOUCH_KEY));
+    rememberPaidTouch(PILOT_V2);
+    assert.ok(store.has(LAST_PAID_TOUCH_KEY));
     (window as unknown as { doNotTrack?: string }).doNotTrack = "1";
-    rememberCampaignTouch(PILOT_V2);
-    assert.equal(store.has(LAST_TOUCH_KEY), false, "opt-out clears the earlier touch");
+    rememberPaidTouch(PILOT_V2);
+    assert.equal(store.has(LAST_PAID_TOUCH_KEY), false, "opt-out clears the earlier touch");
     ph.__loaded = true;
     track(EVENTS.ALERT_SIGNUP_SUCCEEDED, { resort_count: 1 });
     assert.deepStrictEqual(calls, [["alert_signup_succeeded", { resort_count: 1 }]]);
   });
+});
+
+test("a PostHog opt-out keeps a stored touch off conversions", async () => {
+  const sdk = posthog as unknown as { has_opted_out_capturing?: () => boolean };
+  const original = sdk.has_opted_out_capturing;
+  sdk.has_opted_out_capturing = () => true;
+  try {
+    await withBrowserPostHog(async (calls) => {
+      stubLocalStorage();
+      rememberPaidTouch(PILOT_V2);
+      ph.__loaded = true;
+      track(EVENTS.AUTH_SIGNUP_COMPLETED, { method: "email" });
+      assert.deepStrictEqual(calls, [["auth_signup_completed", { method: "email" }]]);
+    });
+  } finally {
+    sdk.has_opted_out_capturing = original;
+  }
 });
 
 test("attribution adds no duplicate captures and never reaches the ad pixels", async () => {
@@ -289,7 +314,7 @@ test("attribution adds no duplicate captures and never reaches the ad pixels", a
   try {
     await withBrowserPostHog(async (posthogCalls) => {
       stubLocalStorage();
-      rememberCampaignTouch(PILOT_V2);
+      rememberPaidTouch(PILOT_V2);
       ph.__loaded = true;
       const pixelCalls: unknown[][] = [];
       const gtagCalls: unknown[][] = [];
@@ -313,12 +338,12 @@ test("attribution adds no duplicate captures and never reaches the ad pixels", a
   }
 });
 
-test("an expired touch is not stamped on conversions", async () => {
+test("a paid touch older than 7 days is not stamped on conversions", async () => {
   await withBrowserPostHog(async (calls) => {
     const store = stubLocalStorage();
     store.set(
-      LAST_TOUCH_KEY,
-      JSON.stringify({ at: Date.now() - 31 * 86_400_000, landing_path: "/alerts", utm_source: "facebook", click_id: null }),
+      LAST_PAID_TOUCH_KEY,
+      JSON.stringify({ at: Date.now() - 8 * 86_400_000, landing: "/alerts", utm_source: "facebook", utm_medium: "paid", click_type: "meta" }),
     );
     ph.__loaded = true;
     track(EVENTS.ALERT_SIGNUP_SUCCEEDED, { resort_count: 1 });

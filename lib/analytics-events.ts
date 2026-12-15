@@ -1,7 +1,7 @@
 import posthog from "posthog-js";
 import { fireMetaPixelEvent } from "./meta-pixel";
 import { trackGoogleSignup } from "./google-ads";
-import { lastTouchProperties } from "./utm-attribution";
+import { analyticsOptedOut, lastPaidTouchProperties } from "./utm-attribution";
 
 export const EVENTS = {
   BROWSE_OPENED: "browse_opened",
@@ -173,21 +173,36 @@ const META_EVENT_MAP: Partial<Record<EventName, string>> = {
 };
 
 /**
- * Conversion events that carry the visitor's last campaign touch
- * (lib/utm-attribution.ts) as `last_touch_*` properties, so a paid test can be
- * read last-touch. PostHog only: the pixel and Google mirrors below are called
- * without properties and stay that way.
+ * Conversion events that carry the visitor's last paid touch
+ * (lib/utm-attribution.ts) as `last_paid_touch_*` properties, so a paid test
+ * can be read last-paid-touch. PostHog only: the pixel and Google mirrors
+ * below are called without properties and stay that way.
  */
-const LAST_TOUCH_EVENTS: ReadonlySet<EventName> = new Set([
+const LAST_PAID_TOUCH_EVENTS: ReadonlySet<EventName> = new Set([
   EVENTS.ALERT_SIGNUP_SUCCEEDED,
   EVENTS.AUTH_SIGNUP_COMPLETED,
 ]);
 
+/** The visitor opted out through PostHog itself (persisted by the SDK). */
+export function posthogOptedOut(): boolean {
+  try {
+    const sdk = posthog as unknown as { has_opted_out_capturing?: () => boolean };
+    return isLoaded() && typeof sdk.has_opted_out_capturing === "function" && sdk.has_opted_out_capturing() === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Any opt-out that must keep campaign attribution out of storage and events. */
+export function attributionOptedOut(): boolean {
+  return analyticsOptedOut() || posthogOptedOut();
+}
+
 export function track(event: EventName, properties?: EventProperties) {
   if (typeof window === "undefined") return;
-  if (LAST_TOUCH_EVENTS.has(event)) {
+  if (LAST_PAID_TOUCH_EVENTS.has(event)) {
     // Caller properties win over stamped ones on a key clash.
-    properties = { ...lastTouchProperties(), ...properties };
+    properties = { ...lastPaidTouchProperties(undefined, undefined, attributionOptedOut()), ...properties };
   }
   const metaEvent = META_EVENT_MAP[event];
   if (metaEvent) fireMetaPixelEvent(metaEvent);
