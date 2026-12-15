@@ -306,7 +306,7 @@ valle-nevado,Pool (Piscina),,youtube,https://www.youtube.com/embed/uyt8JsITTac,u
 valle-nevado,Hotel Puerta del Sol,,youtube,https://www.youtube.com/embed/tmS73xQ4zVc,tmS73xQ4zVc,true
 valle-nevado,La Góndola,,youtube,https://www.youtube.com/embed/_oWY76RiLZQ,_oWY76RiLZQ,false
 la-parva,Base Manzanito,,youtube,https://www.youtube.com/embed/vD1tL3bZDlM,vD1tL3bZDlM,false
-el-colorado,Parador Pista,,youtube,https://www.youtube.com/embed/r3vGVM_gW64,r3vGVM_gW64,false
+el-colorado,Parador Pista,,youtube,https://www.youtube.com/embed/FWidaf7LWPY,FWidaf7LWPY,true
 el-colorado,Mirador Cima,,youtube,https://www.youtube.com/embed/xr0iN3zNe8U,xr0iN3zNe8U,false
 el-colorado,Liebre Base,,youtube,https://www.youtube.com/embed/qxh2rEl_PFU,qxh2rEl_PFU,false
 nevados-de-chillan,Novicios (Pista Novicios),,iframe,https://g3.ipcamlive.com/player/player.php?alias=pistanovicios&autoplay=1,,true
@@ -317,8 +317,8 @@ corralco,Vista 1600,,iframe,https://www.ipcamlive.com/player/player.php?alias=vi
 corralco,Retorno Cornisa,,iframe,https://www.ipcamlive.com/player/player.php?alias=recornisa,,true
 antillanca,Vista Don Pedro (Haique lift view),,image,https://www.antillanca.cl/wp-json/antillanca/v1/webcam/1,,false
 antillanca,Vista Flecha,,image,https://www.antillanca.cl/wp-json/antillanca/v1/webcam/2,,false
-volcan-osorno,Camara VO - Cono VO,,youtube,https://www.youtube.com/embed/2uBn7TRSYjI,2uBn7TRSYjI,false
-volcan-osorno,Camara VO - Zona Boleterias,,youtube,https://www.youtube.com/embed/BhJ-RasFPTM,BhJ-RasFPTM,false
+volcan-osorno,Camara VO - Cono VO,,youtube,https://www.youtube.com/embed/ZnY8VXENFDc,ZnY8VXENFDc,true
+volcan-osorno,Camara VO - Zona Boleterias,,youtube,https://www.youtube.com/embed/2bammq8s89w,2bammq8s89w,true
 cerro-catedral,Punta Princesa (live),,iframe,https://g3.ipcamlive.com/player/player.php?alias=6a2c31a02eaf9&skin=white&autoplay=1&mute=1&disableautofullscreen=1&disablezoombutton=1&disableframecapture=1&disablestorageplayer=1&disabledownloadbutton=1&disableplaybackspeedbutton=1,,true
 cerro-catedral,Centro Superior (Desembarque),,image,https://varitech.ar/cameras/cam006/latest.jpg,,true
 cerro-catedral,Pista Eventos (vista desde la base),,image,https://varitech.ar/cameras/cam005/latest.jpg,,false
@@ -435,7 +435,7 @@ bogus-basin,"Snow Marker (6,230 ft)",,youtube,,g714uvR8Rjg,true
 bogus-basin,J.R. Simplot Base Area Live Camera,,youtube,,_wkw4iZ5x1c,true
 bogus-basin,Parking Lot #1,,youtube,,uxy-00OXo2Y,true
 granby-ranch,Granby Base Cam,,iframe,https://player.brownrice.com/embed/granby2,,true
-cranmore,Meister Cam (Mount Washington Observatory),,youtube,,TMwZInXDfvI,false
+cranmore,Meister Cam (Mount Washington Observatory),,youtube,https://www.youtube.com/embed/j80QDMVrWXQ,j80QDMVrWXQ,true
 la-parva,Escuela de Ski,,youtube,,LYq7Zt-O81Y,true
 la-parva,Sector 3100,,youtube,,4SjBn7MXbaQ,true
 la-parva,Placa Comercial,,youtube,,rV6JR-lvNQk,true
@@ -978,7 +978,7 @@ china-peak,Top of Chair 7,,youtube,https://www.youtube.com/embed/XY57S1_Dpb0,XY5
 china-peak,Buckhorn Deck,7100,youtube,https://www.youtube.com/embed/MXYJ3MO_u1g,MXYJ3MO_u1g,true,,China Peak Mountain Resort,
 china-peak,Base Cam,,youtube,https://www.youtube.com/embed/uGABP9cNvMk,uGABP9cNvMk,true,base,China Peak Mountain Resort,
 china-peak,Boathouse,,youtube,https://www.youtube.com/embed/MPhvhpaC2oY,MPhvhpaC2oY,true,,China Peak Mountain Resort,
-donner-ski-ranch,Deck Cam,,youtube,https://www.youtube.com/embed/ArDIIhAHwWE,ArDIIhAHwWE,true,base,Donner Ski Ranch,
+donner-ski-ranch,Deck Cam,,youtube,https://www.youtube.com/embed/mkJEeiPqZfY,mkJEeiPqZfY,true,base,Donner Ski Ranch,
 june-mountain,Chalet,,iframe,https://camstreamer.com/embed/tE4lQnjGNYDmWJGJR8cq5ZFfk1ayE3eGsk1s9Efk,,true,,June Mountain,
 june-mountain,J3,,iframe,https://camstreamer.com/embed/w9LUOU7DhJifalaO87SUPE9jF9cNytXkD7INTyy0,,true,,June Mountain,
 june-mountain,Patrol,,iframe,https://camstreamer.com/embed/fe1S3BCV9oWLDdx7eOnpCmwgykoYQ7Qk4i3Wr8oE,,true,,June Mountain,
@@ -1028,7 +1028,7 @@ big-white,Happy Valley,5470,image,https://www.bigwhite.com/sites/default/files/h
 big-white,Tube Park,5470,image,https://www.bigwhite.com/sites/default/files/tubepark_502.jpg,,true,,Big White Ski Resort,
 calabogie-peaks,Mountain View Cam,,youtube,https://www.youtube.com/embed/eERczQdXbaM,eERczQdXbaM,true,,Calabogie Peaks Resort,
 calabogie-peaks,Calabogie Peaks Resort Cam,,youtube,https://www.youtube.com/embed/ze5KdRCa8yY,ze5KdRCa8yY,true,,Calabogie Peaks Resort,
-magic-mountain,Magic Mountain Live Webcam,,youtube,https://www.youtube.com/embed/BO4v8sDQPRs,BO4v8sDQPRs,true,,Magic Mountain Ski Area,
+magic-mountain,Magic Mountain Live Webcam,,youtube,https://www.youtube.com/embed/1oIZzUYaA8I,1oIZzUYaA8I,true,,Magic Mountain Ski Area,
 nordic-valley,Nordic Valley Webcam,,youtube,https://www.youtube.com/embed/a_75PFulDyg,a_75PFulDyg,true,,Nordic Valley Resort,
 schuss-mountain,Yellow Lift,,youtube,https://www.youtube.com/embed/rn0Am8wAqow,rn0Am8wAqow,true,,Shanty Creek Resort,
 schuss-mountain,Purple Lift Top,,youtube,https://www.youtube.com/embed/xvhQshzpcM8,xvhQshzpcM8,true,,Shanty Creek Resort,
