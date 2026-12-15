@@ -6,6 +6,7 @@ import {
   feedOpeningQueryDays,
   feedOpeningsToMail,
   seasonLogStart,
+  verifiedOpeningMailVerdict,
   type FeedOpeningMailRow,
 } from "./feed-opening-email";
 import { planOpeningDayEmails } from "./opening-day";
@@ -120,4 +121,39 @@ test("the dedupe window covers the whole season, so a subscriber hears once per 
 
 test("the route's query window holds every resort's local today", () => {
   assert.deepEqual(feedOpeningQueryDays(new Date("2026-11-26T03:00:00Z")), { from: "2026-11-25", to: "2026-11-27" });
+});
+
+// ── Migration 038: verified openings ────────────────────────────────────────
+
+const vrow = (verified_open: string | null, over: Record<string, unknown> = {}) => ({
+  resort_id: "r-big-sky",
+  season: "2026-27",
+  verified_open,
+  resorts: BIG_SKY,
+  ...over,
+});
+
+test("verified: only the verified day, at the resort, before the lifts close, is mailed", () => {
+  assert.equal(verifiedOpeningMailVerdict(vrow(NOV26), mt("09:10", NOV26)).mail, true);
+  const cases: Array<[ReturnType<typeof vrow>, Date, RegExp]> = [
+    [vrow(null), mt("09:10", NOV26), /not verified/],
+    [vrow(NOV25), mt("09:10", NOV26), /not today/],
+    [vrow(NOV26), mt("16:30", NOV26), /after the lift day/],
+    [vrow(NOV26, { season: "2025-26" }), mt("09:10", NOV26), /season/],
+    [vrow(NOV26, { resorts: { ...BIG_SKY, lat: -45 } }), mt("09:10", NOV26), /southern/],
+  ];
+  for (const [r, now, why] of cases) {
+    const v = verifiedOpeningMailVerdict(r, now);
+    assert.equal(v.mail, false);
+    if (!v.mail) assert.match(v.reason, why);
+  }
+});
+
+test("verified: once 038 is applied, a confirmed date reaching today mails nobody from the cron", () => {
+  const rows = [
+    { resort_id: "postponed", feed_open: null, verified_open: null }, // Whitewater / Revelstoke on Dec 4–5
+    { resort_id: "verified-today", feed_open: null, verified_open: NOV26 }, // mailed by the feed-openings route, not here
+    { resort_id: "pre-038", feed_open: null },
+  ];
+  assert.deepEqual(cronOpeningsToMail(rows, NOV26).map((r) => r.resort_id), ["pre-038"]);
 });

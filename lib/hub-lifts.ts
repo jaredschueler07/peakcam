@@ -15,7 +15,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { ConditionRating, OperatorStatusRow } from "./types";
-import { freshnessFor, implausiblePreSeasonOpen } from "./conditions-contract";
+import { beforePublicOpening, freshnessFor, implausiblePreSeasonOpen } from "./conditions-contract";
 import { openingStatus, type ResortOpening } from "./openings";
 import { DEFAULT_OPERATOR_TIME_ZONE, summarizeOperatorDay, type OperatorReading } from "./operator-day";
 import { operatorReportFromRow } from "./public-api/conditions";
@@ -80,7 +80,10 @@ export function hubLiftsFromRow(
   if (day.state === "scheduled" && !seasonOn) return null;
   if (day.state === "operated" && opening) {
     const localDate = localDay(now, timeZone);
-    if (implausiblePreSeasonOpen(day, opening, openingStatus(opening, localDate), localDate)) return null;
+    const state = openingStatus(opening, localDate);
+    if (implausiblePreSeasonOpen(day, opening, state, localDate)) return null;
+    // A passholder or early-access day before the confirmed public opening (migration 038): no Open chip.
+    if (beforePublicOpening(opening, state, localDate)) return null;
   }
   return { state: day.state, open: day.liftsOpen, total: day.liftsTotal, scheduled: day.liftsScheduled, observedAt: day.observedAt, current: day.current, carried: day.carried };
 }

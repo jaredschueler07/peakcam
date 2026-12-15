@@ -191,12 +191,12 @@ test("the conditions envelope carries the headline at its top level, never insid
 });
 
 test("the published schemas carry Headline and HeadlineSystem with their descriptions, and keep `headline` optional", () => {
-  assert.equal(PUBLIC_API_VERSION, "1.4.0");
+  assert.equal(PUBLIC_API_VERSION, "1.5.0");
   const openapi = buildOpenApiDocument() as unknown as {
     info: { version: string };
     components: { schemas: Record<string, { description?: string; enum?: string[]; required?: string[]; properties?: Record<string, { description?: string; anyOf?: Array<{ $ref?: string; type?: string }> }> }> };
   };
-  assert.equal(openapi.info.version, "1.4.0");
+  assert.equal(openapi.info.version, "1.5.0");
   const schemas = openapi.components.schemas;
   assert.deepEqual(schemas.HeadlineSystem.enum, ["snow_score", "conditions"]);
   assert.deepEqual(Object.keys(schemas.Headline.properties ?? {}), ["system", "rating", "score", "date"], "no label string and no sourceKind: the object repeats, it does not measure");

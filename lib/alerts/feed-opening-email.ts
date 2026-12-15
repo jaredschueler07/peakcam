@@ -25,6 +25,16 @@
 //      an opening email for a resort this season never gets a second one.
 //   4. Nothing a glitch can reach: feed_open is written only by the detector,
 //      which refuses the Beaver Creek pattern, and only once per row.
+//
+// MIGRATION 038 (verified openings). Once resort_openings carries
+// `verified_open`, an opening-day email goes on that day only: the day the
+// feed (or a person) verified public skiing (lib/feed-opening.ts
+// detectVerifiedOpening). A confirmed date reaching today mails nobody, so a
+// postponed opening (Whitewater, Revelstoke, Dec 4–5) or a projection never
+// sends "opens today"; a town gondola or a passholder day is never verified,
+// so it never mails either. verifiedOpeningMailVerdict holds the same-day,
+// before-the-lifts-close and once-per-season guards; cronOpeningsToMail
+// drops every row from the trigger cron's confirmed-date branch.
 // Pure: no I/O, the clock is passed in.
 // ─────────────────────────────────────────────────────────────
 
@@ -68,6 +78,31 @@ export function feedOpeningMailVerdict(row: FeedOpeningMailRow, now: Date): Feed
   return { mail: true, timeZone };
 }
 
+export interface VerifiedOpeningMailRow {
+  resort_id: string;
+  season: string;
+  verified_open: string | null;
+  resorts: FeedOpeningMailResort | null;
+}
+
+/**
+ * Migration 038: whether this row's verified public opening may be mailed at
+ * `now`. Only on the verified day itself, at the resort, before the lift day
+ * ends. Every "no" says why, for the run summary.
+ */
+export function verifiedOpeningMailVerdict(row: VerifiedOpeningMailRow, now: Date): FeedOpeningMailVerdict {
+  if (!row.verified_open) return { mail: false, reason: "public skiing not verified" };
+  if (row.season !== CURRENT_SEASON) return { mail: false, reason: `season ${row.season}, not ${CURRENT_SEASON}` };
+  const resort = row.resorts;
+  if (!resort) return { mail: false, reason: "resort row missing" };
+  if (resort.lat != null && resort.lat < 0) return { mail: false, reason: "southern hemisphere" };
+  const timeZone = resortTimeZone({ state: resort.state ?? "", country: resort.country ?? "", lng: resort.lng ?? -105, lat: resort.lat });
+  const today = localDay(now, timeZone);
+  if (row.verified_open !== today) return { mail: false, reason: `verified opening ${row.verified_open} is not today (${today})` };
+  if (localHour(now, timeZone) >= LIFT_DAY_END_HOUR) return { mail: false, reason: "after the lift day" };
+  return { mail: true, timeZone };
+}
+
 /** The rows whose feed opening is mailable right now. */
 export function feedOpeningsToMail<R extends FeedOpeningMailRow>(rows: readonly R[], now: Date): R[] {
   return rows.filter((row) => feedOpeningMailVerdict(row, now).mail);
@@ -78,9 +113,13 @@ export function feedOpeningsToMail<R extends FeedOpeningMailRow>(rows: readonly 
  * feed already started on an earlier day: that resort has been running lifts,
  * so an "opens today" email on the later confirmed date would be wrong (and
  * if the feed day was mailed, a second one).
+ *
+ * Once migration 038 is applied (the rows carry `verified_open`, null or a
+ * day), none: a confirmed date reaching today is an announcement, not public
+ * skiing, and only the verified day is mailed (app/api/alerts/feed-openings).
  */
-export function cronOpeningsToMail<R extends { feed_open?: string | null }>(rows: readonly R[], today: string): R[] {
-  return rows.filter((row) => !row.feed_open || row.feed_open >= today);
+export function cronOpeningsToMail<R extends { feed_open?: string | null; verified_open?: string | null }>(rows: readonly R[], today: string): R[] {
+  return rows.filter((row) => row.verified_open === undefined && (!row.feed_open || row.feed_open >= today));
 }
 
 /**

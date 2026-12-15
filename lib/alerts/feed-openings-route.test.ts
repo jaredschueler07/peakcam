@@ -51,6 +51,10 @@ interface FakeDb {
   deletes: number;
   /** Force the next claim insert for this pair to lose, as if a concurrent call won it. */
   raceFor?: string;
+  /** Migration 038 applied: resort_openings has verified_open. Without it, a verified_open query is a 400. */
+  verified?: boolean;
+  /** Which opening columns were queried, in order. */
+  queried?: string[];
 }
 
 function fakeDb(db: FakeDb): typeof fetch {
@@ -59,6 +63,15 @@ function fakeDb(db: FakeDb): typeof fetch {
     const url = decodeURIComponent(String(input));
     const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
     if (url.includes("/resort_openings?")) {
+      if (url.includes("verified_open=gte.")) {
+        (db.queried ??= []).push("verified_open");
+        if (!db.verified) return json({ code: "42703", message: "column resort_openings.verified_open does not exist" }, 400);
+        assert.ok(url.includes("verified_open=gte.2026-11-25") && url.includes("verified_open=lte.2026-11-27"), url);
+        assert.ok(!url.includes("feed_open"), "the verified path never reads feed_open");
+        return json(db.openings);
+      }
+      (db.queried ??= []).push("feed_open");
+      assert.ok(!db.verified, "with migration 038 applied, feed_open is never the mail source");
       assert.ok(url.includes("feed_open=gte.2026-11-25") && url.includes("feed_open=lte.2026-11-27"), url);
       return json(db.openings);
     }
@@ -241,4 +254,58 @@ test("feed openings: a failed dedupe read sends nothing", async (t) => {
   assert.deepEqual((await res.json()).errors, ["openings_log_query_failed"]);
   assert.deepEqual(sent, []);
   assert.equal(db.posts, 0);
+});
+
+// ── Migration 038: only a verified public opening is mailed ─────────────────
+
+test("verified openings: only the verified day mails; a confirmed date, a projection or a feed day alone mails nobody", async (t) => {
+  const POST = await setup(t);
+  const sent = captureMail();
+  const db: FakeDb = {
+    verified: true,
+    openings: [
+      { resort_id: "r-big-sky", season: "2026-27", verified_open: TODAY, resorts: BIG_SKY },
+      // Verified yesterday (this morning's readings of yesterday's lift day): never mailed.
+      { resort_id: "r-alta", season: "2026-27", verified_open: "2026-11-25", resorts: ALTA },
+    ],
+    log: [],
+    posts: 0,
+    deletes: 0,
+  };
+  globalThis.fetch = fakeDb(db);
+  const body = await (await POST(post())).json();
+  assert.deepEqual(db.queried, ["verified_open"]);
+  assert.equal(body.resortsOpening, 1);
+  assert.match(body.skipped.alta, /not today/);
+  assert.deepEqual(sent.map((m) => m.to).sort(), ["ann@example.com", "bob@example.com"]);
+  assert.ok(sent.every((m) => m.subject === "Big Sky opens today — PeakCam"));
+
+  // A row the query could only return unverified (a confirmed date or a
+  // projection reaching today, feed_open set by a town gondola): nobody.
+  const sent2 = captureMail();
+  db.log = [];
+  db.openings = [
+    { resort_id: "r-big-sky", season: "2026-27", verified_open: null, confirmed_open: TODAY, feed_open: TODAY, resorts: BIG_SKY },
+  ];
+  const none = await (await POST(post())).json();
+  assert.equal(none.resortsOpening, 0);
+  assert.match(none.skipped["big-sky"], /not verified/);
+  assert.deepEqual(sent2, []);
+  assert.equal(db.posts, 2, "only the first run's two claims were ever written");
+});
+
+test("verified openings: before migration 038 the route falls back to the feed_open path", async (t) => {
+  const POST = await setup(t);
+  const sent = captureMail();
+  const db: FakeDb = {
+    openings: [{ resort_id: "r-big-sky", season: "2026-27", confirmed_open: null, feed_open: TODAY, resorts: BIG_SKY }],
+    log: [],
+    posts: 0,
+    deletes: 0,
+  };
+  globalThis.fetch = fakeDb(db);
+  const body = await (await POST(post())).json();
+  assert.deepEqual(db.queried, ["verified_open", "feed_open"]);
+  assert.equal(body.sent, 2);
+  assert.equal(sent.length, 2);
 });
