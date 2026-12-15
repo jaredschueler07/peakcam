@@ -16,6 +16,7 @@ import {
 } from "@/lib/email-rate-limit";
 
 const FROM = "PeakCam Alerts <alerts@send.peakcam.io>";
+const SEND_TIMEOUT_MS = 10_000;
 
 /**
  * Escapes text for interpolation into the HTML templates below. Resort names
@@ -39,7 +40,7 @@ export function escapeHtml(value: string): string {
 
 /** The slice of the Resend client we use — lets tests inject a fake. */
 export interface EmailClient {
-  emails: { send(payload: CreateEmailOptions): Promise<CreateEmailResponse> };
+  emails: { send(payload: CreateEmailOptions, options?: { idempotencyKey?: string }): Promise<CreateEmailResponse> };
 }
 
 export type EmailFailureKind = "missing_key" | "malformed_key" | "api_error";
@@ -121,10 +122,22 @@ const defaultGateOptions: SendGateOptions = {
 let gateOptions: SendGateOptions = defaultGateOptions;
 let sendGate: SendGate = createSendGate(gateOptions);
 
+// The per-send timeout timer. Unref'd: the send it races keeps the process alive.
+const realTimeoutSleep = (ms: number) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    (timer as { unref?: () => void }).unref?.();
+  });
+let timeoutSleep: (ms: number) => Promise<void> = realTimeoutSleep;
+
 /** Test seam: a gate with a fake clock and sleep. `null` restores the real one. */
-export function setEmailRateLimitForTests(options: Partial<SendGateOptions> | null): void {
-  gateOptions = options ? { ...defaultGateOptions, ...options } : defaultGateOptions;
+export function setEmailRateLimitForTests(
+  options: (Partial<SendGateOptions> & { timeoutSleep?: (ms: number) => Promise<void> }) | null
+): void {
+  const { timeoutSleep: fakeTimeout, ...gate } = options ?? {};
+  gateOptions = options ? { ...defaultGateOptions, ...gate } : defaultGateOptions;
   sendGate = createSendGate(gateOptions);
+  timeoutSleep = fakeTimeout ?? realTimeoutSleep;
 }
 
 function resolveClient(explicit?: EmailClient): EmailClient | EmailFailure {
@@ -174,6 +187,12 @@ export async function sendEmail(
     payload: Omit<CreateEmailOptions, "from" | "to">;
     /** Log-line prefix, so each subsystem's failures stay greppable. */
     logPrefix?: string;
+    /**
+     * Resend Idempotency-Key (kept 24 h). A rerun with the same key gets the
+     * first answer back instead of a second email, so a crashed or
+     * overlapping run cannot mail anyone twice.
+     */
+    idempotencyKey?: string;
   },
   client?: EmailClient
 ): Promise<EmailResult> {
@@ -188,11 +207,17 @@ export async function sendEmail(
   for (let attempt = 0; ; attempt++) {
     await sendGate.acquire();
     try {
-      response = await resolved.emails.send({
-        ...opts.payload,
-        from: FROM,
-        to: opts.to,
-      } as CreateEmailOptions);
+      // The SDK has no request timeout; a call that never answers would hold
+      // the cron until the platform kills it.
+      response = await Promise.race([
+        resolved.emails.send(
+          { ...opts.payload, from: FROM, to: opts.to } as CreateEmailOptions,
+          opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : undefined,
+        ),
+        timeoutSleep(SEND_TIMEOUT_MS).then((): never => {
+          throw new Error(`no answer from Resend in ${SEND_TIMEOUT_MS} ms`);
+        }),
+      ]);
     } catch (err) {
       // Network/transport failure — the SDK does throw for these. Not
       // retried: the request may have been accepted, and a retry could
@@ -202,15 +227,35 @@ export async function sendEmail(
       return { ok: false, error: { kind: "api_error", name: "transport_error", message } };
     }
 
-    // A 429 means Resend did not take the email, so sending it again is
-    // safe. Hold every send back for the wait, not just this one.
-    if (!response.error || !isRetryableRateLimit(response.error) || attempt >= MAX_RATE_LIMIT_RETRIES) break;
+    if (!response.error || attempt >= MAX_RATE_LIMIT_RETRIES) break;
     const headers = (response as { headers?: Record<string, string> | null }).headers;
     const delay = rateLimitRetryDelayMs(attempt, headers);
-    console.warn(
-      `${tag} ${opts.emailType} to ${opts.to} rate limited by Resend — retry ${attempt + 1} of ${MAX_RATE_LIMIT_RETRIES} in ${delay} ms`
-    );
-    sendGate.pause(delay);
+    if (isRetryableRateLimit(response.error)) {
+      // A 429 means Resend did not take the email, so sending it again is
+      // safe. Hold every send back for the wait, not just this one.
+      console.warn(
+        `${tag} ${opts.emailType} to ${opts.to} rate limited by Resend — retry ${attempt + 1} of ${MAX_RATE_LIMIT_RETRIES} in ${delay} ms`
+      );
+      sendGate.pause(delay);
+    } else if (opts.idempotencyKey && response.error.name === "concurrent_idempotent_requests") {
+      // Another run is sending this same email right now. Wait and ask again:
+      // Resend then replays that send's answer instead of sending a second
+      // email, or, if that send failed, takes this one.
+      console.warn(
+        `${tag} ${opts.emailType} to ${opts.to} is being sent under ${opts.idempotencyKey} by another run — asking again in ${delay} ms`
+      );
+      await gateOptions.sleep(delay);
+    } else {
+      break;
+    }
+  }
+
+  // 409 invalid_idempotent_request on a keyed send: an email under this key
+  // already went out today with a different body (a rerun whose snow numbers
+  // moved). It was sent, so this is not a failure and not a second email.
+  if (opts.idempotencyKey && response.error?.name === "invalid_idempotent_request") {
+    console.log(`${tag} ${opts.emailType} to ${opts.to} already sent under ${opts.idempotencyKey} — not sent again`);
+    return { ok: true, id: undefined };
   }
 
   if (response.error) {
@@ -229,9 +274,10 @@ async function sendOrThrow(
   emailType: string,
   to: string,
   payload: Omit<CreateEmailOptions, "from" | "to">,
-  client?: EmailClient
+  client?: EmailClient,
+  idempotencyKey?: string
 ): Promise<void> {
-  const result = await sendEmail({ emailType, to, payload }, client);
+  const result = await sendEmail({ emailType, to, payload, idempotencyKey }, client);
   if (!result.ok) throw new EmailSendError(emailType, to, result.error);
 }
 
@@ -312,6 +358,7 @@ export async function sendPowderAlertEmail(
     manageToken: string;
     /** `modelEstimate`: a report alert whose number is a weather-model estimate (snow_reports.source = 'open_meteo'), not a station reading. */
     alerts: Array<{ resortName: string; slug: string; newSnow: number; threshold: number; forecastLeadDays?: number; forecastDays?: number; modelEstimate?: boolean }>;
+    idempotencyKey?: string;
   },
   client?: EmailClient
 ) {
@@ -372,7 +419,7 @@ export async function sendPowderAlertEmail(
       ctaLabel: `Check conditions at ${escapeHtml(topResort.resortName)}`,
       manageUrl,
     }),
-  }, client);
+  }, client, params.idempotencyKey);
 }
 
 // ─── Opening-day email ────────────────────────────────────────────────────────
@@ -396,6 +443,7 @@ export async function sendOpeningDayEmail(
     /** Opening day, already formatted for people ("Friday, November 13, 2026"). */
     dateLabel: string;
     resorts: OpeningDayEmailResort[];
+    idempotencyKey?: string;
   },
   client?: EmailClient
 ) {
@@ -445,7 +493,7 @@ export async function sendOpeningDayEmail(
       ctaLabel: `Watch ${escapeHtml(first.resortName)} live`,
       manageUrl,
     }),
-  }, client);
+  }, client, params.idempotencyKey);
 }
 
 // ─── HTML shell ───────────────────────────────────────────────────────────────

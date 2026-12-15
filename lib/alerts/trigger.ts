@@ -36,6 +36,18 @@ import { serviceFetch } from "@/lib/alerts/service-fetch";
 // whatever is left of this much of it.
 const WEBHOOK_BUDGET_MS = 45_000;
 
+// No new alert email starts after this much of the run. One send can take
+// ~15 s of rate-limit retries or a 10 s Resend timeout, plus an 8 s log
+// write, so 35 s keeps the run inside maxDuration (60 s) and lets it close
+// its run row. Emails not started are reported as deferred and left unlogged,
+// so a rerun the same day sends them (keyed, so never twice).
+const SEND_CUTOFF_MS = 35_000;
+let nowMs = () => Date.now();
+/** Test seam: a fake clock for the send cutoff. `null` restores Date.now. */
+export function setTriggerClockForTests(now: (() => number) | null): void {
+  nowMs = now ?? (() => Date.now());
+}
+
 interface Subscriber {
   id: string;
   email: string;
@@ -326,6 +338,7 @@ async function runOpeningDayAlerts(today: string): Promise<OpeningsSummary> {
           manageToken: plan.subscriber.manage_token,
           dateLabel,
           resorts: plan.resorts,
+          idempotencyKey: `opening-day/${plan.subscriber.id}/${today}`,
         });
         summary.sent++;
       } catch (err) {
@@ -384,7 +397,7 @@ export interface TriggerResult {
   body: Record<string, unknown>;
 }
 
-async function runTrigger(startedAt: Date): Promise<TriggerResult> {
+async function runTrigger(startedAt: Date, runStartMs: number): Promise<TriggerResult> {
   // Runs regardless of what happens below — see runFreshnessCheck's isolation note.
   const freshness = await runFreshnessCheck();
 
@@ -552,16 +565,24 @@ async function runTrigger(startedAt: Date): Promise<TriggerResult> {
   let sent = 0;
   let failed = 0;
   let logFailures = 0;
+  let deferred = 0;
   // Distinct failure reasons, surfaced in the response so a dead API key shows
   // up in the cron result itself instead of only in the logs.
   const errors = new Set<string>();
 
   for (const [subscriberId, { subscriber, alerts }] of bySubscriber) {
+    if (nowMs() - runStartMs > SEND_CUTOFF_MS) {
+      deferred++;
+      failed++;
+      errors.add("deadline_deferred");
+      continue;
+    }
     try {
       await sendPowderAlertEmail({
         email: subscriber.email,
         manageToken: subscriber.manage_token,
         alerts,
+        idempotencyKey: `powder-alert/${subscriberId}/${today}`,
       });
 
       // Log sent alerts (ON CONFLICT DO NOTHING for dedup safety)
@@ -637,6 +658,7 @@ async function runTrigger(startedAt: Date): Promise<TriggerResult> {
     sent,
     failed,
     logFailures,
+    ...(deferred > 0 ? { deferred } : {}),
     subscribers,
     ...(errors.size > 0 ? { errors: [...errors] } : {}),
     freshness,
@@ -665,11 +687,12 @@ async function runTrigger(startedAt: Date): Promise<TriggerResult> {
  * see lib/alerts/run-log. Never throws: a thrown run is a 500 result.
  */
 export async function runAlertTrigger(startedAt: Date = new Date()): Promise<TriggerResult> {
+  const runStartMs = nowMs();
   const runId = await openRun(startedAt);
 
   let result: TriggerResult;
   try {
-    result = await runTrigger(startedAt);
+    result = await runTrigger(startedAt, runStartMs);
   } catch (err) {
     console.error("[alerts/trigger] run threw:", err);
     result = { status: 500, body: { ok: false, error: err instanceof Error && err.name !== "Error" ? err.name : "trigger_threw" } };
