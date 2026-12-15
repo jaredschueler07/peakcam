@@ -225,7 +225,7 @@ const PILOT_V2 =
 
 function stubLocalStorage() {
   const store = new Map<string, string>();
-  (globalThis as { window: Record<string, unknown> }).window.localStorage = {
+  (globalThis as unknown as { window: Record<string, unknown> }).window.localStorage = {
     getItem: (k: string) => store.get(k) ?? null,
     setItem: (k: string, v: string) => void store.set(k, v),
     removeItem: (k: string) => void store.delete(k),
