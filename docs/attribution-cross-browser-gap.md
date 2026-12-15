@@ -35,8 +35,8 @@ Carry only the already-sanitized campaign tags through the confirmation link, so
    (for example `next=/favorites?utm_source=facebook&utm_campaign=co-test-w51&utm_content=v1-livecams`).
    Use the values from `readLastPaidTouch()`, which have already passed the allowlist: only the four campaign fields, at most 80 characters each, letters, digits and a few separators, never `@`. Only a live paid touch (under 7 days) is carried.
 2. `resolveNext()` and `safeNext()` already keep a same-origin path with its query, so the redirect after verification lands on that URL with the tags.
-3. `SignupWelcomeTracker` calls `rememberPaidTouch(window.location.href)` before it fires `AUTH_SIGNUP_COMPLETED`,
-   so the completion carries `last_paid_touch_*` even if `PageViewTracker` hasn't run yet. Add `last_paid_touch_carried: true` so carried touches can be told apart.
+3. `SignupWelcomeTracker` calls `notePageForAttribution(window.location.href)` before it fires `AUTH_SIGNUP_COMPLETED`.
+   The touch is still written only once posthog-js is ready and reports no opt-out, and the conversion is stamped at capture time, so it carries `last_paid_touch_*` without waiting for `PageViewTracker`. Add `last_paid_touch_carried: true` so carried touches can be told apart.
 4. Update the "known gap" test so the second browser gets the touch, and add a test that the carried URL holds nothing beyond the four tags.
 
 What this deliberately does not do:
@@ -44,7 +44,7 @@ What this deliberately does not do:
 - No click ID values (`fbclid`, `gclid`), email address, user ID, `utm_term` or free text goes into the link or the email.
 - Nothing is written to the Supabase user record or any server-side store.
 - No server-to-server conversion upload (Meta Conversions API, Google enhanced conversions). Those need a hashed email sent to the ad platform, which is a separate privacy decision.
-- Do Not Track still wins: under DNT nothing is appended to the link and nothing is stored.
+- Do Not Track, GPC and a PostHog opt-out still win: nothing is appended to the link and nothing is stored, and unknown consent (SDK not yet loaded) counts as no.
 
 Remaining limit after the fix: the ad platforms still can't credit the second-browser completion, because their cookies stay in the first browser.
 PostHog's last-touch view becomes complete. Meta and Google numbers stay a lower bound.

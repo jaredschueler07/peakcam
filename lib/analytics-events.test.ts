@@ -1,7 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert";
 import posthog from "posthog-js";
-import { EVENTS, track, whenPostHogReady } from "./analytics-events";
+import {
+  EVENTS,
+  attributionAllowed,
+  notePageForAttribution,
+  resetPendingAttribution,
+  track,
+  whenPostHogReady,
+} from "./analytics-events";
 import { LAST_PAID_TOUCH_KEY, rememberPaidTouch } from "./utm-attribution";
 
 test("EVENTS has the required product event names", () => {
@@ -47,7 +54,7 @@ test("EVENTS has the required product event names", () => {
 // init() sets synchronously. These tests drive that flag directly so the SDK
 // never actually initialises (no network, no storage).
 
-type Loaded = { __loaded?: boolean };
+type Loaded = { __loaded?: boolean; has_opted_out_capturing?: () => boolean };
 const ph = posthog as unknown as Loaded;
 
 function sleep(ms: number) {
@@ -64,9 +71,13 @@ async function withBrowserPostHog(
   const prevKey = process.env.NEXT_PUBLIC_POSTHOG_KEY;
   const prevLoaded = ph.__loaded;
   const originalCapture = posthog.capture;
+  const originalOptedOut = ph.has_opted_out_capturing;
   const calls: Array<[string, Record<string, unknown> | undefined]> = [];
 
   g.window = {};
+  resetPendingAttribution();
+  // A consenting visitor by default; tests that need an opt-out override this.
+  ph.has_opted_out_capturing = () => false;
   process.env.NEXT_PUBLIC_POSTHOG_KEY = "phc_test_key_for_unit";
   ph.__loaded = false;
   posthog.capture = ((event: string, properties?: Record<string, unknown>) => {
@@ -77,6 +88,8 @@ async function withBrowserPostHog(
     await fn(calls);
   } finally {
     posthog.capture = originalCapture;
+    ph.has_opted_out_capturing = originalOptedOut;
+    resetPendingAttribution();
     ph.__loaded = prevLoaded;
     if (prevKey === undefined) Reflect.deleteProperty(process.env, "NEXT_PUBLIC_POSTHOG_KEY");
     else process.env.NEXT_PUBLIC_POSTHOG_KEY = prevKey;
@@ -287,21 +300,16 @@ test("Do Not Track: no touch is stored and conversions carry no attribution", as
   });
 });
 
-test("a PostHog opt-out keeps a stored touch off conversions", async () => {
-  const sdk = posthog as unknown as { has_opted_out_capturing?: () => boolean };
-  const original = sdk.has_opted_out_capturing;
-  sdk.has_opted_out_capturing = () => true;
-  try {
-    await withBrowserPostHog(async (calls) => {
-      stubLocalStorage();
-      rememberPaidTouch(PILOT_V2);
-      ph.__loaded = true;
-      track(EVENTS.AUTH_SIGNUP_COMPLETED, { method: "email" });
-      assert.deepStrictEqual(calls, [["auth_signup_completed", { method: "email" }]]);
-    });
-  } finally {
-    sdk.has_opted_out_capturing = original;
-  }
+test("a PostHog opt-out keeps a stored touch off conversions and clears it", async () => {
+  await withBrowserPostHog(async (calls) => {
+    const store = stubLocalStorage();
+    rememberPaidTouch(PILOT_V2);
+    ph.has_opted_out_capturing = () => true;
+    ph.__loaded = true;
+    track(EVENTS.AUTH_SIGNUP_COMPLETED, { method: "email" });
+    assert.deepStrictEqual(calls, [["auth_signup_completed", { method: "email" }]]);
+    assert.equal(store.has(LAST_PAID_TOUCH_KEY), false, "opt-out clears the stored touch");
+  });
 });
 
 test("attribution adds no duplicate captures and never reaches the ad pixels", async () => {
@@ -347,6 +355,149 @@ test("a paid touch older than 7 days is not stamped on conversions", async () =>
     );
     ph.__loaded = true;
     track(EVENTS.ALERT_SIGNUP_SUCCEEDED, { resort_count: 1 });
+    assert.deepStrictEqual(calls, [["alert_signup_succeeded", { resort_count: 1 }]]);
+  });
+});
+
+// ── Cold initialisation: consent unknown until posthog.init() ───────────────
+// PageViewTracker's effect runs before the provider's init effect, so on a
+// cold load notePageForAttribution() sees an SDK that can't yet report the
+// visitor's persisted opt-out. These cases simulate that order with the
+// `__loaded` flag and a stubbed has_opted_out_capturing; synthetic URLs only.
+
+const OLDER_TOUCH = JSON.stringify({
+  at: Date.now() - 2 * 86_400_000,
+  landing: "/",
+  utm_source: "google",
+  utm_medium: "cpc",
+  utm_campaign: "older-synthetic",
+  click_type: "google",
+});
+
+async function withAdMirrors(fn: (pixel: unknown[][], gtag: unknown[][]) => Promise<void>) {
+  const prev = {
+    pixel: process.env.NEXT_PUBLIC_META_PIXEL_ID,
+    id: process.env.NEXT_PUBLIC_GOOGLE_ADS_ID,
+    label: process.env.NEXT_PUBLIC_GOOGLE_ADS_SIGNUP_LABEL,
+  };
+  process.env.NEXT_PUBLIC_META_PIXEL_ID = "910818501790206";
+  process.env.NEXT_PUBLIC_GOOGLE_ADS_ID = "AW-123456";
+  process.env.NEXT_PUBLIC_GOOGLE_ADS_SIGNUP_LABEL = "accounts_2";
+  const pixel: unknown[][] = [];
+  const gtag: unknown[][] = [];
+  window.fbq = (...args: unknown[]) => { pixel.push(args); };
+  window.gtag = (...args: unknown[]) => { gtag.push(args); };
+  try {
+    await fn(pixel, gtag);
+  } finally {
+    for (const [key, value] of [
+      ["NEXT_PUBLIC_META_PIXEL_ID", prev.pixel],
+      ["NEXT_PUBLIC_GOOGLE_ADS_ID", prev.id],
+      ["NEXT_PUBLIC_GOOGLE_ADS_SIGNUP_LABEL", prev.label],
+    ] as const) {
+      if (value === undefined) Reflect.deleteProperty(process.env, key);
+      else process.env[key] = value;
+    }
+  }
+}
+
+test("cold init with a persisted opt-out: nothing is stored or stamped, earlier touch is cleared", async () => {
+  await withBrowserPostHog(async (calls) => {
+    const store = stubLocalStorage();
+    store.set(LAST_PAID_TOUCH_KEY, OLDER_TOUCH);
+    ph.has_opted_out_capturing = () => true; // what init() will read from persistence
+    ph.__loaded = false;
+    await withAdMirrors(async (pixel, gtag) => {
+      // Child effect first: SDK not ready, consent unknown.
+      notePageForAttribution(PILOT_V2);
+      track(EVENTS.AUTH_SIGNUP_COMPLETED, { method: "email" });
+      assert.equal(attributionAllowed(), false, "unknown consent fails closed");
+      assert.equal(store.get(LAST_PAID_TOUCH_KEY), OLDER_TOUCH, "no write before the SDK can report consent");
+      assert.equal(calls.length, 0);
+
+      // Parent effect: posthog.init() finishes and reports the opt-out.
+      ph.__loaded = true;
+      await sleep(300);
+      assert.equal(store.has(LAST_PAID_TOUCH_KEY), false, "opt-out clears the earlier touch");
+      assert.deepStrictEqual(calls, [["auth_signup_completed", { method: "email" }]]);
+      assert.equal(pixel.length, 1, "pixel mirror fires once");
+      assert.equal(gtag.filter((c) => c[0] === "event").length, 1, "Google mirror fires once");
+    });
+  });
+});
+
+test("cold init with consent: the initial paid landing is stored after init and stamped once", async () => {
+  await withBrowserPostHog(async (calls) => {
+    const store = stubLocalStorage();
+    ph.__loaded = false;
+    await withAdMirrors(async (pixel, gtag) => {
+      notePageForAttribution(PILOT_V2);
+      // The page rewrites its URL (e.g. stripping params) before init.
+      notePageForAttribution("https://www.peakcam.io/alerts");
+      track(EVENTS.AUTH_SIGNUP_COMPLETED);
+      assert.equal(store.size, 0, "nothing stored while consent is unknown");
+
+      ph.__loaded = true;
+      await sleep(300);
+      const stored = JSON.parse(store.get(LAST_PAID_TOUCH_KEY) ?? "null");
+      assert.equal(stored?.utm_campaign, "co-test-w51", "the initial paid URL is not lost");
+      assert.equal(calls.length, 1, "exactly one capture");
+      const [name, props] = calls[0];
+      assert.equal(name, "auth_signup_completed");
+      assert.equal(props?.last_paid_touch_utm_campaign, "co-test-w51");
+      assert.equal(props?.last_paid_touch_click_type, "meta");
+      assert.ok(!JSON.stringify(props).includes("IwAR0synthetic"));
+      assert.deepStrictEqual(pixel, [["track", "CompleteRegistration", undefined]]);
+      assert.equal(gtag.filter((c) => c[0] === "event").length, 1);
+    });
+  });
+});
+
+test("consent that never becomes known stores nothing", async () => {
+  await withBrowserPostHog(async (calls) => {
+    const store = stubLocalStorage();
+    ph.__loaded = false;
+    notePageForAttribution(PILOT_V2);
+    await sleep(150);
+    assert.equal(store.size, 0);
+    assert.equal(attributionAllowed(), false);
+    assert.equal(calls.length, 0);
+  });
+});
+
+test("Do Not Track or GPC clears a stored touch at once, before init", async () => {
+  for (const flag of ["dnt", "gpc"] as const) {
+    await withBrowserPostHog(async () => {
+      const store = stubLocalStorage();
+      store.set(LAST_PAID_TOUCH_KEY, OLDER_TOUCH);
+      ph.__loaded = false;
+      const nav = globalThis.navigator as unknown as Record<string, unknown>;
+      const prevGpc = nav.globalPrivacyControl;
+      if (flag === "dnt") (window as unknown as { doNotTrack?: string }).doNotTrack = "1";
+      else Object.defineProperty(nav, "globalPrivacyControl", { value: true, configurable: true });
+      try {
+        notePageForAttribution(PILOT_V2);
+        assert.equal(store.has(LAST_PAID_TOUCH_KEY), false, `${flag} clears synchronously`);
+        ph.__loaded = true;
+        await sleep(200);
+        assert.equal(store.has(LAST_PAID_TOUCH_KEY), false, `${flag}: nothing written after init`);
+      } finally {
+        Object.defineProperty(nav, "globalPrivacyControl", { value: prevGpc, configurable: true });
+      }
+    });
+  }
+});
+
+test("an SDK whose opt-out check throws is treated as opted out", async () => {
+  await withBrowserPostHog(async (calls) => {
+    const store = stubLocalStorage();
+    ph.has_opted_out_capturing = () => {
+      throw new Error("synthetic");
+    };
+    ph.__loaded = true;
+    notePageForAttribution(PILOT_V2);
+    track(EVENTS.ALERT_SIGNUP_SUCCEEDED, { resort_count: 1 });
+    assert.equal(store.size, 0);
     assert.deepStrictEqual(calls, [["alert_signup_succeeded", { resort_count: 1 }]]);
   });
 });

@@ -5,8 +5,7 @@ import { PostHogProvider as PHProvider } from "posthog-js/react";
 import { useEffect, Suspense } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { redactSensitiveUrl, sanitizeCaptureEvent, stripUrlParams } from "./posthog-sanitize";
-import { EVENTS, attributionOptedOut, track, whenPostHogReady } from "./analytics-events";
-import { rememberPaidTouch } from "./utm-attribution";
+import { EVENTS, notePageForAttribution, track, whenPostHogReady } from "./analytics-events";
 import { PostHogAuthSync } from "./posthog-auth-sync";
 import { WELCOME_PARAM } from "./auth-signup-welcome";
 
@@ -53,10 +52,10 @@ function PageViewTracker() {
   const searchParams = useSearchParams();
 
   useEffect(() => {
-    // Record a paid landing synchronously, before the SDK is ready, so the
-    // touch is kept even if the visitor converts on this very page. Respects
-    // Do Not Track, GPC and a PostHog opt-out; non-paid views change nothing.
-    rememberPaidTouch(window.location.href, undefined, undefined, attributionOptedOut());
+    // Note the URL now (a cold load runs this before posthog.init), but write
+    // a paid touch only once the SDK is ready and reports consent — see
+    // notePageForAttribution. Non-paid views change nothing.
+    notePageForAttribution(window.location.href);
     // Returns the cancel handle so a navigation that races the SDK load does
     // not attribute a stale URL to whatever page came next.
     return whenPostHogReady(capturePageview);

@@ -199,6 +199,11 @@ function clearStored(storage: StorageLike) {
   }
 }
 
+/** Remove any stored paid touch (used when consent is withdrawn). Never throws. */
+export function clearPaidTouch(storage = defaultStorage()): void {
+  if (storage) clearStored(storage);
+}
+
 /** The stored paid touch if it is well-formed and inside the 7-day window. */
 export function readLastPaidTouch(now = Date.now(), storage = defaultStorage()): PaidTouch | null {
   if (!storage) return null;

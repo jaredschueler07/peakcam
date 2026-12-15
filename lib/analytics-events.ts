@@ -1,7 +1,7 @@
 import posthog from "posthog-js";
 import { fireMetaPixelEvent } from "./meta-pixel";
 import { trackGoogleSignup } from "./google-ads";
-import { analyticsOptedOut, lastPaidTouchProperties } from "./utm-attribution";
+import { analyticsOptedOut, clearPaidTouch, lastPaidTouchProperties, parsePaidTouch, rememberPaidTouch } from "./utm-attribution";
 
 export const EVENTS = {
   BROWSE_OPENED: "browse_opened",
@@ -105,7 +105,7 @@ function drain() {
     if (isLoaded()) {
       draining = false;
       for (const [event, properties] of pending.splice(0, pending.length)) {
-        posthog.capture(event, properties);
+        posthog.capture(event, withPaidTouch(event, properties));
       }
       return;
     }
@@ -183,27 +183,83 @@ const LAST_PAID_TOUCH_EVENTS: ReadonlySet<EventName> = new Set([
   EVENTS.AUTH_SIGNUP_COMPLETED,
 ]);
 
-/** The visitor opted out through PostHog itself (persisted by the SDK). */
-export function posthogOptedOut(): boolean {
+/**
+ * Whether campaign attribution may be stored or sent. Fails closed: until
+ * posthog-js has initialised, its persisted opt-out can't be read, so consent
+ * counts as unknown and the answer is false. Do Not Track and Global Privacy
+ * Control are read straight from the browser and always win.
+ */
+export function attributionAllowed(): boolean {
+  if (analyticsOptedOut()) return false;
+  if (!isLoaded()) return false;
   try {
     const sdk = posthog as unknown as { has_opted_out_capturing?: () => boolean };
-    return isLoaded() && typeof sdk.has_opted_out_capturing === "function" && sdk.has_opted_out_capturing() === true;
+    if (typeof sdk.has_opted_out_capturing !== "function") return false;
+    return sdk.has_opted_out_capturing() === false;
   } catch {
     return false;
   }
 }
 
-/** Any opt-out that must keep campaign attribution out of storage and events. */
-export function attributionOptedOut(): boolean {
-  return analyticsOptedOut() || posthogOptedOut();
+// The newest paid landing seen before consent was known. Held in memory only
+// (never storage), so a cold load keeps the initial paid URL even if the page
+// rewrites its address before posthog.init() runs.
+let pendingPaidLanding: { href: string; at: number } | null = null;
+
+/** Decide what to do with the held landing once consent can be read. */
+function settlePaidTouch() {
+  if (!isLoaded()) return; // consent unknown: keep holding, store nothing
+  if (!attributionAllowed()) {
+    pendingPaidLanding = null;
+    clearPaidTouch();
+    return;
+  }
+  if (pendingPaidLanding) {
+    rememberPaidTouch(pendingPaidLanding.href, pendingPaidLanding.at, undefined, false);
+    pendingPaidLanding = null;
+  }
+}
+
+/**
+ * Called by PageViewTracker on every page view, including the cold load that
+ * runs before posthog.init(). Do Not Track or GPC clears at once. Otherwise a
+ * paid landing is held in memory and written only after the SDK is ready and
+ * reports no opt-out; if the SDK never loads, nothing is ever written.
+ */
+export function notePageForAttribution(href: string, now = Date.now()) {
+  if (typeof window === "undefined") return;
+  if (analyticsOptedOut()) {
+    pendingPaidLanding = null;
+    clearPaidTouch();
+    return;
+  }
+  if (parsePaidTouch(href, now)) pendingPaidLanding = { href, at: now };
+  if (isLoaded()) settlePaidTouch();
+  else whenPostHogReady(settlePaidTouch);
+}
+
+/** Test hook: forget a held landing between cases. */
+export function resetPendingAttribution() {
+  pendingPaidLanding = null;
+}
+
+/**
+ * Stamp the last paid touch on a conversion at the moment it is captured —
+ * after the SDK is ready, never at queue time — so consent is known and a
+ * landing held from this same page load is settled first.
+ */
+function withPaidTouch(event: EventName, properties?: EventProperties): EventProperties | undefined {
+  if (!LAST_PAID_TOUCH_EVENTS.has(event)) return properties;
+  settlePaidTouch();
+  if (!attributionAllowed()) return properties;
+  const stamped = lastPaidTouchProperties(undefined, undefined, false);
+  if (Object.keys(stamped).length === 0) return properties;
+  // Caller properties win over stamped ones on a key clash.
+  return { ...stamped, ...properties };
 }
 
 export function track(event: EventName, properties?: EventProperties) {
   if (typeof window === "undefined") return;
-  if (LAST_PAID_TOUCH_EVENTS.has(event)) {
-    // Caller properties win over stamped ones on a key clash.
-    properties = { ...lastPaidTouchProperties(undefined, undefined, attributionOptedOut()), ...properties };
-  }
   const metaEvent = META_EVENT_MAP[event];
   if (metaEvent) fireMetaPixelEvent(metaEvent);
   if (event === EVENTS.AUTH_SIGNUP_COMPLETED) trackGoogleSignup();
@@ -215,5 +271,5 @@ export function track(event: EventName, properties?: EventProperties) {
     drain();
     return;
   }
-  posthog.capture(event, properties);
+  posthog.capture(event, withPaidTouch(event, properties));
 }
