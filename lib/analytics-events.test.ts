@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert";
 import posthog from "posthog-js";
 import { EVENTS, track, whenPostHogReady } from "./analytics-events";
+import { LAST_TOUCH_KEY, rememberCampaignTouch } from "./utm-attribution";
 
 test("EVENTS has the required product event names", () => {
   assert.deepStrictEqual(EVENTS, {
@@ -213,5 +214,114 @@ test("track() ignores events without scheduling pending drain when NEXT_PUBLIC_P
     ph.__loaded = true;
     await sleep(250);
     assert.equal(calls.length, 0);
+  });
+});
+
+// ── Last-touch attribution on conversions (lib/utm-attribution.ts) ──────────
+// Synthetic URLs and a stubbed capture only: nothing leaves the process.
+
+const PILOT_V2 =
+  "https://www.peakcam.io/alerts?utm_source=facebook&utm_medium=paid&utm_campaign=co-test-w51&utm_content=v2-powderalert&fbclid=IwAR0synthetic";
+
+function stubLocalStorage() {
+  const store = new Map<string, string>();
+  (globalThis as { window: Record<string, unknown> }).window.localStorage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  };
+  return store;
+}
+
+test("conversion events carry the stored last campaign touch; other events do not", async () => {
+  await withBrowserPostHog(async (calls) => {
+    stubLocalStorage();
+    rememberCampaignTouch(PILOT_V2);
+    ph.__loaded = true;
+    track(EVENTS.RESORT_VIEWED, { resort_slug: "vail" });
+    track(EVENTS.ALERT_SIGNUP_SUBMITTED, { resort_count: 2 });
+    track(EVENTS.ALERT_SIGNUP_SUCCEEDED, { resort_count: 2, source: "alerts_page" });
+    track(EVENTS.AUTH_SIGNUP_COMPLETED);
+    assert.deepStrictEqual(calls[0], ["resort_viewed", { resort_slug: "vail" }]);
+    assert.deepStrictEqual(calls[1], ["alert_signup_submitted", { resort_count: 2 }]);
+    for (const [name, props] of calls.slice(2)) {
+      assert.equal(props?.last_touch_utm_campaign, "co-test-w51", name);
+      assert.equal(props?.last_touch_utm_content, "v2-powderalert", name);
+      assert.equal(props?.last_touch_click_id, "fbclid", name);
+      assert.ok(!JSON.stringify(props).includes("IwAR0synthetic"), "click id value never sent");
+    }
+    assert.equal(calls[2][1]?.resort_count, 2, "caller properties are kept");
+  });
+});
+
+test("a direct visit with no stored touch sends conversions unchanged", async () => {
+  await withBrowserPostHog(async (calls) => {
+    const store = stubLocalStorage();
+    rememberCampaignTouch("https://www.peakcam.io/alerts");
+    assert.equal(store.size, 0);
+    ph.__loaded = true;
+    track(EVENTS.ALERT_SIGNUP_SUCCEEDED, { resort_count: 1 });
+    assert.deepStrictEqual(calls, [["alert_signup_succeeded", { resort_count: 1 }]]);
+  });
+});
+
+test("Do Not Track: no touch is stored and conversions carry no attribution", async () => {
+  await withBrowserPostHog(async (calls) => {
+    const store = stubLocalStorage();
+    rememberCampaignTouch(PILOT_V2);
+    assert.ok(store.has(LAST_TOUCH_KEY));
+    (window as unknown as { doNotTrack?: string }).doNotTrack = "1";
+    rememberCampaignTouch(PILOT_V2);
+    assert.equal(store.has(LAST_TOUCH_KEY), false, "opt-out clears the earlier touch");
+    ph.__loaded = true;
+    track(EVENTS.ALERT_SIGNUP_SUCCEEDED, { resort_count: 1 });
+    assert.deepStrictEqual(calls, [["alert_signup_succeeded", { resort_count: 1 }]]);
+  });
+});
+
+test("attribution adds no duplicate captures and never reaches the ad pixels", async () => {
+  const previousPixelId = process.env.NEXT_PUBLIC_META_PIXEL_ID;
+  const previousId = process.env.NEXT_PUBLIC_GOOGLE_ADS_ID;
+  const previousLabel = process.env.NEXT_PUBLIC_GOOGLE_ADS_SIGNUP_LABEL;
+  process.env.NEXT_PUBLIC_META_PIXEL_ID = "910818501790206";
+  process.env.NEXT_PUBLIC_GOOGLE_ADS_ID = "AW-123456";
+  process.env.NEXT_PUBLIC_GOOGLE_ADS_SIGNUP_LABEL = "accounts_2";
+  try {
+    await withBrowserPostHog(async (posthogCalls) => {
+      stubLocalStorage();
+      rememberCampaignTouch(PILOT_V2);
+      ph.__loaded = true;
+      const pixelCalls: unknown[][] = [];
+      const gtagCalls: unknown[][] = [];
+      window.fbq = (...args: unknown[]) => { pixelCalls.push(args); };
+      window.gtag = (...args: unknown[]) => { gtagCalls.push(args); };
+      track(EVENTS.AUTH_SIGNUP_COMPLETED);
+      track(EVENTS.ALERT_SIGNUP_SUCCEEDED, { resort_count: 1 });
+      assert.equal(posthogCalls.length, 2, "one capture per call");
+      assert.deepStrictEqual(pixelCalls, [["track", "CompleteRegistration", undefined]]);
+      assert.deepStrictEqual(gtagCalls.filter((c) => c[0] === "event"), [
+        ["event", "conversion", { send_to: "AW-123456/accounts_2" }],
+      ]);
+    });
+  } finally {
+    if (previousPixelId === undefined) Reflect.deleteProperty(process.env, "NEXT_PUBLIC_META_PIXEL_ID");
+    else process.env.NEXT_PUBLIC_META_PIXEL_ID = previousPixelId;
+    if (previousId === undefined) delete process.env.NEXT_PUBLIC_GOOGLE_ADS_ID;
+    else process.env.NEXT_PUBLIC_GOOGLE_ADS_ID = previousId;
+    if (previousLabel === undefined) delete process.env.NEXT_PUBLIC_GOOGLE_ADS_SIGNUP_LABEL;
+    else process.env.NEXT_PUBLIC_GOOGLE_ADS_SIGNUP_LABEL = previousLabel;
+  }
+});
+
+test("an expired touch is not stamped on conversions", async () => {
+  await withBrowserPostHog(async (calls) => {
+    const store = stubLocalStorage();
+    store.set(
+      LAST_TOUCH_KEY,
+      JSON.stringify({ at: Date.now() - 31 * 86_400_000, landing_path: "/alerts", utm_source: "facebook", click_id: null }),
+    );
+    ph.__loaded = true;
+    track(EVENTS.ALERT_SIGNUP_SUCCEEDED, { resort_count: 1 });
+    assert.deepStrictEqual(calls, [["alert_signup_succeeded", { resort_count: 1 }]]);
   });
 });

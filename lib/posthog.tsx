@@ -6,6 +6,7 @@ import { useEffect, Suspense } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { redactSensitiveUrl, sanitizeCaptureEvent, stripUrlParams } from "./posthog-sanitize";
 import { EVENTS, track, whenPostHogReady } from "./analytics-events";
+import { rememberCampaignTouch } from "./utm-attribution";
 import { PostHogAuthSync } from "./posthog-auth-sync";
 import { WELCOME_PARAM } from "./auth-signup-welcome";
 
@@ -52,6 +53,10 @@ function PageViewTracker() {
   const searchParams = useSearchParams();
 
   useEffect(() => {
+    // Record a campaign landing synchronously, before the SDK is ready, so the
+    // touch is kept even if the visitor converts on this very page. Respects
+    // Do Not Track; plain page views leave the stored touch alone.
+    rememberCampaignTouch(window.location.href);
     // Returns the cancel handle so a navigation that races the SDK load does
     // not attribute a stale URL to whatever page came next.
     return whenPostHogReady(capturePageview);

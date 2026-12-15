@@ -1,6 +1,7 @@
 import posthog from "posthog-js";
 import { fireMetaPixelEvent } from "./meta-pixel";
 import { trackGoogleSignup } from "./google-ads";
+import { lastTouchProperties } from "./utm-attribution";
 
 export const EVENTS = {
   BROWSE_OPENED: "browse_opened",
@@ -171,8 +172,23 @@ const META_EVENT_MAP: Partial<Record<EventName, string>> = {
   [EVENTS.AUTH_SIGNUP_COMPLETED]: "CompleteRegistration",
 };
 
+/**
+ * Conversion events that carry the visitor's last campaign touch
+ * (lib/utm-attribution.ts) as `last_touch_*` properties, so a paid test can be
+ * read last-touch. PostHog only: the pixel and Google mirrors below are called
+ * without properties and stay that way.
+ */
+const LAST_TOUCH_EVENTS: ReadonlySet<EventName> = new Set([
+  EVENTS.ALERT_SIGNUP_SUCCEEDED,
+  EVENTS.AUTH_SIGNUP_COMPLETED,
+]);
+
 export function track(event: EventName, properties?: EventProperties) {
   if (typeof window === "undefined") return;
+  if (LAST_TOUCH_EVENTS.has(event)) {
+    // Caller properties win over stamped ones on a key clash.
+    properties = { ...lastTouchProperties(), ...properties };
+  }
   const metaEvent = META_EVENT_MAP[event];
   if (metaEvent) fireMetaPixelEvent(metaEvent);
   if (event === EVENTS.AUTH_SIGNUP_COMPLETED) trackGoogleSignup();
