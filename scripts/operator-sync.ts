@@ -71,6 +71,7 @@ import { OPERATOR_USER_AGENT, WORKER_NOT_INSTALLED, localResultToReport, runLift
 import {
   detectFeedOpening,
   detectVerifiedOpening,
+  isMailableVerifiedRow,
   feedOpeningEvidence,
   toVerifyReading,
   verifiedOpeningEvidence,
@@ -181,6 +182,8 @@ const FEED_OPENING_LOOKBACK_HOURS = 30;
 
 interface OpeningsRow extends FeedOpeningOpening, VerifiedOpeningOpening {
   resort_id: string;
+  verified_open_basis?: string | null;
+  verified_open_source?: string | null;
 }
 
 interface StoredReading {
@@ -212,7 +215,7 @@ async function isMissingColumn(res: Response, column: string): Promise<boolean> 
  */
 async function fetchOpeningsForFeed(): Promise<{ rows: OpeningsRow[]; mode: "verified" | "feed" } | null> {
   const base = `${SUPABASE_URL}/rest/v1/resort_openings?select=resort_id,season,projected_open,confirmed_open,closing_date,feed_open`;
-  const verified = await fetch(`${base},verified_open`, { headers: readHeaders() });
+  const verified = await fetch(`${base},verified_open,verified_open_basis,verified_open_source`, { headers: readHeaders() });
   if (verified.ok) return { rows: (await verified.json()) as OpeningsRow[], mode: "verified" };
   if (!(await isMissingColumn(verified, "verified_open"))) throw new Error(`resort_openings read failed (${verified.status})`);
   const res = await fetch(base, { headers: readHeaders() });
@@ -260,12 +263,22 @@ async function storeFeedOpening(resortId: string, day: string, evidence: string,
   return ((await res.json()) as unknown[]).length > 0;
 }
 
-/** Stores the verified day only while the row still has none, so a verified opening never moves. */
+/**
+ * Stores the verified day only while the row still has none, so a verified
+ * opening never moves. The feed saw it that day, so it is a first day from
+ * the operator feed: the one kind (with a person's day-of check) that is mailed.
+ */
 async function storeVerifiedOpening(resortId: string, day: string, evidence: string, now: Date): Promise<boolean> {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/resort_openings?resort_id=eq.${encodeURIComponent(resortId)}&verified_open=is.null`, {
     method: "PATCH",
     headers: { ...writeHeaders, Prefer: "return=representation" },
-    body: JSON.stringify({ verified_open: day, verified_open_evidence: evidence, updated_at: now.toISOString() }),
+    body: JSON.stringify({
+      verified_open: day,
+      verified_open_basis: "first_day",
+      verified_open_source: "operator_feed",
+      verified_open_evidence: evidence,
+      updated_at: now.toISOString(),
+    }),
   });
   if (!res.ok) throw new Error(`resort_openings verified_open update failed (${res.status}): ${await res.text()}`);
   return ((await res.json()) as unknown[]).length > 0;
@@ -301,7 +314,8 @@ async function recordFeedOpenings(resorts: ResortRow[], now: Date): Promise<stri
         // Migration 038: only verified public skiing is stored, and only it is mailed.
         const row = byResort.get(resort.id) ?? null;
         if (row?.verified_open === localDay(now, timeZone)) {
-          openingToday.push(resort.name);
+          // Stored earlier today: still today's opening if it is mailable (the route dedupes and filters again).
+          if (isMailableVerifiedRow(row)) openingToday.push(resort.name);
           continue;
         }
         const rows = readings.get(resort.id) ?? [];

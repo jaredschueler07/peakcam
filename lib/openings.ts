@@ -53,6 +53,15 @@ export interface ResortOpening {
   verified_open?: string | null;
   /** What verified it: the feed's readings or the person's source, for a person to check (migration 038). */
   verified_open_evidence?: string | null;
+  /**
+   * Migration 038: 'first_day' when `verified_open` is the first day of public
+   * skiing, 'open_by' when public skiing is shown by that day but the first
+   * day is not known. An open-by day starts the season for the status but is
+   * never shown or mailed as the opening day.
+   */
+  verified_open_basis?: "first_day" | "open_by" | null;
+  /** Migration 038: 'operator_feed', 'day_of_check' or 'backfill'. Only the first two are mailed. */
+  verified_open_source?: "operator_feed" | "day_of_check" | "backfill" | null;
   source_url: string | null;
   notes: string | null;
   updated_at: string;
@@ -229,6 +238,16 @@ export function hasVerification(row: { verified_open?: string | null } | null | 
 }
 
 /**
+ * Migration 038: the verified day only bounds the opening ("open since at
+ * least"), the first day of public skiing is not known (Nakiska, seen open
+ * Nov 21 2026). The season has started, but no reader names that day as the
+ * opening day and it is never mailed.
+ */
+export function isOpenBy(row: { verified_open?: string | null; verified_open_basis?: string | null } | null | undefined): boolean {
+  return row?.verified_open != null && row.verified_open_basis === "open_by";
+}
+
+/**
  * The day the season started or starts.
  *
  * After migration 038: the verified public opening (`verified_open`) and
@@ -324,9 +343,12 @@ export function upcomingOpeningDay(
  * lib/alerts/feed-opening-email.ts). Before migration 038 it keeps the old
  * meaning: the confirmed date is today, which the trigger cron mailed.
  */
-export function isOpeningToday(row: Pick<ResortOpening, "confirmed_open"> & { verified_open?: string | null }, today: Date | string): boolean {
+export function isOpeningToday(
+  row: Pick<ResortOpening, "confirmed_open"> & { verified_open?: string | null; verified_open_basis?: string | null },
+  today: Date | string,
+): boolean {
   const day = toIsoDay(today);
-  if (hasVerification(row)) return row.verified_open != null && row.verified_open === day;
+  if (hasVerification(row)) return row.verified_open != null && row.verified_open === day && !isOpenBy(row);
   return row.confirmed_open !== null && row.confirmed_open === day;
 }
 

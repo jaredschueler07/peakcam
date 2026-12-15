@@ -7,6 +7,7 @@ import {
   type OpeningTodayResort,
 } from "@/lib/alerts/opening-day";
 import {
+  MAILABLE_VERIFIED_FILTER,
   feedOpeningMailVerdict,
   feedOpeningQueryDays,
   seasonLogStart,
@@ -95,8 +96,8 @@ async function run(now: Date): Promise<{ status: number; body: Summary }> {
   const { from, to } = feedOpeningQueryDays(now);
   const resortCols = "resorts(name,slug,state,country,lat,lng)";
   let rowsResp = await serviceFetch(
-    `/resort_openings?season=eq.${CURRENT_SEASON}&verified_open=gte.${from}&verified_open=lte.${to}` +
-      `&select=resort_id,season,verified_open,${resortCols}`,
+    `/resort_openings?season=eq.${CURRENT_SEASON}&verified_open=gte.${from}&verified_open=lte.${to}${MAILABLE_VERIFIED_FILTER}` +
+      `&select=resort_id,season,verified_open,verified_open_basis,verified_open_source,${resortCols}`,
   );
   let mode: "verified" | "feed" = "verified";
   if (rowsResp.status === 400) {

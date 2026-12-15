@@ -221,11 +221,13 @@ export function feedOpeningEvidence(found: FeedOpening, timeZone: string, source
 //        D ≥ C  → MIN_OPEN_READINGS over MIN_OPEN_SPAN_MINUTES.
 //   3. No public date on file (a projection or nothing): the early-opening
 //      guards, always: EARLY_MIN_OPEN_READINGS over
-//      EARLY_MIN_OPEN_SPAN_MINUTES, at least EARLY_MIN_LIFTS_OPEN public lifts,
-//      and, before the projection, no reading at or above
-//      EARLY_OPEN_MAX_SHARE of the public lifts. A passholder day here cannot
-//      be told from the public opening by the feed alone, so every such
-//      verdict carries `noPublicDate` for the review list.
+//      EARLY_MIN_OPEN_SPAN_MINUTES and at least EARLY_MIN_LIFTS_OPEN public
+//      lifts. A day before the projection is never verified by the feed: it
+//      goes to review (Beaver Creek ran 4 of 25 lifts on Nov 24 2026, four
+//      days before its Nov 28 opening), and a near-full count there
+//      (EARLY_OPEN_MAX_SHARE) is dropped as a glitch. A passholder day on or
+//      after the projection still cannot be told from the public opening by
+//      the feed alone, so every such verdict carries `noPublicDate`.
 //   4. The feed must have moved that day: some reading that local day shows
 //      fewer public lifts open than the peak (lifts closing in the evening or
 //      opening in the morning). A page that read the same all day and night
@@ -236,6 +238,21 @@ export function feedOpeningEvidence(found: FeedOpening, timeZone: string, source
 //      on or before D is already on file.
 // Pure: no I/O, the clock is passed in. lib/feed-opening.test.ts covers it.
 // ─────────────────────────────────────────────────────────────
+
+/**
+ * Migration 038: the verified days that may be mailed. Only a first day the
+ * feed or a person saw on the day ('operator_feed', 'day_of_check'); never the
+ * migration's 'backfill' and never an 'open_by' day, so nothing is mailed
+ * retroactively. Here, not in lib/alerts, so scripts/operator-sync.ts can
+ * import it with relative paths.
+ */
+export const MAILABLE_VERIFIED_SOURCES = ["operator_feed", "day_of_check"] as const;
+/** PostgREST filter that keeps only mailable verified days. */
+export const MAILABLE_VERIFIED_FILTER = `&verified_open_basis=eq.first_day&verified_open_source=in.(${MAILABLE_VERIFIED_SOURCES.join(",")})`;
+/** A verified row that may be mailed, whatever a query returned. */
+export function isMailableVerifiedRow(row: { verified_open_basis?: string | null; verified_open_source?: string | null } | null | undefined): boolean {
+  return row?.verified_open_basis === "first_day" && (MAILABLE_VERIFIED_SOURCES as readonly string[]).includes(row.verified_open_source ?? "");
+}
 
 /** A feed reading with what lib/lift-access.ts made of its per-lift map. */
 export interface VerifyReading extends OperatorReading {
@@ -354,15 +371,16 @@ export function detectVerifiedOpening(input: Omit<FeedOpeningInput, "readings" |
       continue;
     }
     if (!confirmed && projected && day < projected) {
-      const implausible = liftsTotal == null || list.some((v) => v.total != null && v.total > 0 && v.open / v.total >= EARLY_OPEN_MAX_SHARE);
-      if (implausible) {
-        reasons.push(
-          liftsTotal == null
-            ? `${day}: before the projection ${projected} and the feed gives no lift total to judge an early opening by`
-            : `${day}: ${peak} of ${liftsTotal} public lifts open before the projection ${projected}; a near-full count before opening day is a feed glitch`,
-        );
-        continue;
-      }
+      // Beaver Creek, Nov 24 2026: 4 of 25 lifts for three hours, four days before
+      // its Nov 28 opening day. Nothing in the feed tells an unannounced early
+      // opening from a test, race or staff day, so a person decides.
+      const glitch = liftsTotal != null && list.some((v) => v.total != null && v.total > 0 && v.open / v.total >= EARLY_OPEN_MAX_SHARE);
+      const why = glitch
+        ? `${peak} of ${liftsTotal} public lifts read open on ${day}, before the projection ${projected}; a near-full count before opening day is a feed glitch`
+        : `${peak} public lift(s) ran on ${day}, before the projection ${projected} and with no public date on file: an early opening, or a test, race or staff day`;
+      reasons.push(`${day}: ${why}`);
+      if (!glitch) review ??= { day, why };
+      continue;
     }
     // Stale page: the public count never dropped below the peak all local day.
     if (!all.some((v) => v.open < peak)) {

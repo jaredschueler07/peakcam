@@ -29,7 +29,9 @@
 // MIGRATION 038 (verified openings). Once resort_openings carries
 // `verified_open`, an opening-day email goes on that day only: the day the
 // feed (or a person) verified public skiing (lib/feed-opening.ts
-// detectVerifiedOpening). A confirmed date reaching today mails nobody, so a
+// detectVerifiedOpening). Only a 'first_day' seen that day by the feed or a
+// person ('operator_feed', 'day_of_check') is mailed: the migration's
+// backfill and any 'open_by' day never are, so nothing is sent retroactively. A confirmed date reaching today mails nobody, so a
 // postponed opening (Whitewater, Revelstoke, Dec 4–5) or a projection never
 // sends "opens today"; a town gondola or a passholder day is never verified,
 // so it never mails either. verifiedOpeningMailVerdict holds the same-day,
@@ -39,6 +41,8 @@
 // ─────────────────────────────────────────────────────────────
 
 import { CURRENT_SEASON } from "@/lib/openings";
+import { MAILABLE_VERIFIED_SOURCES } from "@/lib/feed-opening";
+export { MAILABLE_VERIFIED_FILTER, MAILABLE_VERIFIED_SOURCES, isMailableVerifiedRow } from "@/lib/feed-opening";
 import { LIFT_DAY_END_HOUR, localHour } from "@/lib/operator-day";
 import { localDay, resortTimeZone } from "@/lib/resort-timezone";
 
@@ -82,8 +86,13 @@ export interface VerifiedOpeningMailRow {
   resort_id: string;
   season: string;
   verified_open: string | null;
+  /** 'first_day' or 'open_by' (migration 038). Only a first day is mailed. */
+  verified_open_basis?: string | null;
+  /** 'operator_feed', 'day_of_check' or 'backfill' (migration 038). A backfilled day is never mailed. */
+  verified_open_source?: string | null;
   resorts: FeedOpeningMailResort | null;
 }
+
 
 /**
  * Migration 038: whether this row's verified public opening may be mailed at
@@ -92,6 +101,10 @@ export interface VerifiedOpeningMailRow {
  */
 export function verifiedOpeningMailVerdict(row: VerifiedOpeningMailRow, now: Date): FeedOpeningMailVerdict {
   if (!row.verified_open) return { mail: false, reason: "public skiing not verified" };
+  if (row.verified_open_basis !== "first_day") return { mail: false, reason: `verified day is ${row.verified_open_basis === "open_by" ? "an open-by day, not the first day" : "missing its basis"}` };
+  if (!(MAILABLE_VERIFIED_SOURCES as readonly string[]).includes(row.verified_open_source ?? "")) {
+    return { mail: false, reason: `verified day came from ${row.verified_open_source ?? "an unknown source"}, not a same-day check` };
+  }
   if (row.season !== CURRENT_SEASON) return { mail: false, reason: `season ${row.season}, not ${CURRENT_SEASON}` };
   const resort = row.resorts;
   if (!resort) return { mail: false, reason: "resort row missing" };

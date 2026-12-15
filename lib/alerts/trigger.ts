@@ -20,7 +20,7 @@ import {
   type OpeningPreference,
   type OpeningTodayResort,
 } from "@/lib/alerts/opening-day";
-import { cronOpeningsToMail, seasonLogStart } from "@/lib/alerts/feed-opening-email";
+import { MAILABLE_VERIFIED_FILTER, cronOpeningsToMail, isMailableVerifiedRow, seasonLogStart } from "@/lib/alerts/feed-opening-email";
 import { formatOpeningDate } from "@/lib/openings";
 import type { WeatherPeriod } from "@/lib/types";
 import { SITE_URL } from "@/lib/site";
@@ -262,6 +262,8 @@ interface OpeningRow {
   resort_id: string;
   feed_open?: string | null;
   verified_open?: string | null;
+  verified_open_basis?: string | null;
+  verified_open_source?: string | null;
   resorts: { name: string; slug: string } | null;
 }
 
@@ -289,7 +291,13 @@ async function runOpeningDayAlerts(today: string): Promise<OpeningsSummary> {
     //    date alone mails nobody. The feed-openings route mails the same rows
     //    later in the day; the season-wide log keeps it to one email.
     let verifiedMode = true;
-    let openingsResp = await serviceFetch(`/resort_openings?verified_open=eq.${today}&select=resort_id,verified_open,resorts(name,slug)`);
+    //    Only a first day seen that day by the feed or a person is mailed
+    //    (MAILABLE_VERIFIED_FILTER): migration 038's backfill and an
+    //    open-by day never are, so nothing goes out retroactively.
+    let openingsResp = await serviceFetch(
+      `/resort_openings?verified_open=eq.${today}${MAILABLE_VERIFIED_FILTER}` +
+        `&select=resort_id,verified_open,verified_open_basis,verified_open_source,resorts(name,slug)`
+    );
     if (openingsResp.status === 400) {
       verifiedMode = false;
       openingsResp = await serviceFetch(
@@ -301,7 +309,7 @@ async function runOpeningDayAlerts(today: string): Promise<OpeningsSummary> {
     }
     if (!openingsResp.ok) return fail("openings_query_failed");
     const openingRows: OpeningRow[] = await openingsResp.json();
-    const opening = (verifiedMode ? openingRows : cronOpeningsToMail(openingRows, today)).filter((row) => row.resorts !== null);
+    const opening = (verifiedMode ? openingRows.filter(isMailableVerifiedRow) : cronOpeningsToMail(openingRows, today)).filter((row) => row.resorts !== null);
     summary.resortsOpening = opening.length;
     if (opening.length === 0) return finish();
 

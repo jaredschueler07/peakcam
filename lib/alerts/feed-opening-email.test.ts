@@ -129,6 +129,8 @@ const vrow = (verified_open: string | null, over: Record<string, unknown> = {}) 
   resort_id: "r-big-sky",
   season: "2026-27",
   verified_open,
+  verified_open_basis: "first_day",
+  verified_open_source: "operator_feed",
   resorts: BIG_SKY,
   ...over,
 });
@@ -141,6 +143,10 @@ test("verified: only the verified day, at the resort, before the lifts close, is
     [vrow(NOV26), mt("16:30", NOV26), /after the lift day/],
     [vrow(NOV26, { season: "2025-26" }), mt("09:10", NOV26), /season/],
     [vrow(NOV26, { resorts: { ...BIG_SKY, lat: -45 } }), mt("09:10", NOV26), /southern/],
+    // Nothing retroactive: migration 038's backfill and an open-by day never mail, even dated today.
+    [vrow(NOV26, { verified_open_source: "backfill" }), mt("09:10", NOV26), /came from backfill/],
+    [vrow(NOV26, { verified_open_basis: "open_by" }), mt("09:10", NOV26), /open-by day/],
+    [vrow(NOV26, { verified_open_basis: null, verified_open_source: null }), mt("09:10", NOV26), /missing its basis/],
   ];
   for (const [r, now, why] of cases) {
     const v = verifiedOpeningMailVerdict(r, now);

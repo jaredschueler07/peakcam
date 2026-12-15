@@ -108,6 +108,8 @@ export function seasonSentence(resort: Pick<ResortWithData, "name">, season: Sea
     const since =
       season.statusBasis === "verified_open" && season.openedOn
         ? ` since ${formatOpeningDate(season.openedOn)}, the day public skiing was verified`
+        : season.statusBasis === "verified_open" && season.openedBy
+        ? ` since at least ${formatOpeningDate(season.openedBy)}; its first day is not confirmed`
         : season.statusBasis === "feed_open" && season.openedOn
         ? ` since ${formatOpeningDate(season.openedOn)}, the first day its lift feed showed lifts running`
         : season.statusBasis === "operator_feed"

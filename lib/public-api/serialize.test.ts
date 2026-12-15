@@ -1041,3 +1041,13 @@ test("cams carry `timelapses` only when the caller loaded them; /timelapses list
   assert.equal(none.available, true);
   assert.match(none.note, /No clips yet/);
 });
+
+test("an open-by verified day is published as openedBy, never as openedOn", () => {
+  const r = resort();
+  const row = { ...opening({ confirmed_open: "2026-11-07" }), verified_open: "2026-11-21", verified_open_basis: "open_by", verified_open_source: "backfill" } as ResortOpening;
+  const season = serializeSeason(r, { now: NOW, opening: row });
+  assert.deepEqual([season.status, season.operatingStatus, season.statusBasis, season.openedOn, season.openedBy], ["open", "OPEN", "verified_open", null, "2026-11-21"]);
+  const exact = serializeSeason(r, { now: NOW, opening: { ...row, verified_open_basis: "first_day" } as ResortOpening });
+  assert.equal(exact.openedOn, "2026-11-21");
+  assert.equal("openedBy" in exact, false, "openedBy is only emitted for an open-by day");
+});

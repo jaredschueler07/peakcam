@@ -97,6 +97,8 @@ export function seasonStatusNotes(season: SeasonPublic, formatDay: (day: string)
       ? null
       : season.statusBasis === "verified_open" && season.openedOn
         ? `public skiing verified ${formatDay(season.openedOn)}`
+        : season.statusBasis === "verified_open" && season.openedBy
+        ? `open since at least ${formatDay(season.openedBy)}, first day not confirmed`
         : season.statusBasis === "feed_open" && season.openedOn
         ? `lift feed first showed lifts running ${formatDay(season.openedOn)}`
         : season.statusBasis === "operator_feed"

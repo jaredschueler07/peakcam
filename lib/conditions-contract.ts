@@ -37,7 +37,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { ResortOpening } from "./openings";
-import { formatOpeningDate, isDateUnverified, openingStatus, seasonStartDay } from "./openings";
+import { formatOpeningDate, isDateUnverified, isOpenBy, openingStatus, seasonStartDay } from "./openings";
 import { DEFAULT_OPERATOR_TIME_ZONE, localClock, summarizeOperatorDay, type OperatorDay, type OperatorReading } from "./operator-day";
 import type { OperatorStatusRow } from "./types";
 
@@ -482,6 +482,8 @@ export interface SeasonState {
   basis: SeasonBasis;
   /** The day the season started (the earlier of the confirmed date and the stored feed opening), when the dates say it has; null when only today's feed says open. */
   openedOn: string | null;
+  /** Migration 038: the season was verified open by this day but its first day is not known; openedOn is then null. */
+  openedBy: string | null;
   /** True when the only date on file is a projection that has passed without confirmation. */
   projectionPassed: boolean;
   /** Migration 038: true when a confirmed opening date has passed but public skiing has not been verified. */
@@ -503,7 +505,7 @@ export function deriveSeasonState(input: StatusInput): SeasonState {
   const { opening, localDate } = input;
   const dates = openingStatus(opening, localDate);
   const passed = result.status === "UNKNOWN" && dates === "projected" && opening?.projected_open != null && opening.projected_open < localDate;
-  const base = { operatingStatus: result.status, openedOn: null, projectionPassed: false, openingUnverified: false, result };
+  const base = { operatingStatus: result.status, openedOn: null, openedBy: null, projectionPassed: false, openingUnverified: false, result };
   switch (result.status) {
     case "OPEN":
     case "CLOSED_TODAY": {
@@ -514,7 +516,9 @@ export function deriveSeasonState(input: StatusInput): SeasonState {
         verifiedMode(opening) && opening.verified_open
           ? "verified_open"
           : opening.feed_open && (!opening.confirmed_open || opening.feed_open < opening.confirmed_open) ? "feed_open" : opening.confirmed_open ? "confirmed_date" : "closing_date";
-      return { ...base, season: "open", basis, openedOn: start && start <= localDate ? start : null };
+      const day = start && start <= localDate ? start : null;
+      if (basis === "verified_open" && isOpenBy(opening)) return { ...base, season: "open", basis, openedBy: day };
+      return { ...base, season: "open", basis, openedOn: day };
     }
     case "OFF_SEASON":
       return { ...base, season: "closed", basis: "closing_date" };

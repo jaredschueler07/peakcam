@@ -193,6 +193,12 @@ function verifiedWhenOpen(resort: ResortWithData, opening: ResortOpening, today:
   if (opening.verified_open && opening.verified_open <= today) {
     const date = formatOpeningDate(opening.verified_open, "long");
     if (!date) return null;
+    if (opening.verified_open_basis === "open_by") {
+      return {
+        question,
+        answer: `${resort.name} is open for the ${season} season: public skiing was verified by ${date}. The first day of the season is not confirmed.${closing(opening.verified_open)}`,
+      };
+    }
     const announced = opening.confirmed_open && opening.confirmed_open !== opening.verified_open ? formatOpeningDate(opening.confirmed_open, "long") : "";
     return {
       question,

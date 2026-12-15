@@ -264,9 +264,9 @@ test("verified openings: only the verified day mails; a confirmed date, a projec
   const db: FakeDb = {
     verified: true,
     openings: [
-      { resort_id: "r-big-sky", season: "2026-27", verified_open: TODAY, resorts: BIG_SKY },
+      { resort_id: "r-big-sky", season: "2026-27", verified_open: TODAY, verified_open_basis: "first_day", verified_open_source: "operator_feed", resorts: BIG_SKY },
       // Verified yesterday (this morning's readings of yesterday's lift day): never mailed.
-      { resort_id: "r-alta", season: "2026-27", verified_open: "2026-11-25", resorts: ALTA },
+      { resort_id: "r-alta", season: "2026-27", verified_open: "2026-11-25", verified_open_basis: "first_day", verified_open_source: "operator_feed", resorts: ALTA },
     ],
     log: [],
     posts: 0,
@@ -292,6 +292,20 @@ test("verified openings: only the verified day mails; a confirmed date, a projec
   assert.match(none.skipped["big-sky"], /not verified/);
   assert.deepEqual(sent2, []);
   assert.equal(db.posts, 2, "only the first run's two claims were ever written");
+
+  // Migration 038's backfill and an open-by day, even dated today: nobody.
+  const sent3 = captureMail();
+  db.log = [];
+  db.openings = [
+    { resort_id: "r-big-sky", season: "2026-27", verified_open: TODAY, verified_open_basis: "first_day", verified_open_source: "backfill", resorts: BIG_SKY },
+    { resort_id: "r-alta", season: "2026-27", verified_open: TODAY, verified_open_basis: "open_by", verified_open_source: "day_of_check", resorts: ALTA },
+  ];
+  const retro = await (await POST(post())).json();
+  assert.equal(retro.resortsOpening, 0);
+  assert.match(retro.skipped["big-sky"], /backfill/);
+  assert.match(retro.skipped.alta, /open-by/);
+  assert.deepEqual(sent3, []);
+  assert.equal(db.posts, 2);
 });
 
 test("verified openings: before migration 038 the route falls back to the feed_open path", async (t) => {

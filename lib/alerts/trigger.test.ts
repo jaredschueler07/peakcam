@@ -457,13 +457,22 @@ test("opening day, migration 038: only a resort verified today is mailed; a conf
         // 038 exists: the cron asks for today's VERIFIED openings, never for confirmed dates.
         assert.ok(url.includes(`verified_open=eq.${today}`), "probes today's verified openings");
         assert.ok(!url.includes("confirmed_open"), "a confirmed date is not a reason to mail");
+        // Only a first day the feed or a person saw that day: never migration 038's backfill or an open-by day.
+        assert.ok(url.includes("verified_open_basis=eq.first_day"), "asks for first days only");
+        assert.ok(url.includes("verified_open_source=in.(operator_feed,day_of_check)"), "never a backfilled day");
         // Whitewater on Dec 4 (confirmed date reached, opening postponed) has
         // no verified_open, so the database never returns it here. Le Massif,
         // a resort with no lift feed, was verified today by a day-of check.
-        return json([{ resort_id: "r-le-massif", verified_open: today, resorts: { name: "Le Massif", slug: "le-massif" } }]);
+        // A backfilled or open-by row the filter should have dropped is dropped again here.
+        return json([
+          { resort_id: "r-le-massif", verified_open: today, verified_open_basis: "first_day", verified_open_source: "day_of_check", resorts: { name: "Le Massif", slug: "le-massif" } },
+          { resort_id: "r-whitewater", verified_open: today, verified_open_basis: "first_day", verified_open_source: "backfill", resorts: { name: "Whitewater", slug: "whitewater" } },
+          { resort_id: "r-nakiska", verified_open: today, verified_open_basis: "open_by", verified_open_source: "day_of_check", resorts: { name: "Nakiska", slug: "nakiska" } },
+        ]);
       }
       if (url.includes("/alert_preferences?") && url.includes("opening_day=is.true")) {
-        assert.ok(!url.includes("r-whitewater"), "no subscriber of an unverified resort is looked up");
+        assert.ok(!url.includes("r-whitewater"), "no subscriber of an unverified or backfilled resort is looked up");
+        assert.ok(!url.includes("r-nakiska"), "no subscriber of an open-by day is looked up");
         const ann = { id: "s-ann", email: "ann@example.com", manage_token: "tok-ann" };
         return json([{ subscriber_id: "s-ann", resort_id: "r-le-massif", alert_subscribers: ann }]);
       }

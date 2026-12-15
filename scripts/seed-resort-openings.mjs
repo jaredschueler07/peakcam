@@ -30,7 +30,11 @@
  * resort (and mails its subscribers) on `verified_open`, the first day public
  * skiing was actually seen. The CSV may then carry an optional eighth column,
  * `verified_open`, for a first public day a person verified (a day-of check
- * or an audit), which matters most for resorts with no lift feed. A filled
+ * or an audit), which matters most for resorts with no lift feed, and an
+ * optional ninth, `verified_open_basis`: empty or `first_day` for the exact
+ * first day, `open_by` when the evidence shows public skiing by that day but
+ * not the first day (shown as "open since at least", never mailed). Rows are
+ * written with verified_open_source `day_of_check`. A filled
  * cell is written with its own PATCH and an evidence line naming the CSV;
  * an EMPTY cell leaves the database's verified_open alone, so a day the lift
  * feed verified (scripts/operator-sync.ts) is never erased by a re-seed. A
@@ -154,8 +158,18 @@ export function toVerifiedOpening(row, today) {
   if (row.closing_date && day > row.closing_date) {
     throw new Error(`${row.slug}: verified_open ${day} is after its closing_date ${row.closing_date}`);
   }
+  const basis = (row.verified_open_basis ?? "").trim() || "first_day";
+  if (basis !== "first_day" && basis !== "open_by") {
+    throw new Error(`${row.slug}: verified_open_basis "${basis}" must be first_day or open_by (empty means first_day)`);
+  }
   const source = row.source_url ? ` (source: ${row.source_url})` : "";
-  return { verified_open: day, verified_open_evidence: `First public day verified by a person, recorded in data/resort-openings.csv${source}` };
+  const what = basis === "open_by" ? "Public skiing seen open by this day (first day unknown)" : "First public day";
+  return {
+    verified_open: day,
+    verified_open_basis: basis,
+    verified_open_source: "day_of_check",
+    verified_open_evidence: `${what}, verified by a person, recorded in data/resort-openings.csv${source}`,
+  };
 }
 
 /**
@@ -325,7 +339,11 @@ async function main() {
     }
     if (stored > 0) console.log(`✅  ${stored} verified first public day${stored === 1 ? "" : "s"} written.`);
     // A resort's local today can be the UTC day either side; the route checks each resort's own day.
-    const nearToday = verified.filter((v) => Math.abs(Date.parse(v.value.verified_open) - Date.parse(today)) <= 86_400_000);
+    // Only a first day can be mailed, and the route mails it only on that resort-local day itself, so an
+    // older day recorded after the fact (an audit) never sends anything.
+    const nearToday = verified.filter(
+      (v) => v.value.verified_open_basis === "first_day" && Math.abs(Date.parse(v.value.verified_open) - Date.parse(today)) <= 86_400_000,
+    );
     if (stored === verified.length && nearToday.length > 0) await requestOpeningEmails(nearToday.map((v) => v.slug));
   }
 
