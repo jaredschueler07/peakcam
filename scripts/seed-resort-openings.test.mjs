@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseCsv, retiredRowsFilter, toDateOrNull, toOpeningRecord } from "./seed-resort-openings.mjs";
+import { parseCsv, retiredRowsFilter, toDateOrNull, toOpeningRecord, toVerifiedOpening } from "./seed-resort-openings.mjs";
 
 // Importing the seeder must never touch the database: main() only runs when
 // the file is the process entry point.
@@ -67,4 +67,26 @@ test("parseCsv keeps quoted commas inside a field and trims every cell", () => {
   assert.equal(rows[1].season, "2026-27");
   assert.equal(rows[1].notes, "");
   assert.deepEqual(parseCsv("slug,season\n"), [], "a header alone is no rows");
+});
+
+test("toVerifiedOpening (migration 038): a person-verified first public day, never a future one, and an empty cell changes nothing", () => {
+  const row = { slug: "whitewater", confirmed_open: "2026-12-11", closing_date: "", source_url: "https://whitewatermountainresort.com/conditions/" };
+  // No column, or an empty cell: the database's verified_open (perhaps the lift feed's) is left alone.
+  assert.equal(toVerifiedOpening(row, "2026-12-15"), null);
+  assert.equal(toVerifiedOpening({ ...row, verified_open: "" }, "2026-12-15"), null);
+  // Whitewater, no lift feed: opened Dec 11 after the Dec 4 date was postponed.
+  const v = toVerifiedOpening({ ...row, verified_open: "2026-12-11" }, "2026-12-15");
+  assert.equal(v.verified_open, "2026-12-11");
+  assert.match(v.verified_open_evidence, /verified by a person.*whitewatermountainresort\.com/);
+  // Same-day verification is fine; a day still ahead is an announcement.
+  assert.equal(toVerifiedOpening({ ...row, verified_open: "2026-12-15" }, "2026-12-15").verified_open, "2026-12-15");
+  assert.throws(() => toVerifiedOpening({ ...row, verified_open: "2026-12-16" }, "2026-12-15"), /whitewater: verified_open 2026-12-16 is after today/);
+  assert.throws(() => toVerifiedOpening({ ...row, verified_open: "12/11/2026" }, "2026-12-15"), /whitewater: verified_open/);
+  assert.throws(() => toVerifiedOpening({ ...row, closing_date: "2026-04-04", verified_open: "2026-12-11" }, "2026-12-15"), /after its closing_date/);
+});
+
+test("a CSV line's verified_open never reaches the bulk upsert, so an empty cell cannot erase a feed-verified day", () => {
+  const record = toOpeningRecord("resort-uuid", { slug: "telluride", season: "2026-27", projected_open: "", confirmed_open: "2026-12-11", closing_date: "", source_url: "", notes: "", verified_open: "" });
+  assert.equal("verified_open" in record, false);
+  assert.equal("verified_open_evidence" in record, false);
 });

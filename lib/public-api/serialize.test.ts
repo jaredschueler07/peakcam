@@ -239,7 +239,7 @@ test("a model estimate observes nothing, and a station report whose day is not k
 
 test("the published schemas document measuredAt as the fetch time and keep the additive time fields out of `required`", () => {
   const doc = buildOpenApiDocument() as { info: { version: string }; components: { schemas: Record<string, { required?: string[]; properties: Record<string, { description?: string; properties?: Record<string, { description?: string }>; anyOf?: Array<{ required?: string[]; properties?: Record<string, { description?: string }> }> }> }> } };
-  assert.equal(doc.info.version, "1.4.0");
+  assert.equal(doc.info.version, "1.5.0");
   for (const id of ["Measurement", "TrendMeasurement"]) {
     const schema = doc.components.schemas[id];
     assert.ok(schema.required?.includes("measuredAt"), `${id} still requires measuredAt`);
@@ -660,7 +660,7 @@ test("the published Season schema documents the new fields, keeps them out of `r
   }
   assert.ok(season.required?.includes("status"));
   assert.deepEqual(season.properties.status.enum, ["open", "closed", "unknown"], "the three-value enum is unchanged");
-  assert.deepEqual(season.properties.statusBasis.enum, ["operator_feed", "feed_open", "confirmed_date", "closing_date", "projected_date", "none"]);
+  assert.deepEqual(season.properties.statusBasis.enum, ["operator_feed", "verified_open", "feed_open", "confirmed_date", "closing_date", "projected_date", "none"]);
   // review r4-4: `operator_feed` is the basis whenever the dates do not say the season has started, not only for
   // "no opening date on file, or one still ahead" (lib/conditions-contract.test.ts runs the six date shapes).
   assert.equal(

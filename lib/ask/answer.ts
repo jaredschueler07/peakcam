@@ -106,7 +106,9 @@ export function seasonSentence(resort: Pick<ResortWithData, "name">, season: Sea
   if (season.status === "open") {
     // "confirmed opening" only for a date the resort confirmed; a season the lift feed opened names the feed (audit #10).
     const since =
-      season.statusBasis === "feed_open" && season.openedOn
+      season.statusBasis === "verified_open" && season.openedOn
+        ? ` since ${formatOpeningDate(season.openedOn)}, the day public skiing was verified`
+        : season.statusBasis === "feed_open" && season.openedOn
         ? ` since ${formatOpeningDate(season.openedOn)}, the first day its lift feed showed lifts running`
         : season.statusBasis === "operator_feed"
           ? " per the operator's lift feed"
@@ -126,7 +128,9 @@ export function seasonSentence(resort: Pick<ResortWithData, "name">, season: Sea
   if (season.openDate) {
     // `projectionPassed` is the serializer's own verdict; the date comparison covers a document without the field.
     const passed = season.projectionPassed === true || season.openDate < today;
-    const when = passed ? `${kind} opening date ${formatOpeningDate(season.openDate)} has passed without confirmation` : `${kind} opening ${formatOpeningDate(season.openDate)}`;
+    const when = season.openingUnverified
+      ? `confirmed opening date ${formatOpeningDate(season.openDate)} has passed, but public skiing has not been verified`
+      : passed ? `${kind} opening date ${formatOpeningDate(season.openDate)} has passed without confirmation` : `${kind} opening ${formatOpeningDate(season.openDate)}`;
     const status = season.status === "closed" ? "has not opened yet" : "has no confirmed status";
     return `As of ${formatOpeningDate(today)}, ${resort.name} ${status} for the${label} season; ${when}${season.openDateKind === "projected" ? " (third-party estimate)" : ""}.`;
   }

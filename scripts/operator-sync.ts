@@ -37,14 +37,19 @@
  * Reads:  .env.local (NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY).
  *         A dry run needs no service key: it reads the catalogue with the
  *         anon key when present, else from data/resorts.csv.
- * Writes: operator_status (service role); resort_openings.feed_open and
- *         feed_open_evidence (migration 037) when the feed shows a resort's
- *         first sustained lift day of the season (lib/feed-opening.ts).
+ * Writes: operator_status (service role). Once migration 038 is applied:
+ *         resort_openings.verified_open and verified_open_evidence when the
+ *         feed shows a resort's first day of verified PUBLIC skiing
+ *         (lib/feed-opening.ts detectVerifiedOpening: public lifts only, never
+ *         before the announced public date, stale pages refused); lifts that
+ *         turned before the public date are printed as REVIEW lines for a
+ *         person. Before 038: resort_openings.feed_open and feed_open_evidence
+ *         (migration 037), the first sustained lift day of the season.
  *         `--no-feed-openings` skips the pass; a dry run prints what it
  *         would store.
  * Calls:  POST {SITE_URL}/api/alerts/feed-openings (Bearer CRON_SECRET from
- *         .env.local) on a run where some synced resort's feed_open is its
- *         local today, so its opening-alert subscribers get the same-day
+ *         .env.local) on a run where some synced resort's verified_open
+ *         (before 038: feed_open) is its local today, so its opening-alert subscribers get the same-day
  *         opening email. The route decides who is mailed from the database
  *         (lib/alerts/feed-opening-email.ts: same local day only, before the
  *         lifts close, once per resort per season) and the call carries no
@@ -63,7 +68,15 @@ import { parse as parseCsv } from "csv-parse/sync";
 
 import { fetchLiftieResort, liftiePairs, operatorStatusRow, type LiftieReport, type OperatorSourceMap } from "../lib/operators/liftie.js";
 import { OPERATOR_USER_AGENT, WORKER_NOT_INSTALLED, localResultToReport, runLiftieWorker, type LocalResult } from "../lib/operators/liftie-local.js";
-import { detectFeedOpening, feedOpeningEvidence, type FeedOpeningOpening } from "../lib/feed-opening.js";
+import {
+  detectFeedOpening,
+  detectVerifiedOpening,
+  feedOpeningEvidence,
+  toVerifyReading,
+  verifiedOpeningEvidence,
+  type FeedOpeningOpening,
+  type VerifiedOpeningOpening,
+} from "../lib/feed-opening.js";
 import type { OperatorReading } from "../lib/operator-day.js";
 import { localDay, resortTimeZone } from "../lib/resort-timezone.js";
 import { SITE_URL } from "../lib/site.js";
@@ -166,7 +179,7 @@ async function insertRow(row: ReturnType<typeof operatorStatusRow>): Promise<"in
 /** How far back the pass reads the feed: the resort's today and yesterday. */
 const FEED_OPENING_LOOKBACK_HOURS = 30;
 
-interface OpeningsRow extends FeedOpeningOpening {
+interface OpeningsRow extends FeedOpeningOpening, VerifiedOpeningOpening {
   resort_id: string;
 }
 
@@ -177,33 +190,41 @@ interface StoredReading {
   lifts_scheduled: number | null;
   lifts_total: number | null;
   source_url: string | null;
+  /** payload->lifts, read only once migration 038 is applied: the per-lift map lib/lift-access.ts sorts. */
+  lifts?: Record<string, unknown> | null;
 }
 
 function readHeaders(): Record<string, string> {
   return supabaseHeaders(SERVICE_KEY ?? ANON_KEY ?? "");
 }
 
-/** PostgREST's "column does not exist": migration 037 has not been applied. */
-async function isMissingColumn(res: Response): Promise<boolean> {
+/** PostgREST's "column does not exist": a migration (037 or 038) has not been applied. */
+async function isMissingColumn(res: Response, column: string): Promise<boolean> {
   if (res.status !== 400) return false;
   const body = await res.text();
-  return body.includes("42703") || body.includes("feed_open");
+  return body.includes("42703") || body.includes(column);
 }
 
-/** Every resort_openings row with the feed columns, or null when migration 037 is missing. */
-async function fetchOpeningsForFeed(): Promise<OpeningsRow[] | null> {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/resort_openings?select=resort_id,season,projected_open,confirmed_open,closing_date,feed_open`, {
-    headers: readHeaders(),
-  });
+/**
+ * Every resort_openings row with the feed columns and which pass to run:
+ * "verified" once migration 038 is applied, "feed" with only 037, null when
+ * neither is.
+ */
+async function fetchOpeningsForFeed(): Promise<{ rows: OpeningsRow[]; mode: "verified" | "feed" } | null> {
+  const base = `${SUPABASE_URL}/rest/v1/resort_openings?select=resort_id,season,projected_open,confirmed_open,closing_date,feed_open`;
+  const verified = await fetch(`${base},verified_open`, { headers: readHeaders() });
+  if (verified.ok) return { rows: (await verified.json()) as OpeningsRow[], mode: "verified" };
+  if (!(await isMissingColumn(verified, "verified_open"))) throw new Error(`resort_openings read failed (${verified.status})`);
+  const res = await fetch(base, { headers: readHeaders() });
   if (!res.ok) {
-    if (await isMissingColumn(res)) return null;
+    if (await isMissingColumn(res, "feed_open")) return null;
     throw new Error(`resort_openings read failed (${res.status})`);
   }
-  return (await res.json()) as OpeningsRow[];
+  return { rows: (await res.json()) as OpeningsRow[], mode: "feed" };
 }
 
 /** The last FEED_OPENING_LOOKBACK_HOURS of readings for these resorts, paged past PostgREST's row cap. */
-async function fetchRecentReadings(resortIds: string[], now: Date): Promise<Map<string, StoredReading[]>> {
+async function fetchRecentReadings(resortIds: string[], now: Date, withLifts = false): Promise<Map<string, StoredReading[]>> {
   const since = new Date(now.getTime() - FEED_OPENING_LOOKBACK_HOURS * 3_600_000).toISOString();
   const out = new Map<string, StoredReading[]>();
   const PAGE = 1000;
@@ -212,6 +233,7 @@ async function fetchRecentReadings(resortIds: string[], now: Date): Promise<Map<
     for (let offset = 0; ; offset += PAGE) {
       const url =
         `${SUPABASE_URL}/rest/v1/operator_status?select=resort_id,observed_at,lifts_open,lifts_scheduled,lifts_total,source_url` +
+        (withLifts ? `,lifts:payload->lifts` : "") +
         `&resort_id=in.(${inList})&observed_at=gte.${encodeURIComponent(since)}&order=resort_id,observed_at&limit=${PAGE}&offset=${offset}`;
       const res = await fetch(url, { headers: readHeaders() });
       if (!res.ok) throw new Error(`operator_status read failed (${res.status})`);
@@ -238,6 +260,17 @@ async function storeFeedOpening(resortId: string, day: string, evidence: string,
   return ((await res.json()) as unknown[]).length > 0;
 }
 
+/** Stores the verified day only while the row still has none, so a verified opening never moves. */
+async function storeVerifiedOpening(resortId: string, day: string, evidence: string, now: Date): Promise<boolean> {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/resort_openings?resort_id=eq.${encodeURIComponent(resortId)}&verified_open=is.null`, {
+    method: "PATCH",
+    headers: { ...writeHeaders, Prefer: "return=representation" },
+    body: JSON.stringify({ verified_open: day, verified_open_evidence: evidence, updated_at: now.toISOString() }),
+  });
+  if (!res.ok) throw new Error(`resort_openings verified_open update failed (${res.status}): ${await res.text()}`);
+  return ((await res.json()) as unknown[]).length > 0;
+}
+
 /**
  * After the lift writes: for each synced resort, look at its last 30 h of
  * readings and store the first sustained, plausible lift day of the season
@@ -259,11 +292,43 @@ async function recordFeedOpenings(resorts: ResortRow[], now: Date): Promise<stri
       console.log("[operator-sync] Feed openings: resort_openings.feed_open is missing (apply migration 037); skipped.");
       return openingToday;
     }
-    const byResort = new Map(openings.map((o) => [o.resort_id, o]));
-    const readings = await fetchRecentReadings(real.map((r) => r.id), now);
+    const byResort = new Map(openings.rows.map((o) => [o.resort_id, o]));
+    const readings = await fetchRecentReadings(real.map((r) => r.id), now, openings.mode === "verified");
     let stored = 0;
     for (const resort of real) {
       const timeZone = resortTimeZone({ state: resort.state ?? "", country: resort.country ?? "", lng: resort.lng ?? -105, lat: resort.lat });
+      if (openings.mode === "verified") {
+        // Migration 038: only verified public skiing is stored, and only it is mailed.
+        const row = byResort.get(resort.id) ?? null;
+        if (row?.verified_open === localDay(now, timeZone)) {
+          openingToday.push(resort.name);
+          continue;
+        }
+        const rows = readings.get(resort.id) ?? [];
+        if (!rows.length) continue;
+        const verdict = detectVerifiedOpening({
+          readings: rows.map(toVerifyReading),
+          opening: row,
+          timeZone,
+          now,
+          hemisphere: resort.lat != null && resort.lat < 0 ? "south" : "north",
+        });
+        if (!verdict.ok) {
+          if (verdict.review) console.log(`  REVIEW ${resort.name} ${verdict.review.day}: ${verdict.review.why}`);
+          continue;
+        }
+        const evidence = verifiedOpeningEvidence(verdict.opening, timeZone, rows[rows.length - 1].source_url);
+        if (DRY_RUN) {
+          console.log(`  VERIFIED ${resort.name}: would store verified_open ${verdict.opening.day} — ${evidence}`);
+          continue;
+        }
+        if (await storeVerifiedOpening(resort.id, verdict.opening.day, evidence, now)) {
+          stored++;
+          console.log(`  VERIFIED ${resort.name}: verified_open ${verdict.opening.day} — ${evidence}`);
+          if (verdict.opening.day === localDay(now, timeZone)) openingToday.push(resort.name);
+        }
+        continue;
+      }
       // Stored on an earlier run today: still today's opening (the route dedupes, so a retry is safe).
       if (byResort.get(resort.id)?.feed_open === localDay(now, timeZone)) {
         openingToday.push(resort.name);

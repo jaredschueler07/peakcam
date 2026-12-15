@@ -24,6 +24,20 @@
  * Only `confirmed_open` triggers an opening-day email (see migration 020),
  * so a projection must stay in `projected_open` until the resort announces —
  * and a retracted announcement must leave the CSV, or the cron still mails.
+ *
+ * Migration 038 changes that: once resort_openings has `verified_open`, a
+ * confirmed date only says what the resort announced, and the site opens a
+ * resort (and mails its subscribers) on `verified_open`, the first day public
+ * skiing was actually seen. The CSV may then carry an optional eighth column,
+ * `verified_open`, for a first public day a person verified (a day-of check
+ * or an audit), which matters most for resorts with no lift feed. A filled
+ * cell is written with its own PATCH and an evidence line naming the CSV;
+ * an EMPTY cell leaves the database's verified_open alone, so a day the lift
+ * feed verified (scripts/operator-sync.ts) is never erased by a re-seed. A
+ * verified day after today is rejected: that is an announcement, not a
+ * verification. When a verified day is today, the seed asks the site to send
+ * that day's opening emails (POST /api/alerts/feed-openings, Bearer
+ * CRON_SECRET), which re-reads everything and dedupes season-wide.
  */
 
 import fs from "node:fs";
@@ -42,6 +56,8 @@ loadEnv(path.join(ROOT, ".env"));
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const SERVICE_KEY  = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const CRON_SECRET  = process.env.CRON_SECRET;
+const SITE_URL     = "https://www.peakcam.io";
 
 // ─── CSV parser (same shape as import-resorts-standalone.mjs) ────────────────
 
@@ -124,6 +140,25 @@ export function toOpeningRecord(resortId, row) {
 }
 
 /**
+ * The verified first public day a CSV line records (migration 038), or null
+ * when the line has no `verified_open` cell or leaves it empty. Throws on a
+ * malformed date and on a day after `today`: a date that has not happened
+ * yet is an announcement and belongs in confirmed_open.
+ */
+export function toVerifiedOpening(row, today) {
+  const day = toDateOrNull(row.verified_open, "verified_open", row.slug);
+  if (day === null) return null;
+  if (day > today) {
+    throw new Error(`${row.slug}: verified_open ${day} is after today (${today}) — a future day is an announcement; put it in confirmed_open`);
+  }
+  if (row.closing_date && day > row.closing_date) {
+    throw new Error(`${row.slug}: verified_open ${day} is after its closing_date ${row.closing_date}`);
+  }
+  const source = row.source_url ? ` (source: ${row.source_url})` : "";
+  return { verified_open: day, verified_open_evidence: `First public day verified by a person, recorded in data/resort-openings.csv${source}` };
+}
+
+/**
  * PostgREST filter matching every `resort_openings` row whose resort is NOT
  * among `resortIds` — the rows the CSV no longer vouches for. Quoting as in
  * fetchResortIds: each id quoted and encoded on its own, commas left raw.
@@ -160,6 +195,38 @@ async function fetchResortIds(slugs) {
     for (const r of await res.json()) out.set(r.slug, r.id);
   }
   return out;
+}
+
+/** Writes one verified first public day; false when migration 038 is not applied. */
+async function storeVerifiedOpening(resortId, verified) {
+  const url = `${SUPABASE_URL}/rest/v1/resort_openings?resort_id=eq.${encodeURIComponent(resortId)}`;
+  const res = await fetch(url, {
+    method: "PATCH",
+    headers: serviceHeaders({ Prefer: "return=minimal" }),
+    body: JSON.stringify({ ...verified, updated_at: new Date().toISOString() }),
+  });
+  if (res.ok) return true;
+  const body = await res.text();
+  if (res.status === 400 && (body.includes("42703") || body.includes("verified_open"))) return false;
+  throw new Error(`Supabase resort_openings verified_open update failed (${res.status}): ${body}`);
+}
+
+/** Asks the site to send today's opening emails; the route re-reads and dedupes, so a repeat is harmless. */
+async function requestOpeningEmails(slugs) {
+  if (!CRON_SECRET) {
+    console.log(`    Opening emails for ${slugs.join(", ")} not requested: CRON_SECRET is not set. The 13:00 UTC cron mails a day verified before it runs.`);
+    return;
+  }
+  try {
+    const res = await fetch(`${SITE_URL}/api/alerts/feed-openings`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${CRON_SECRET}` },
+      signal: AbortSignal.timeout(70_000),
+    });
+    console.log(`    Opening emails for ${slugs.join(", ")}: ${res.status} ${(await res.text()).slice(0, 300)}`);
+  } catch (err) {
+    console.error(`    Opening emails request failed: ${err instanceof Error ? err.message : err}`);
+  }
 }
 
 async function upsertOpenings(records) {
@@ -229,6 +296,12 @@ async function main() {
   const records = rows
     .filter((r) => slugToId.has(r.slug))
     .map((r) => toOpeningRecord(slugToId.get(r.slug), r));
+  // Validate every verified day before writing anything.
+  const today = new Date().toISOString().slice(0, 10);
+  const verified = rows
+    .filter((r) => slugToId.has(r.slug))
+    .map((r) => ({ slug: r.slug, resortId: slugToId.get(r.slug), value: toVerifiedOpening(r, today) }))
+    .filter((v) => v.value !== null);
 
   if (records.length === 0) {
     console.warn("  ⚠  No opening records to upsert — leaving the table untouched.");
@@ -240,6 +313,21 @@ async function main() {
   const projected = data.filter((d) => !d.confirmed_open && d.projected_open).length;
   const closing = data.filter((d) => d.closing_date).length;
   console.log(`✅  ${data.length} rows upserted — ${confirmed} confirmed, ${projected} projected, ${closing} with a closing date.`);
+
+  if (verified.length > 0) {
+    let stored = 0;
+    for (const v of verified) {
+      if (!(await storeVerifiedOpening(v.resortId, v.value))) {
+        console.warn(`  ⚠  verified_open not written: migration 038 is not applied (${verified.length} verified days in the CSV).`);
+        break;
+      }
+      stored++;
+    }
+    if (stored > 0) console.log(`✅  ${stored} verified first public day${stored === 1 ? "" : "s"} written.`);
+    // A resort's local today can be the UTC day either side; the route checks each resort's own day.
+    const nearToday = verified.filter((v) => Math.abs(Date.parse(v.value.verified_open) - Date.parse(today)) <= 86_400_000);
+    if (stored === verified.length && nearToday.length > 0) await requestOpeningEmails(nearToday.map((v) => v.slug));
+  }
 
   // Mirror the file: a resort dropped from the CSV loses its row, so a
   // retracted "confirmed" date cannot linger in prod and mail its subscribers.

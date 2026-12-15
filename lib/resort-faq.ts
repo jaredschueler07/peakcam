@@ -128,6 +128,10 @@ function whenOpenQuestion(resort: ResortWithData, opening: ResortOpening | null 
   const today = resortLocalDay(resort, now);
   const season = seasonLabelFor(opening);
   const question = `When does ${resort.name} open for the ${season} season?`;
+  // Migration 038: the season starts on the day public skiing was verified, and a date alone never opens it.
+  if (opening.verified_open !== undefined && (opening.verified_open || opening.confirmed_open || opening.projected_open)) {
+    return verifiedWhenOpen(resort, opening, today, season, question);
+  }
   // The lift feed opened the season (feed_open, lib/feed-opening.ts) before any confirmed date: the status chip
   // reads OPEN, so the answer must not say "projected" or "does not report it as open" (audit #10).
   const feedFirst = opening.feed_open && (!opening.confirmed_open || opening.feed_open < opening.confirmed_open) ? opening.feed_open : null;
@@ -175,6 +179,44 @@ function whenOpenQuestion(resort: ResortWithData, opening: ResortOpening | null 
       answer: past
         ? `${resort.name}'s ${season} season closed on ${close}. The next season's dates are listed once the resort announces them.`
         : `${resort.name}'s ${season} season runs until ${close}, the closing date the resort has published.`,
+    };
+  }
+  return null;
+}
+
+function verifiedWhenOpen(resort: ResortWithData, opening: ResortOpening, today: string, season: string, question: string): ResortFaqItem | null {
+  const closing = (from: string) => {
+    if (!opening.closing_date || opening.closing_date < from) return "";
+    const close = formatOpeningDate(opening.closing_date, "long");
+    return close ? ` The season is scheduled to close on ${close}.` : "";
+  };
+  if (opening.verified_open && opening.verified_open <= today) {
+    const date = formatOpeningDate(opening.verified_open, "long");
+    if (!date) return null;
+    const announced = opening.confirmed_open && opening.confirmed_open !== opening.verified_open ? formatOpeningDate(opening.confirmed_open, "long") : "";
+    return {
+      question,
+      answer: `${resort.name} opened for the ${season} season on ${date}, the first day public skiing was verified${announced ? `; the resort had announced ${announced}` : ""}.${closing(opening.verified_open)}`,
+    };
+  }
+  if (opening.confirmed_open) {
+    const date = formatOpeningDate(opening.confirmed_open, "long");
+    if (!date) return null;
+    const answer =
+      opening.confirmed_open <= today
+        ? `${resort.name} announced it would open for the ${season} season on ${date}. PeakCam has not yet verified public skiing there, by its lift feed or a day-of check, so it does not report the resort as open; openings are sometimes postponed.`
+        : `${resort.name} has announced it will open for the ${season} season on ${date}.${closing(opening.confirmed_open)}`;
+    return { question, answer };
+  }
+  if (opening.projected_open) {
+    const date = formatOpeningDate(opening.projected_open, "long");
+    if (!date) return null;
+    return {
+      question,
+      answer:
+        opening.projected_open < today
+          ? `${resort.name} was projected to open for the ${season} season around ${date}; public skiing has not been verified, so PeakCam does not report it as open.`
+          : `${resort.name} is projected to open for the ${season} season around ${date}. That is a projection, not an announcement; PeakCam marks the date confirmed when the resort says so.`,
     };
   }
   return null;

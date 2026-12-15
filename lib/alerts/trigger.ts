@@ -261,6 +261,7 @@ async function runFreshnessCheck(): Promise<FreshnessSummary> {
 interface OpeningRow {
   resort_id: string;
   feed_open?: string | null;
+  verified_open?: string | null;
   resorts: { name: string; slug: string } | null;
 }
 
@@ -282,15 +283,25 @@ async function runOpeningDayAlerts(today: string): Promise<OpeningsSummary> {
     //    feed_open (migration 037) is read so a season the lift feed already
     //    started is not announced again; before 037 is applied the select
     //    falls back to the old columns.
-    let openingsResp = await serviceFetch(
-      `/resort_openings?confirmed_open=eq.${today}&select=resort_id,feed_open,resorts(name,slug)`
-    );
+    //    Once migration 038 exists, the day that counts is verified_open:
+    //    a resort whose first public lift day was verified today (by the lift
+    //    feed, a day-of check or the openings seed) is mailed, and a confirmed
+    //    date alone mails nobody. The feed-openings route mails the same rows
+    //    later in the day; the season-wide log keeps it to one email.
+    let verifiedMode = true;
+    let openingsResp = await serviceFetch(`/resort_openings?verified_open=eq.${today}&select=resort_id,verified_open,resorts(name,slug)`);
+    if (openingsResp.status === 400) {
+      verifiedMode = false;
+      openingsResp = await serviceFetch(
+        `/resort_openings?confirmed_open=eq.${today}&select=resort_id,feed_open,resorts(name,slug)`
+      );
+    }
     if (openingsResp.status === 400) {
       openingsResp = await serviceFetch(`/resort_openings?confirmed_open=eq.${today}&select=resort_id,resorts(name,slug)`);
     }
     if (!openingsResp.ok) return fail("openings_query_failed");
     const openingRows: OpeningRow[] = await openingsResp.json();
-    const opening = cronOpeningsToMail(openingRows, today).filter((row) => row.resorts !== null);
+    const opening = (verifiedMode ? openingRows : cronOpeningsToMail(openingRows, today)).filter((row) => row.resorts !== null);
     summary.resortsOpening = opening.length;
     if (opening.length === 0) return finish();
 

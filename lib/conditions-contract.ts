@@ -37,7 +37,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { ResortOpening } from "./openings";
-import { formatOpeningDate, openingStatus, seasonStartDay } from "./openings";
+import { formatOpeningDate, isDateUnverified, openingStatus, seasonStartDay } from "./openings";
 import { DEFAULT_OPERATOR_TIME_ZONE, localClock, summarizeOperatorDay, type OperatorDay, type OperatorReading } from "./operator-day";
 import type { OperatorStatusRow } from "./types";
 
@@ -300,10 +300,39 @@ export const PRE_SEASON_IMPLAUSIBLE_OPEN_SHARE = 0.8;
  * Exported for lib/hub-lifts.ts, so a hub row cannot show an Open chip the resort page refuses.
  */
 export function implausiblePreSeasonOpen(day: OperatorDay, opening: ResortOpening | null, openingState: ReturnType<typeof openingStatus>, localDate: string): boolean {
-  const ahead = openingState === "confirmed" || (openingState === "projected" && opening?.projected_open != null && opening.projected_open > localDate);
+  // "confirmed" is a confirmed date still ahead; after migration 038 it can also be a passed date
+  // public skiing has not been verified on, which is not "ahead".
+  const ahead =
+    (openingState === "confirmed" && opening?.confirmed_open != null && opening.confirmed_open > localDate) ||
+    (openingState === "projected" && opening?.projected_open != null && opening.projected_open > localDate);
   if (!ahead) return false;
   const total = day.liftsTotal ?? 0;
   return total > 0 && day.liftsOpen / total >= PRE_SEASON_IMPLAUSIBLE_OPEN_SHARE;
+}
+
+/** Migration 038: the row carries verified_open (null or a day), so only a verified public opening starts the season. */
+function verifiedMode(opening: ResortOpening | null): boolean {
+  return opening != null && opening.verified_open !== undefined;
+}
+
+/**
+ * Migration 038: lifts running today read as a passholder, early-access or
+ * staff day, not public skiing, because a confirmed public opening date is
+ * still ahead and the season has not been verified. Exported for
+ * lib/hub-lifts.ts, so a hub row cannot show an Open chip the resort page refuses.
+ */
+export function beforePublicOpening(opening: ResortOpening | null, openingState: ReturnType<typeof openingStatus>, localDate: string): boolean {
+  return verifiedMode(opening) && openingState !== "open" && opening?.confirmed_open != null && opening.confirmed_open > localDate;
+}
+
+/** Why the season counts as started, in words, for a row whose openingStatus is "open". */
+function seasonStartedReason(opening: ResortOpening, seasonWord: string): string {
+  if (verifiedMode(opening) && opening.verified_open) return `public skiing was verified on ${opening.verified_open}, so the ${seasonWord} has started`;
+  return opening.feed_open && (!opening.confirmed_open || opening.feed_open < opening.confirmed_open)
+    ? `the operator lift feed showed lifts running on ${opening.feed_open}, so the ${seasonWord} has started`
+    : opening.confirmed_open
+    ? `confirmed opening date ${opening.confirmed_open} has passed`
+    : `inside the ${seasonWord} per the published closing date ${opening.closing_date}`;
 }
 
 export function deriveStatus(input: StatusInput): StatusResult {
@@ -334,6 +363,16 @@ export function deriveStatus(input: StatusInput): StatusResult {
         );
         day = null;
       }
+      if (day?.state === "operated" && opening && beforePublicOpening(opening, openingState, localDate)) {
+        // Mt. Bachelor, 2026-12-12: 4 of 16 lifts ran for passholders two days
+        // before its public Dec 14 opening. Lifts running before a confirmed
+        // public opening date are a passholder, early-access or staff day, not
+        // public skiing; the resort shows as pre-season until it is verified.
+        reasons.push(
+          `operator feed showed ${day.liftsOpen} of ${day.liftsTotal ?? "?"} lifts running before the confirmed public opening date ${opening.confirmed_open}; read as a passholder, early-access or staff day, not public skiing`,
+        );
+        return { status: "PRE_SEASON", source: "operator", basis: "date", observedAt: null, reasons, liftDay: day };
+      }
       if (day?.state === "operated") {
         reasons.push(
           day.carried
@@ -357,7 +396,9 @@ export function deriveStatus(input: StatusInput): StatusResult {
         reasons.push(`operator feed: 0 of ${day.liftsTotal ?? "?"} lifts open and none scheduled at ${localClock(new Date(day.observedAt), timeZone)} resort time, and no reading today showed a lift open`);
         if (seasonOn) {
           reasons.push(
-            opening?.feed_open && (!opening.confirmed_open || opening.feed_open < opening.confirmed_open)
+            verifiedMode(opening) && opening?.verified_open
+              ? `inside the ${seasonWord}: public skiing was verified on ${opening.verified_open}`
+              : opening?.feed_open && (!opening.confirmed_open || opening.feed_open < opening.confirmed_open)
               ? `inside the ${seasonWord}: the operator lift feed showed lifts running on ${opening.feed_open}`
               : `inside the ${seasonWord} per the confirmed opening date${opening?.confirmed_open ? ` ${opening.confirmed_open}` : ""}`,
           );
@@ -379,16 +420,23 @@ export function deriveStatus(input: StatusInput): StatusResult {
     return { status: "UNKNOWN", source: "none", basis: "none", observedAt: null, reasons };
   }
   switch (openingState) {
-    case "open":
-      reasons.push(
-        opening.feed_open && (!opening.confirmed_open || opening.feed_open < opening.confirmed_open)
-          ? `the operator lift feed showed lifts running on ${opening.feed_open}, so the ${seasonWord} has started${opening.closing_date ? `; closing ${opening.closing_date}` : ""}`
-          : opening.confirmed_open
-          ? `confirmed opening date ${opening.confirmed_open} has passed${opening.closing_date ? `, closing ${opening.closing_date}` : ""}`
-          : `inside the ${seasonWord} per the published closing date ${opening.closing_date}`,
-      );
+    case "open": {
+      const started = seasonStartedReason(opening, seasonWord);
+      const closing = opening.closing_date && !started.startsWith("inside")
+        ? started.includes("has started") ? `; closing ${opening.closing_date}` : `, closing ${opening.closing_date}`
+        : "";
+      reasons.push(`${started}${closing}`);
       return { status: "OPEN", source: "operator", basis: "date", observedAt: null, reasons };
+    }
     case "confirmed":
+      if (isDateUnverified(opening, localDate)) {
+        // Whitewater (Dec 4) and Revelstoke (Dec 5) postponed after their
+        // confirmed dates; a date reaching today is an announcement, not
+        // public skiing, so the resort is unknown until a lift feed or a
+        // day-of check verifies it.
+        reasons.push(`confirmed opening date ${opening.confirmed_open} has passed, but public skiing has not been verified by a lift feed or a day-of check`);
+        return { status: "UNKNOWN", source: "none", basis: "none", observedAt: null, reasons };
+      }
       reasons.push(`confirmed opening date ${opening.confirmed_open} is ahead of ${localDate}`);
       return { status: "PRE_SEASON", source: "operator", basis: "date", observedAt: null, reasons };
     case "projected": {
@@ -415,13 +463,15 @@ export function deriveStatus(input: StatusInput): StatusResult {
  * What a season status rests on:
  *   operator_feed   today's lift feed alone: the dates on file do not say the season has started (none on file,
  *                   an opening still ahead, a projection that passed unconfirmed, or a closing date behind)
+ *   verified_open   the day public skiing was verified (`resort_openings.verified_open`, migration 038)
  *   feed_open       a sustained lift day the feed showed earlier this season (`resort_openings.feed_open`)
- *   confirmed_date  the resort's confirmed opening date (passed: open; ahead: closed)
+ *   confirmed_date  the resort's confirmed opening date (passed: open; ahead: closed; after migration 038,
+ *                   passed but not verified: unknown, with `openingUnverified`)
  *   closing_date    a published closing date (Southern rows in season: open; passed: closed)
  *   projected_date  only a projection is on file (ahead or passed), so the season is unknown
  *   none            nothing on file
  */
-export const SEASON_BASES = ["operator_feed", "feed_open", "confirmed_date", "closing_date", "projected_date", "none"] as const;
+export const SEASON_BASES = ["operator_feed", "verified_open", "feed_open", "confirmed_date", "closing_date", "projected_date", "none"] as const;
 export type SeasonBasis = (typeof SEASON_BASES)[number];
 
 export interface SeasonState {
@@ -434,6 +484,8 @@ export interface SeasonState {
   openedOn: string | null;
   /** True when the only date on file is a projection that has passed without confirmation. */
   projectionPassed: boolean;
+  /** Migration 038: true when a confirmed opening date has passed but public skiing has not been verified. */
+  openingUnverified: boolean;
   result: StatusResult;
 }
 
@@ -451,7 +503,7 @@ export function deriveSeasonState(input: StatusInput): SeasonState {
   const { opening, localDate } = input;
   const dates = openingStatus(opening, localDate);
   const passed = result.status === "UNKNOWN" && dates === "projected" && opening?.projected_open != null && opening.projected_open < localDate;
-  const base = { operatingStatus: result.status, openedOn: null, projectionPassed: false, result };
+  const base = { operatingStatus: result.status, openedOn: null, projectionPassed: false, openingUnverified: false, result };
   switch (result.status) {
     case "OPEN":
     case "CLOSED_TODAY": {
@@ -459,7 +511,9 @@ export function deriveSeasonState(input: StatusInput): SeasonState {
       if (dates !== "open" || !opening) return { ...base, season: "open", basis: "operator_feed" };
       const start = seasonStartDay(opening);
       const basis: SeasonBasis =
-        opening.feed_open && (!opening.confirmed_open || opening.feed_open < opening.confirmed_open) ? "feed_open" : opening.confirmed_open ? "confirmed_date" : "closing_date";
+        verifiedMode(opening) && opening.verified_open
+          ? "verified_open"
+          : opening.feed_open && (!opening.confirmed_open || opening.feed_open < opening.confirmed_open) ? "feed_open" : opening.confirmed_open ? "confirmed_date" : "closing_date";
       return { ...base, season: "open", basis, openedOn: start && start <= localDate ? start : null };
     }
     case "OFF_SEASON":
@@ -467,6 +521,7 @@ export function deriveSeasonState(input: StatusInput): SeasonState {
     case "PRE_SEASON":
       return result.source === "operator" ? { ...base, season: "closed", basis: "confirmed_date" } : { ...base, season: "unknown", basis: "projected_date" };
     default:
+      if (opening && isDateUnverified(opening, localDate)) return { ...base, season: "unknown", basis: "confirmed_date", openingUnverified: true };
       return { ...base, season: "unknown", basis: dates === "projected" ? "projected_date" : "none", projectionPassed: passed };
   }
 }
@@ -873,10 +928,25 @@ type ProjectionInput = { status: { value: string | null }; seasonOpening: { valu
  * what is known instead.
  */
 export function projectionPassed(contract: ProjectionInput, localDate: string): boolean {
-  return contract.status.value === "UNKNOWN" && contract.seasonOpening.source === "profile" && contract.seasonOpening.value != null && contract.seasonOpening.value < localDate;
+  return (
+    (contract.status.value === "UNKNOWN" && contract.seasonOpening.source === "profile" && contract.seasonOpening.value != null && contract.seasonOpening.value < localDate) ||
+    confirmedDateUnverified(contract, localDate)
+  );
 }
 
-/** The line shown beside the chip in that case, "Projected Nov 26 · not confirmed"; null otherwise. */
+/**
+ * Migration 038: a resort-confirmed opening date has arrived (or passed) but
+ * public skiing has not been verified, so the status is UNKNOWN with an
+ * operator-sourced date on or behind today. Before 038 a passed confirmed date
+ * always read OPEN, so this is never true there. The chip reads "Opening
+ * unconfirmed" as for a passed projection.
+ */
+export function confirmedDateUnverified(contract: ProjectionInput, localDate: string): boolean {
+  return contract.status.value === "UNKNOWN" && contract.seasonOpening.source === "operator" && contract.seasonOpening.value != null && contract.seasonOpening.value <= localDate;
+}
+
+/** The line shown beside the chip in that case, "Projected Nov 26 · not confirmed" or "Announced Dec 4 · not verified"; null otherwise. */
 export function projectionPassedNote(contract: ProjectionInput, localDate: string): string | null {
+  if (confirmedDateUnverified(contract, localDate)) return `Announced ${formatOpeningDate(contract.seasonOpening.value)} · not verified`;
   return projectionPassed(contract, localDate) ? `Projected ${formatOpeningDate(contract.seasonOpening.value)} · not confirmed` : null;
 }

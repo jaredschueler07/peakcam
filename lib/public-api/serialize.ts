@@ -284,6 +284,8 @@ export function serializeSeason(resort: ResortWithData, options: SerializeOption
     statusBasis: state.basis,
     openedOn: state.openedOn,
     projectionPassed: state.projectionPassed,
+    // Only present once migration 038 can say so; absent (not false) before it, like the other late fields.
+    ...(state.openingUnverified ? { openingUnverified: true } : {}),
     openDate,
     openDateKind,
     closingDate: row?.closing_date ?? null,

@@ -25,6 +25,8 @@
 // it.
 // ─────────────────────────────────────────────────────────────
 
+import { isPublicSkiLift } from "../lift-access";
+
 export const LIFTIE_API = "https://liftie.info/api/resort";
 export const LIFTIE_SITE = "https://liftie.info";
 export const LIFTIE_USER_AGENT = "PeakCam/1.0 (+https://www.peakcam.io; hello@peakcam.io)";
@@ -51,7 +53,10 @@ export interface LiftieReport {
   observedAt: string;
   /** True when the document carried its own lift timestamp. */
   timestamped: boolean;
+  /** Public ski lifts only (lib/lift-access.ts); the counts in `stats` describe these. */
   lifts: Record<string, LiftState>;
+  /** Lifts the feed lists that are not public ski lifts (free town gondolas, ski school only, tubing), kept out of `stats`. */
+  excludedLifts: Record<string, LiftState>;
   stats: LiftieStats;
   /** `opening` as Liftie publishes it (only while the date is ahead). */
   openingDate: string | null;
@@ -105,12 +110,22 @@ export function parseLiftieResort(doc: unknown, fetchedAt: Date): LiftieReport |
   if (!id || !liftsBlock) return null;
 
   const lifts: Record<string, LiftState> = {};
+  const excludedLifts: Record<string, LiftState> = {};
   const status = liftsBlock.status && typeof liftsBlock.status === "object" ? (liftsBlock.status as Record<string, unknown>) : {};
-  for (const [name, state] of Object.entries(status)) if (isLiftState(state) && !NOT_A_LIFT_RE.test(name)) lifts[name] = state;
+  for (const [name, state] of Object.entries(status)) {
+    if (!isLiftState(state) || NOT_A_LIFT_RE.test(name)) continue;
+    // A free town gondola, a ski-school-only carpet or a tubing lift turning
+    // says nothing about public skiing (Telluride read "1 of 17 open" from its
+    // town gondola for two weeks before opening): keep them out of the counts.
+    if (isPublicSkiLift(name)) lifts[name] = state;
+    else excludedLifts[name] = state;
+  }
 
   let stats = statsFromLifts(lifts);
   const raw = liftsBlock.stats && typeof liftsBlock.stats === "object" ? (liftsBlock.stats as Record<string, unknown>) : null;
-  if (raw) {
+  // The provider's own counts include every row it lists, so they are only
+  // used when nothing was left out of the map.
+  if (raw && Object.keys(excludedLifts).length === 0) {
     const open = asCount(raw.open);
     const hold = asCount(raw.hold);
     const scheduled = asCount(raw.scheduled);
@@ -135,6 +150,7 @@ export function parseLiftieResort(doc: unknown, fetchedAt: Date): LiftieReport |
     observedAt,
     timestamped: liftsMs != null,
     lifts,
+    excludedLifts,
     stats,
     openingDate: opening,
   };
@@ -233,7 +249,14 @@ export function operatorStatusRow(resortId: string, report: LiftieReport, fetche
     opening_date: report.openingDate,
     source_url: report.sourceUrl,
     verified: false,
-    payload: { lifts: report.lifts, stats: report.stats, timestamped: report.timestamped, liftieName: report.name, ...(via ? { via } : {}) },
+    payload: {
+      lifts: report.lifts,
+      ...(Object.keys(report.excludedLifts ?? {}).length ? { excludedLifts: report.excludedLifts } : {}),
+      stats: report.stats,
+      timestamped: report.timestamped,
+      liftieName: report.name,
+      ...(via ? { via } : {}),
+    },
   };
 }
 

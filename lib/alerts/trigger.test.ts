@@ -309,6 +309,8 @@ test("opening day: one email per opted-in subscriber, logged as kind=opening, ne
       if (url.includes("/alert_destinations")) return new Response("[]");
       const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
       if (url.includes("/snow_reports?")) return json([{ updated_at: new Date().toISOString() }]);
+      // Before migration 038: the verified_open probe is a missing column, so the cron falls back to confirmed_open.
+      if (url.includes("/resort_openings?") && url.includes("verified_open=eq.")) return json({ code: "42703", message: "column resort_openings.verified_open does not exist" }, 400);
       if (url.includes("/resort_openings?")) {
         assert.ok(url.includes(`confirmed_open=eq.${today}`), "probes today's confirmed openings only");
         return json([
@@ -398,6 +400,8 @@ test("opening day: a season the lift feed already started, or an opening email e
       if (url.includes("/alert_destinations")) return new Response("[]");
       const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
       if (url.includes("/snow_reports?")) return json([{ updated_at: new Date().toISOString() }]);
+      // Before migration 038: the verified_open probe is a missing column, so the cron falls back to confirmed_open.
+      if (url.includes("/resort_openings?") && url.includes("verified_open=eq.")) return json({ code: "42703", message: "column resort_openings.verified_open does not exist" }, 400);
       if (url.includes("/resort_openings?")) {
         assert.ok(url.includes("feed_open"), "reads feed_open with the confirmed date");
         return json([
@@ -428,6 +432,62 @@ test("opening day: a season the lift feed already started, or an opening email e
     assert.deepEqual((await response.json()).openings, { resortsOpening: 1, attempted: 0, sent: 0, failed: 0, logFailures: 0 });
     assert.deepEqual(sent, []);
     assert.equal(posts, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    setEmailClientForTests(null);
+    restoreEnv();
+  }
+});
+
+test("opening day, migration 038: only a resort verified today is mailed; a confirmed date alone mails nobody", async () => {
+  const restoreEnv = withTriggerEnv();
+  const originalFetch = globalThis.fetch;
+  const { GET } = await import("../../app/api/alerts/trigger/route");
+  const today = new Date().toISOString().slice(0, 10);
+  const logRows: Array<Record<string, unknown>> = [];
+  try {
+    const sent = captureMail();
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes("/powder_alert_runs")) return new Response(JSON.stringify([{ id: "run-1" }]));
+      if (url.includes("/alert_destinations")) return new Response("[]");
+      const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
+      if (url.includes("/snow_reports?")) return json([{ updated_at: new Date().toISOString() }]);
+      if (url.includes("/resort_openings?")) {
+        // 038 exists: the cron asks for today's VERIFIED openings, never for confirmed dates.
+        assert.ok(url.includes(`verified_open=eq.${today}`), "probes today's verified openings");
+        assert.ok(!url.includes("confirmed_open"), "a confirmed date is not a reason to mail");
+        // Whitewater on Dec 4 (confirmed date reached, opening postponed) has
+        // no verified_open, so the database never returns it here. Le Massif,
+        // a resort with no lift feed, was verified today by a day-of check.
+        return json([{ resort_id: "r-le-massif", verified_open: today, resorts: { name: "Le Massif", slug: "le-massif" } }]);
+      }
+      if (url.includes("/alert_preferences?") && url.includes("opening_day=is.true")) {
+        assert.ok(!url.includes("r-whitewater"), "no subscriber of an unverified resort is looked up");
+        const ann = { id: "s-ann", email: "ann@example.com", manage_token: "tok-ann" };
+        return json([{ subscriber_id: "s-ann", resort_id: "r-le-massif", alert_subscribers: ann }]);
+      }
+      if (url.includes("/alert_preferences?")) return json([]);
+      if (url.includes("/cams?")) return json([]);
+      if (url.includes("/powder_alert_log")) {
+        if (init?.method === "POST") {
+          logRows.push(...(JSON.parse(String(init.body)) as Array<Record<string, unknown>>));
+          return json([]);
+        }
+        return json(logRows.map(({ subscriber_id, resort_id }) => ({ subscriber_id, resort_id })));
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    };
+    const first = await GET(authed());
+    assert.equal(first.status, 200);
+    assert.deepEqual((await first.json()).openings, { resortsOpening: 1, attempted: 1, sent: 1, failed: 0, logFailures: 0 });
+    assert.deepEqual(sent.map((m) => [m.to, m.subject]), [["ann@example.com", "Le Massif opens today — PeakCam"]]);
+    assert.deepEqual(logRows.map((r) => `${r.subscriber_id}:${r.resort_id}:${r.kind}`), ["s-ann:r-le-massif:opening"]);
+
+    // A second run the same day (or the feed-openings route) finds the log row and sends nothing more.
+    const second = await GET(authed());
+    assert.equal((await second.json()).openings.sent, 0);
+    assert.equal(sent.length, 1);
   } finally {
     globalThis.fetch = originalFetch;
     setEmailClientForTests(null);
@@ -539,6 +599,8 @@ test("opening day: a failed dedupe read sends nothing rather than risk a second 
       if (url.includes("/alert_destinations")) return new Response("[]");
       const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
       if (url.includes("/snow_reports?")) return json([{ updated_at: new Date().toISOString() }]);
+      // Before migration 038: the verified_open probe is a missing column, so the cron falls back to confirmed_open.
+      if (url.includes("/resort_openings?") && url.includes("verified_open=eq.")) return json({ code: "42703", message: "column resort_openings.verified_open does not exist" }, 400);
       if (url.includes("/resort_openings?")) return json([{ resort_id: "r-mammoth", resorts: { name: "Mammoth Mountain", slug: "mammoth" } }]);
       if (url.includes("/alert_preferences?") && url.includes("opening_day=is.true")) {
         return json([{ subscriber_id: "s-ann", resort_id: "r-mammoth", alert_subscribers: { id: "s-ann", email: "ann@example.com", manage_token: "tok-ann" } }]);
