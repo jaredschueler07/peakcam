@@ -232,7 +232,7 @@ value below zero. The site and the API call a checked row `live` at `0` unless `
 |---|---|---|
 | `youtube` | the watch page says playable, embeddable and live now | `youtube: stream ended`, `youtube: unavailable`, `youtube: login required`, `youtube: not embeddable`, `youtube: not a live stream` |
 | `image` | HTTP 2xx, the body starts with JPEG/PNG/GIF/WebP bytes (or is `image/*` and not markup), and `Last-Modified`, when sent, is at most 5 days old (`IMAGE_STALE_DAYS`) | `image: not an image (<content type>)`, `image: frame N days old`, or the HTTP/TLS error |
-| camstreamer `…/embed/<id>` | the YouTube stream the embed page currently serves is live | `camstreamer → youtube: …` |
+| camstreamer `…/embed/<id>` | the YouTube stream the embed page currently serves is live (outside an embed's published hours, see below) | `camstreamer → youtube: …` |
 | ipcamlive player | the provider's stream-state endpoint reports a stream | `ipcamlive: no stream` |
 | Brownrice player (`player.brownrice.com`, `liveN.brownrice.com`) | the snapshot `player.brownrice.com/snapshot/<stream>` is not the provider's "Invalid webcam name." page, and the player page answers below 400 | `brownrice: invalid webcam name`, or the HTTP/TLS error |
 | WetMet UID iframe | the player returns a valid HLS playlist on an approved host | Playlist HTTP 404 or 410 means no stream. Apply the seasonal rule. Skip writes for redirects, timeouts and unrecognized responses. |
@@ -256,6 +256,21 @@ value below zero. The site and the API call a checked row `live` at `0` unless `
   A dead YouTube id counts in any season because the id never returns. A restarted stream gets a new one.
   The site and `/api/v1/status` count a failed seasonal probe as offline until a successful
   probe. The 90% live-ratio threshold may therefore report degraded coverage in summer.
+- **Published stream hours.** Some operators stream only part of the day and publish the hours.
+  `PUBLISHED_STREAM_HOURS` in the script lists them per camstreamer embed, with the operator's
+  page and the date it was read (today: Sunrise Park Base and Peak, 06:30–18:30
+  `America/Phoenix`, November to April). Outside those hours a camstreamer `stream ended` is
+  recorded but not counted, and leaves `last_probe_ok` as it was, **only** when the served stream ended at the most recent scheduled
+  close (within 20 minutes; the first 15 minutes after opening still count as closed). A stream
+  that stopped mid-day, a skipped day, a removed/private/unembeddable stream, a missing end
+  time, a month not listed and any check inside the hours all count as before. The job's
+  schedule is unchanged: 06:00 Central is 05:00 in Arizona in winter and 04:00 under daylight
+  saving time, which is why the daily run only ever saw Sunrise Base's ended overnight stream
+  and disabled it (2026-12-13..15) though it streamed every day. Limitation: an uncounted check
+  never recovers an auto-disabled row, and the daily run is always outside these hours, so a
+  row disabled this way stays off until someone re-enables it (setting `last_probe_ok` to null too, or `camLive()` keeps it hidden) or an in-hours run sees it live.
+  To add an embed: read the operator's own page, confirm on the channel that streams end at the
+  stated close, and add an entry with its `source`.
 - **Why (2026-11-20).** oEmbed answers 200 for any video that still exists, so 92 of 264 active
   YouTube rows were ended streams shown as live; 21 active image rows had a frame between 10
   days and 11 months old; three returned an HTML page with status 200.
