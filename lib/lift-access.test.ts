@@ -33,7 +33,7 @@ test("lifts the public cannot ride to ski are restricted", () => {
 });
 
 test("carpets and conveyors are public but beginner lifts", () => {
-  for (const name of ["Chipmunk Carpet", "Adult Magic Carpet", "Beginner Area Lifts", "Discovery Conveyor", "Sunkid", "Ski School Carpet", "#13 Public Magic Carpet"]) {
+  for (const name of ["Chipmunk Carpet", "Adult Magic Carpet", "Beginner Area Lifts", "Discovery Conveyor", "Sunkid", "Ski School Carpet", "#12 Ski School Magic Carpet", "Ski and Ride School Carpet", "#13 Public Magic Carpet"]) {
     assert.equal(classifyLift(name), "beginner", name);
     assert.equal(isPublicSkiLift(name), true, name);
   }
@@ -50,7 +50,11 @@ test("ski lifts with look-alike words stay ski lifts", () => {
     "Cloudsplitter Gondola",
     "Pine Marten",
     "Skyliner Express",
-    "Mid-Station Ski School",
+    "Schoolhouse Lift",
+    "Schoolyard Express 17",
+    "Soli Parks Tow",
+    "TELUS Park Chair",
+    "Strawberry Park Express",
     "Silver Queen Gondola",
   ]) {
     assert.equal(classifyLift(name), "skiing", name);
@@ -74,4 +78,30 @@ test("publicLiftCounts counts public ski lifts only and names what it left out",
   });
   assert.equal(publicLiftCounts(null), null);
   assert.equal(publicLiftCounts({}), null);
+});
+
+test("ski-school learning lifts and non-lift status lines never count as public skiing", () => {
+  // Keystone's "Mid-Station Ski School" is a learning carpet at the ski-school area (Vail's 2016 release lists
+  // "Mid-Station Carpet" among beginner learning areas); its status page gives no public-access note, so it is
+  // left out rather than counted. Bogus Basin and China Peak list routes and placeholders beside their lifts.
+  for (const name of [
+    "Mid-Station Ski School",
+    "Ski & Ride School",
+    "Thunder Gulch Carpet (Ski/Ride School Only)",
+    "Uphill Access Routes",
+    "Uphill at The Ski Bowl",
+    "Terrain Parks",
+    "South Quad - Bike Park",
+    "*",
+    "Tubing Hill Not Available This Season",
+  ]) {
+    assert.equal(classifyLift(name), "restricted", name);
+  }
+  // Keystone, 2026-11-20: the ski-school carpet alone is not public skiing.
+  assert.deepEqual(publicLiftCounts({ "Mid-Station Ski School": "open", "River Run Gondola": "closed" }), {
+    open: 0,
+    skiingOpen: 0,
+    total: 1,
+    excluded: ["Mid-Station Ski School"],
+  });
 });

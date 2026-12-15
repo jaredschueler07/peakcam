@@ -83,10 +83,19 @@ test("toVerifiedOpening (migration 038): a person-verified first public day, nev
   assert.throws(() => toVerifiedOpening({ ...row, verified_open: "2026-12-16" }, "2026-12-15"), /whitewater: verified_open 2026-12-16 is after today/);
   assert.throws(() => toVerifiedOpening({ ...row, verified_open: "12/11/2026" }, "2026-12-15"), /whitewater: verified_open/);
   assert.throws(() => toVerifiedOpening({ ...row, closing_date: "2026-04-04", verified_open: "2026-12-11" }, "2026-12-15"), /after its closing_date/);
+  // A person's check: a first day by default, open-by when the first day is not known.
+  assert.equal(v.verified_open_basis, "first_day");
+  assert.equal(v.verified_open_source, "day_of_check");
+  const by = toVerifiedOpening({ ...row, slug: "nakiska", verified_open: "2026-11-21", verified_open_basis: "open_by" }, "2026-12-15");
+  assert.equal(by.verified_open_basis, "open_by");
+  assert.match(by.verified_open_evidence, /first day unknown/);
+  assert.throws(() => toVerifiedOpening({ ...row, verified_open: "2026-12-11", verified_open_basis: "announced" }, "2026-12-15"), /must be first_day or open_by/);
 });
 
 test("a CSV line's verified_open never reaches the bulk upsert, so an empty cell cannot erase a feed-verified day", () => {
   const record = toOpeningRecord("resort-uuid", { slug: "telluride", season: "2026-27", projected_open: "", confirmed_open: "2026-12-11", closing_date: "", source_url: "", notes: "", verified_open: "" });
   assert.equal("verified_open" in record, false);
   assert.equal("verified_open_evidence" in record, false);
+  assert.equal("verified_open_basis" in record, false);
+  assert.equal("verified_open_source" in record, false);
 });

@@ -140,6 +140,50 @@ test("carpets alone are not public skiing; ski-school-only and tubing lifts are 
   if (!v.ok) assert.match(v.reason, /only carpets or conveyors open/);
 });
 
+// ── Beaver Creek, Nov 2026: lifts before the projection go to a person ──
+// operator_status, read-only: Nov 23 a 24–25 of 25 glitch for an hour; Nov 24
+// 4 of 25 from 10:35 to 13:35 MT; nothing Nov 25–27; Nov 28 four chairs from
+// 09:35 MT, the opening day @beavercreek posted that day. No public date on file.
+
+const BEAVER_LIFTS = ["Snowflake", "Bibber Bahn", "Haymeadow Express", "Centennial Express: Chair 6"];
+const beaverDay = (day: string, clocks: string[], open: string[]) => {
+  const all = Object.fromEntries([...BEAVER_LIFTS, ...Array.from({ length: 21 }, (_, i) => `Lift ${i + 5}`)].map((l) => [l, "closed"]));
+  return [named(mt(day, "07:05"), all), ...clocks.map((c) => named(mt(day, c), { ...all, ...Object.fromEntries(open.map((l) => [l, "open"])) }))];
+};
+const BEAVER_ROW = row({ projected_open: "2026-11-28" });
+
+test("Beaver Creek, Nov 24: four lifts four days before the projection go to review, not open", () => {
+  const v = verify(beaverDay("2026-11-24", ["10:35", "11:05", "11:35", "12:05", "12:35", "13:05", "13:35"], BEAVER_LIFTS), mt("2026-11-24", "16:00"), BEAVER_ROW);
+  assert.equal(v.ok, false);
+  if (v.ok) return;
+  assert.match(v.reason, /before the projection 2026-11-28/);
+  assert.equal(v.review?.day, "2026-11-24");
+});
+
+test("Beaver Creek, Nov 23: a near-full count before the projection is dropped as a glitch, with no review", () => {
+  const glitch = beaverDay("2026-11-23", ["14:05", "14:35", "15:05"], [...BEAVER_LIFTS, ...Array.from({ length: 20 }, (_, i) => `Lift ${i + 5}`)]);
+  glitch.push(...beaverDay("2026-11-23", ["15:35"], []).slice(1));
+  const v = verify(glitch, mt("2026-11-23", "16:00"), BEAVER_ROW);
+  assert.equal(v.ok, false);
+  if (v.ok) return;
+  assert.equal(v.review, undefined);
+});
+
+test("Beaver Creek, Nov 28: four chairs on the projected day verify the opening", () => {
+  const v = verify(beaverDay("2026-11-28", ["09:35", "10:05", "10:35", "11:05", "11:35", "12:05"], BEAVER_LIFTS), mt("2026-11-28", "13:00"), BEAVER_ROW);
+  assert.ok(v.ok, !v.ok ? v.reason : "");
+  assert.equal(v.opening.day, "2026-11-28");
+  assert.equal(v.opening.noPublicDate, true);
+});
+
+test("Keystone: the Mid-Station Ski School lift alone is not public skiing", () => {
+  const lifts = { "Mid-Station Ski School": "open", "River Run Gondola": "closed", "Montezuma Express Lift": "closed" };
+  const readings = ["07:30", "09:00", "10:00", "11:00", "12:00", "13:00"].map((c) => named(mt("2026-10-29", c), lifts));
+  assert.equal(readings[1].publicOpen, 0);
+  const v = verify(readings, mt("2026-10-29", "14:00"), row({ projected_open: "2026-10-31", confirmed_open: "2026-10-30" }));
+  assert.equal(v.ok, false);
+});
+
 test("a day already verified is never moved", () => {
   const readings = tellurideDay("2026-12-12", ["Village Express", "Lift 4"]);
   const v = verify(readings, mt("2026-12-12", "15:30"), row({ confirmed_open: "2026-12-11", verified_open: "2026-12-11" }));
@@ -314,12 +358,36 @@ const RESORT = (over: Partial<FeedOpeningMailResort> = {}): FeedOpeningMailResor
 
 test("only the verified day is mailed: Blue Mountain on Dec 10 after the day-of check, never on the announced date alone", () => {
   const now = new Date("2026-12-10T15:00:00Z"); // 10:00 Toronto
-  const checked = verifiedOpeningMailVerdict({ resort_id: "r", season: "2026-27", verified_open: "2026-12-10", resorts: RESORT() }, now);
+  const DAY_OF = { verified_open_basis: "first_day", verified_open_source: "day_of_check" } as const;
+  const checked = verifiedOpeningMailVerdict({ resort_id: "r", season: "2026-27", verified_open: "2026-12-10", ...DAY_OF, resorts: RESORT() }, now);
   assert.equal(checked.mail, true);
   const unchecked = verifiedOpeningMailVerdict({ resort_id: "r", season: "2026-27", verified_open: null, resorts: RESORT() }, now);
   assert.equal(unchecked.mail, false);
-  const late = verifiedOpeningMailVerdict({ resort_id: "r", season: "2026-27", verified_open: "2026-12-10", resorts: RESORT() }, new Date("2026-12-11T15:00:00Z"));
+  const late = verifiedOpeningMailVerdict({ resort_id: "r", season: "2026-27", verified_open: "2026-12-10", ...DAY_OF, resorts: RESORT() }, new Date("2026-12-11T15:00:00Z"));
   assert.equal(late.mail, false, "a day found afterwards mails nobody");
-  const south = verifiedOpeningMailVerdict({ resort_id: "r", season: "2026-27", verified_open: "2026-12-10", resorts: RESORT({ lat: -33, lng: -70, state: null, country: "CL" }) }, now);
+  const south = verifiedOpeningMailVerdict({ resort_id: "r", season: "2026-27", verified_open: "2026-12-10", ...DAY_OF, resorts: RESORT({ lat: -33, lng: -70, state: null, country: "CL" }) }, now);
   assert.equal(south.mail, false);
+  // The same day written by the migration 038 backfill, or as an open-by day, mails nobody even on that day.
+  for (const over of [{ verified_open_source: "backfill" }, { verified_open_basis: "open_by" }, { verified_open_basis: null }] as const) {
+    const v = verifiedOpeningMailVerdict({ resort_id: "r", season: "2026-27", verified_open: "2026-12-10", ...DAY_OF, ...over, resorts: RESORT() }, now);
+    assert.equal(v.mail, false, JSON.stringify(over));
+  }
+});
+
+// ── Open by a later day (first day unknown): Nakiska ─────────
+
+test("an open-by day reads open from that day but is never shown as the first day, and never as an opening today", () => {
+  // Nakiska: announced Nov 7; a dated public report shows lifts spinning by Nov 21; its first public day is not on record.
+  const nakiska = v038({ confirmed_open: "2026-11-07", verified_open: "2026-11-21", verified_open_basis: "open_by", verified_open_source: "backfill" });
+  const s = deriveSeasonState({ opening: nakiska, hemisphere: "north", localDate: "2026-12-15", operator: null, now: new Date("2026-12-15T18:00:00Z") });
+  assert.equal(s.operatingStatus, "OPEN");
+  assert.equal(s.basis, "verified_open");
+  assert.equal(s.openedOn, null, "the first day is not known, so no first day is claimed");
+  assert.equal(s.openedBy, "2026-11-21");
+  assert.equal(isOpeningToday(nakiska, "2026-11-21"), false, "an open-by day is not an opening day");
+
+  // The same day stored as an exact first day keeps openedOn.
+  const exact = deriveSeasonState({ opening: { ...nakiska, verified_open_basis: "first_day" }, hemisphere: "north", localDate: "2026-12-15", operator: null, now: new Date("2026-12-15T18:00:00Z") });
+  assert.equal(exact.openedOn, "2026-11-21");
+  assert.equal(exact.openedBy, null);
 });

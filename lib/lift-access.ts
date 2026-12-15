@@ -43,7 +43,15 @@ const TRANSPORT_RES: readonly RegExp[] = [
 /** Lifts the public cannot ride to ski. */
 const RESTRICTED_RES: readonly RegExp[] = [
   /\b(ski|ride|ski\s*\/\s*ride|snowsports?|snow sports?)\s+school\s+only\b/i, // "Wonder Carpet (Ski School Only)"
+  // A ski-school lift named for the school, "only" or not ("Mid-Station Ski School", Keystone): its status page
+  // doesn't say the public may ride it, so it never counts as public skiing. A named carpet or conveyor
+  // ("Ski School Carpet") stays a beginner lift, which never verifies an opening either. Not "Schoolhouse Lift".
+  /\b(ski|ride|snowsports?|snow sports?)(\s*(\/|&|and)\s*ride)?\s+school\b(?!.*\b(carpet|conveyor)s?\b)/i,
   /\blessons?\s+only\b/i,
+  /\buphill\b/i, // "Uphill Access Routes" (Bogus Basin): skinning routes, not a lift
+  /^\s*terrain parks?\s*$/i, // Bogus Basin's park status line, not a lift ("Soli Parks Tow" stays a lift)
+  /\bbike park\b/i, // "South Quad - Bike Park": summer
+  /^[^\p{L}\p{N}]*$/u, // a name with no letters or digits ("*", China Peak)
   /\b(staff|employee|admin)\b/i, // "Admin Carpet 1"
   // Tubing, not Mt. Bachelor's "Lava Tube" chair.
   /\btubing\b|\btube\s+(park|lift)\b/i, // "Tubing Carpet", "Tube Park Lift", "Bubly Tube Park", "Tube Lift"
