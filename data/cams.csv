@@ -356,14 +356,14 @@ burke-mountain,Cam 2,3267,iframe,https://rtsp.me/embed/Ne77N52Z/,,true
 purgatory,Base,,iframe,https://vauth.command.verkada.com/__v/purgatory/embed/html/ba02eb1a-bb47-47ca-8e92-49477b96ce64/,,false
 purgatory,Express Summit,,iframe,https://player.brownrice.com/embed/purgatoryparadise,,true
 purgatory,Village Plaza,,iframe,https://player.brownrice.com/embed/purgatoryplaza,,true
-mountain-high,Upper Chisholm,,youtube,https://www.youtube.com/embed/zrvEvsMoS4U,zrvEvsMoS4U,false
-mountain-high,Borderline,,youtube,https://www.youtube.com/embed/KDYnfJzQrQA,KDYnfJzQrQA,false
-mountain-high,West Base,,youtube,https://www.youtube.com/embed/YcQT1a6K1Mo,YcQT1a6K1Mo,false
-mountain-high,Playground,,youtube,https://www.youtube.com/embed/Xgn7yx8t0bM,Xgn7yx8t0bM,false
-mountain-high,WSC Bullwheel,,youtube,https://www.youtube.com/embed/tthdjwzt-PA,tthdjwzt-PA,false
-mountain-high,Yeti's Snowplay,,youtube,https://www.youtube.com/embed/zD-yUTSBUeY,zD-yUTSBUeY,false
-mountain-high,East Summit,,youtube,https://www.youtube.com/embed/r13CcUjD6nY,r13CcUjD6nY,false
-mountain-high,North Lodge,,youtube,https://www.youtube.com/embed/M1moemQxJNU,M1moemQxJNU,false
+mountain-high,Upper Chisholm,,youtube,https://www.youtube.com/embed/LNYP-xJQRvE,LNYP-xJQRvE,true
+mountain-high,Borderline,,youtube,https://www.youtube.com/embed/4Y52R7M_aH0,4Y52R7M_aH0,true
+mountain-high,West Base,,youtube,https://www.youtube.com/embed/wERYKNSUFAA,wERYKNSUFAA,true
+mountain-high,Playground,,youtube,https://www.youtube.com/embed/JK043cFSnXA,JK043cFSnXA,true
+mountain-high,WSC Bullwheel,,youtube,https://www.youtube.com/embed/58cTDjhnqBk,58cTDjhnqBk,true
+mountain-high,Yeti's Snowplay,,youtube,https://www.youtube.com/embed/xSqlQHSc6hA,xSqlQHSc6hA,true
+mountain-high,East Summit,,youtube,https://www.youtube.com/embed/z52GD2J2IA0,z52GD2J2IA0,true
+mountain-high,North Lodge,,youtube,https://www.youtube.com/embed/OicMR8by9XQ,OicMR8by9XQ,true
 powderhorn,Cam 1,,image,https://img.hdrelay.com/camera/6376ac116db11e6bbdca2564/snapshot,,true
 powderhorn,Cam 2,,image,https://img.hdrelay.com/camera/635ff7a4ec60cc4e98eca6ea/snapshot,,true
 powderhorn,Cam 3,,image,https://img.hdrelay.com/camera/635ff973ec60cc4e98eca6ec/snapshot,,true
@@ -560,7 +560,7 @@ steamboat,Steamboat Square Cam,6900,youtube,https://www.youtube.com/embed/2UJDLW
 steamboat,Steamboat Gondola Cam,6900,youtube,https://www.youtube.com/embed/oKKj_upaoCI,oKKj_upaoCI,true,base,Steamboat Resort,https://www.alterramtnco.com/terms-of-use/
 steamboat,Christie Peak Express & Wild Blue Gondola Cam,6900,youtube,https://www.youtube.com/embed/nfTQNv3jdSQ,nfTQNv3jdSQ,true,base,Steamboat Resort,https://www.alterramtnco.com/terms-of-use/
 steamboat,Four Points Cam,9716,youtube,https://www.youtube.com/embed/Zf21nwFUyUs,Zf21nwFUyUs,true,mid,Steamboat Resort,https://www.alterramtnco.com/terms-of-use/
-arizona-snowbowl,Arizona Gondola Camera,9500,youtube,https://www.youtube.com/embed/WkWctaDP-LE,WkWctaDP-LE,true,,Arizona Snowbowl,https://www.snowbowl.ski/website-terms-of-use/
+arizona-snowbowl,Arizona Gondola Camera,9500,youtube,https://www.youtube.com/embed/PF7oFF3_qTE,PF7oFF3_qTE,true,,Arizona Snowbowl,https://www.snowbowl.ski/website-terms-of-use/
 arizona-snowbowl,Grand Canyon Express Camera,9300,youtube,https://www.youtube.com/embed/sJn7eqgqXno,sJn7eqgqXno,false,,Arizona Snowbowl,https://www.snowbowl.ski/website-terms-of-use/
 arizona-snowbowl,"Hart Prairie, Aspen, Big & Little Spruce Camera",9300,youtube,https://www.youtube.com/embed/_qduVakNToY,_qduVakNToY,false,,Arizona Snowbowl,https://www.snowbowl.ski/website-terms-of-use/
 hunter,Hunter East,,iframe,https://player.brownrice.com/embed/hunternorthside,,true,,Hunter Mountain,https://www.huntermtn.com/policies?tc_1=4
@@ -1026,8 +1026,8 @@ big-white,Gem Lake Top,7290,image,https://www.bigwhite.com/sites/default/files/g
 big-white,Gem Lake Bottom,4957,image,https://www.bigwhite.com/sites/default/files/westridge_505.jpg,,true,,Big White Ski Resort,
 big-white,Happy Valley,5470,image,https://www.bigwhite.com/sites/default/files/happyvalley_505.jpg,,true,,Big White Ski Resort,
 big-white,Tube Park,5470,image,https://www.bigwhite.com/sites/default/files/tubepark_502.jpg,,true,,Big White Ski Resort,
-calabogie-peaks,Mountain View Cam,,youtube,https://www.youtube.com/embed/wmQorM-H_48,wmQorM-H_48,true,,Calabogie Peaks Resort,
-calabogie-peaks,Calabogie Peaks Resort Cam,,youtube,https://www.youtube.com/embed/qSsxoxLOObs,qSsxoxLOObs,true,,Calabogie Peaks Resort,
+calabogie-peaks,Mountain View Cam,,youtube,https://www.youtube.com/embed/eERczQdXbaM,eERczQdXbaM,true,,Calabogie Peaks Resort,
+calabogie-peaks,Calabogie Peaks Resort Cam,,youtube,https://www.youtube.com/embed/ze5KdRCa8yY,ze5KdRCa8yY,true,,Calabogie Peaks Resort,
 magic-mountain,Magic Mountain Live Webcam,,youtube,https://www.youtube.com/embed/BO4v8sDQPRs,BO4v8sDQPRs,true,,Magic Mountain Ski Area,
 nordic-valley,Nordic Valley Webcam,,youtube,https://www.youtube.com/embed/a_75PFulDyg,a_75PFulDyg,true,,Nordic Valley Resort,
 schuss-mountain,Yellow Lift,,youtube,https://www.youtube.com/embed/rn0Am8wAqow,rn0Am8wAqow,true,,Shanty Creek Resort,
