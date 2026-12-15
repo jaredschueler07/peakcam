@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { readAllPages } from "@/lib/paged-read";
 import { unstable_cache } from "next/cache";
+import { cache } from "react";
 import type { Resort, Cam, SnowReport, ResortWithData, LiveConditions, SnowQuality, ComfortLevel, UserCondition, PowderProbability, PowderProbabilityForecast, PowderProbabilityWindow, ResortStationJoined, StationObservation, StationRole, StationRow, OperatorStatusRow, OperatorRecentReading, ResortScoreRow } from "./types";
 import { openingStatus, type ResortOpening } from "./openings";
 import { localDay, resortTimeZone } from "./resort-timezone";
@@ -255,7 +256,7 @@ export function getAllResorts(): Promise<ResortWithData[]> {
  * throws instead of returning `null`, so callers can tell "doesn't exist"
  * (real 404) apart from "couldn't check" (should fail closed, not 404).
  */
-export async function getResortBySlug(slug: string): Promise<ResortWithData | null> {
+async function fetchResortBySlug(slug: string): Promise<ResortWithData | null> {
   const { data: resort, error: resortError } = await supabase
     .from("resorts")
     .select("*")
@@ -289,6 +290,21 @@ export async function getResortBySlug(slug: string): Promise<ResortWithData | nu
     cams: withResolvedCamNames<Cam>(camResult.data ?? []),
   };
 }
+
+/**
+ * `fetchResortBySlug`, memoized for one server render with React `cache()`.
+ *
+ * Every resort page route calls this from `generateMetadata` and again from
+ * the page body. Without the memo each ISR regeneration ran the same three
+ * PostgREST reads (resorts, latest_snow_reports, cams) twice: 42.6k / 42.8k /
+ * 42.4k reads from Vercel on an ordinary day (Dec 13 2026), and 2,976 each in
+ * the six minutes of the Dec 14 04:00 UTC crawler sweep. The memo lives for
+ * one request only, so it changes no freshness: every regeneration still
+ * reads the database, and the pages' `revalidate` windows are untouched.
+ * Outside a React server render (route handlers, scripts) `cache()` calls
+ * straight through.
+ */
+export const getResortBySlug = cache(fetchResortBySlug);
 
 /**
  * The three outcomes of resolving a slug, kept distinct on purpose.
