@@ -20,7 +20,7 @@ import {
   type OpeningPreference,
   type OpeningTodayResort,
 } from "@/lib/alerts/opening-day";
-import { cronOpeningsToMail, seasonLogStart } from "@/lib/alerts/feed-opening-email";
+import { MAILABLE_VERIFIED_FILTER, cronOpeningsToMail, isMailableVerifiedRow, seasonLogStart } from "@/lib/alerts/feed-opening-email";
 import { formatOpeningDate } from "@/lib/openings";
 import type { WeatherPeriod } from "@/lib/types";
 import { SITE_URL } from "@/lib/site";
@@ -261,6 +261,9 @@ async function runFreshnessCheck(): Promise<FreshnessSummary> {
 interface OpeningRow {
   resort_id: string;
   feed_open?: string | null;
+  verified_open?: string | null;
+  verified_open_basis?: string | null;
+  verified_open_source?: string | null;
   resorts: { name: string; slug: string } | null;
 }
 
@@ -282,15 +285,31 @@ async function runOpeningDayAlerts(today: string): Promise<OpeningsSummary> {
     //    feed_open (migration 037) is read so a season the lift feed already
     //    started is not announced again; before 037 is applied the select
     //    falls back to the old columns.
+    //    Once migration 038 exists, the day that counts is verified_open:
+    //    a resort whose first public lift day was verified today (by the lift
+    //    feed, a day-of check or the openings seed) is mailed, and a confirmed
+    //    date alone mails nobody. The feed-openings route mails the same rows
+    //    later in the day; the season-wide log keeps it to one email.
+    let verifiedMode = true;
+    //    Only a first day seen that day by the feed or a person is mailed
+    //    (MAILABLE_VERIFIED_FILTER): migration 038's backfill and an
+    //    open-by day never are, so nothing goes out retroactively.
     let openingsResp = await serviceFetch(
-      `/resort_openings?confirmed_open=eq.${today}&select=resort_id,feed_open,resorts(name,slug)`
+      `/resort_openings?verified_open=eq.${today}${MAILABLE_VERIFIED_FILTER}` +
+        `&select=resort_id,verified_open,verified_open_basis,verified_open_source,resorts(name,slug)`
     );
+    if (openingsResp.status === 400) {
+      verifiedMode = false;
+      openingsResp = await serviceFetch(
+        `/resort_openings?confirmed_open=eq.${today}&select=resort_id,feed_open,resorts(name,slug)`
+      );
+    }
     if (openingsResp.status === 400) {
       openingsResp = await serviceFetch(`/resort_openings?confirmed_open=eq.${today}&select=resort_id,resorts(name,slug)`);
     }
     if (!openingsResp.ok) return fail("openings_query_failed");
     const openingRows: OpeningRow[] = await openingsResp.json();
-    const opening = cronOpeningsToMail(openingRows, today).filter((row) => row.resorts !== null);
+    const opening = (verifiedMode ? openingRows.filter(isMailableVerifiedRow) : cronOpeningsToMail(openingRows, today)).filter((row) => row.resorts !== null);
     summary.resortsOpening = opening.length;
     if (opening.length === 0) return finish();
 

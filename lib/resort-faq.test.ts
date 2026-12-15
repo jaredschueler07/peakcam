@@ -313,3 +313,9 @@ test("waterYearDayLabel counts from Oct 1", () => {
   assert.equal(waterYearDayLabel(93), "Jan 1");
   assert.equal(waterYearDayLabel(180), "Mar 29");
 });
+
+test("an open-by verified day is answered as open by that day, never as the first day", () => {
+  const ask = (opening: ResortOpening) => Object.fromEntries(buildResortFaqPage(resort(), NOW, { opening }).map((f) => [f.question, f.answer]))["When does Alta Ski Area open for the 2026–27 season?"];
+  const answer = ask({ ...OPENING, confirmed_open: "2026-11-07", verified_open: "2026-11-21", verified_open_basis: "open_by", verified_open_source: "backfill" } as ResortOpening);
+  assert.equal(answer, "Alta Ski Area is open for the 2026–27 season: public skiing was verified by Saturday, November 21, 2026. The first day of the season is not confirmed.");
+});

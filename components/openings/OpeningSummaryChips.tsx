@@ -23,9 +23,16 @@ export function OpeningSummaryChips<R extends OpeningResort>({ summary }: { summ
         open
       </li>
       <li className={`${chip} border-ink bg-cream-50 text-ink`}>
-        <span className="font-mono text-base leading-none">{summary.confirmed - summary.open}</span>
+        <span className="font-mono text-base leading-none">{summary.confirmed - summary.open - summary.confirmedUnverified}</span>
         confirmed ahead
       </li>
+      {/* Migration 038: a confirmed date that has passed without public skiing being verified is neither open nor ahead. */}
+      {summary.confirmedUnverified > 0 && (
+        <li className={`${chip} border-ink bg-cream-50 text-ink`}>
+          <span className="font-mono text-base leading-none">{summary.confirmedUnverified}</span>
+          past date, not verified
+        </li>
+      )}
       {next && (
         <li className={`${chip} border-ink bg-cream-50 text-ink`}>
           <span className="font-normal text-bark">Next to open</span>

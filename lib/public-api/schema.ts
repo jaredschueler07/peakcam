@@ -28,7 +28,7 @@ import { CONDITIONS_SCHEMA_VERSION, CONDITION_FIELD_NAMES, FIELD_SOURCES, FRESHN
 import { SOURCE_KINDS } from "@/lib/provenance";
 import { PCT_OF_NORMAL_MAX, PCT_OF_NORMAL_MIN, PCT_OF_NORMAL_MIN_SWE_IN, SNOW_PCT_OF_NORMAL_STATUSES, type SnowPctOfNormalStatus } from "@/lib/resort-copy";
 
-export const PUBLIC_API_VERSION = "1.4.0";
+export const PUBLIC_API_VERSION = "1.5.0";
 
 /** Everything zod knows about is registered here so openapi.ts can emit $refs by id. */
 export const publicApiRegistry = z.registry<{ id: string; description?: string }>();
@@ -169,20 +169,28 @@ export const SeasonBasisSchema = z.enum(SEASON_BASES);
 export const SeasonSchema = z
   .object({
     status: SeasonStatusSchema.describe(
-      "Has the season started. `open`: a resort-confirmed opening date has passed, the operator's lift feed showed a sustained lift day earlier this season (`statusBasis: feed_open`, the day in `openedOn`), today's lift feed shows lifts running (`statusBasis: operator_feed`), or a Southern-hemisphere season is still inside its closing date. `closed`: before a confirmed opening date or after a closing date. `unknown`: PeakCam has only a projection (still ahead, or passed without confirmation: see `projectionPassed`) or no date and no lift feed on file. For a resort with no opening date on file the status reflects today's lift feed alone (`operator_feed`): it reads `open` on a day the feed shows lifts running and can read `unknown` again on a day its lifts do not run. An open season can still be closed today: read `operatingStatus`.",
+      "Has the season started. `open`: a resort-confirmed opening date has passed, the operator's lift feed showed a sustained lift day earlier this season (`statusBasis: feed_open`, the day in `openedOn`), today's lift feed shows lifts running (`statusBasis: operator_feed`), or a Southern-hemisphere season is still inside its closing date. `closed`: before a confirmed opening date or after a closing date. `unknown`: PeakCam has only a projection (still ahead, or passed without confirmation: see `projectionPassed`), a confirmed date that has passed without public skiing being verified (see `openingUnverified`), or no date and no lift feed on file. A projected or confirmed date alone never reads `open` once verification is on file: the season starts on the day public skiing was verified (`statusBasis: verified_open`). For a resort with no opening date on file the status reflects today's lift feed alone (`operator_feed`): it reads `open` on a day the feed shows lifts running and can read `unknown` again on a day its lifts do not run. An open season can still be closed today: read `operatingStatus`.",
     ),
     operatingStatus: ResortStatusSchema.optional().describe(
       "Is the resort running today: the same derivation as `data.status.value` on `/resorts/{slug}/conditions`, evaluated when this document was built. `OPEN`: a fresh operator feed shows lifts open (or scheduled, once the season has started), or the season has started (a resort-confirmed opening date has passed, or the lift feed showed a sustained lift day earlier this season, or the only date on file is a published closing date still ahead) with no closing date behind it. `CLOSED_TODAY`: inside the season, the feed shows every lift closed. `PRE_SEASON`: a confirmed or projected opening date is still ahead. `OFF_SEASON`: the closing date has passed. `UNKNOWN`: nothing usable on file, including a projected date that has passed without confirmation. `status` is read off it (`OPEN` and `CLOSED_TODAY` are an open season), so the two never disagree.",
     ),
     statusBasis: SeasonBasisSchema.optional().describe(
-      "What `status` rests on. `operator_feed`: today's lift feed alone, where the dates on file do not say the season has started (no date on file, an opening date still ahead, a projection that has passed without confirmation, or a closing date already behind). `feed_open`: a sustained lift day the feed showed earlier this season. `confirmed_date`: the resort's confirmed opening date (passed: open; ahead: closed). `closing_date`: a published closing date (in season: open; passed: closed). `projected_date`: only a projection is on file. `none`: nothing on file.",
+      "What `status` rests on. `operator_feed`: today's lift feed alone, where the dates on file do not say the season has started (no date on file, an opening date still ahead, a projection that has passed without confirmation, or a closing date already behind). `verified_open`: the day public skiing was verified (lift feed or day-of check), in `openedOn`, or in `openedBy` when only a later day was verified and the first day is not known. `feed_open`: a sustained lift day the feed showed earlier this season. `confirmed_date`: the resort's confirmed opening date (ahead: closed; passed: open, or `unknown` with `openingUnverified` once verification is on file). `closing_date`: a published closing date (in season: open; passed: closed). `projected_date`: only a projection is on file. `none`: nothing on file.",
     ),
     openedOn: z
       .string()
       .nullable()
       .optional()
       .describe("YYYY-MM-DD the season started, when the dates on file say it has: the earlier of the confirmed opening date and the first day the lift feed showed a sustained lift day. Null when the season has not started, and when only today's lift feed says open (`statusBasis: operator_feed`)."),
+    openedBy: z
+      .string()
+      .optional()
+      .describe("YYYY-MM-DD by which public skiing was verified when the first day of the season is not known (`statusBasis: verified_open`, `openedOn` null): the resort was open by this day at the latest. Absent otherwise."),
     projectionPassed: z.boolean().optional().describe("True when the only date on file is a projection that has passed without confirmation from the resort or a lift-feed reading; `status` is then `unknown` and `openDate` still carries the projection."),
+    openingUnverified: z
+      .boolean()
+      .optional()
+      .describe("True when a resort-confirmed opening date has passed but public skiing has not been verified by the lift feed or a day-of check (openings get postponed); `status` is then `unknown`, `statusBasis` `confirmed_date`, and `openDate` still carries the confirmed date. Absent otherwise."),
     openDate: z.string().nullable().describe("YYYY-MM-DD opening date for the current season, confirmed or projected."),
     openDateKind: z.enum(["confirmed", "projected"]).nullable().describe("Whether `openDate` was announced by the resort or is a third-party projection."),
     closingDate: z.string().nullable().describe("YYYY-MM-DD; mainly Southern-hemisphere rows."),

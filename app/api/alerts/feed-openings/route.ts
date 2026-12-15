@@ -7,10 +7,15 @@ import {
   type OpeningTodayResort,
 } from "@/lib/alerts/opening-day";
 import {
+  MAILABLE_VERIFIED_FILTER,
   feedOpeningMailVerdict,
   feedOpeningQueryDays,
   seasonLogStart,
+  verifiedOpeningMailVerdict,
+  type FeedOpeningMailResort,
   type FeedOpeningMailRow,
+  type FeedOpeningMailVerdict,
+  type VerifiedOpeningMailRow,
 } from "@/lib/alerts/feed-opening-email";
 import { inList, serviceFetch } from "@/lib/alerts/service-fetch";
 import { CURRENT_SEASON, formatOpeningDate } from "@/lib/openings";
@@ -26,6 +31,11 @@ import { CURRENT_SEASON, formatOpeningDate } from "@/lib/openings";
 // (subscriber, resort, day, kind, …) lets exactly one insert win, and only
 // the winner sends. A failed send removes its claim so a later call that
 // same day can try again.
+//
+// Migration 038: once resort_openings has verified_open, this route mails on
+// that column alone (verifiedOpeningMailVerdict) — the day public skiing was
+// verified — and feed_open is no longer read. Before 038 is applied the
+// verified_open query fails with 400 and the route falls back to feed_open.
 
 export const maxDuration = 60;
 
@@ -84,19 +94,30 @@ async function run(now: Date): Promise<{ status: number; body: Summary }> {
   const done = (status = errors.size ? 500 : 200) => ({ status, body: errors.size ? { ...summary, errors: [...errors] } : summary });
 
   const { from, to } = feedOpeningQueryDays(now);
-  const rowsResp = await serviceFetch(
-    `/resort_openings?season=eq.${CURRENT_SEASON}&feed_open=gte.${from}&feed_open=lte.${to}` +
-      `&select=resort_id,season,confirmed_open,feed_open,resorts(name,slug,state,country,lat,lng)`,
+  const resortCols = "resorts(name,slug,state,country,lat,lng)";
+  let rowsResp = await serviceFetch(
+    `/resort_openings?season=eq.${CURRENT_SEASON}&verified_open=gte.${from}&verified_open=lte.${to}${MAILABLE_VERIFIED_FILTER}` +
+      `&select=resort_id,season,verified_open,verified_open_basis,verified_open_source,${resortCols}`,
   );
+  let mode: "verified" | "feed" = "verified";
+  if (rowsResp.status === 400) {
+    // verified_open not there yet (migration 038 not applied): the feed_open path.
+    mode = "feed";
+    rowsResp = await serviceFetch(
+      `/resort_openings?season=eq.${CURRENT_SEASON}&feed_open=gte.${from}&feed_open=lte.${to}` +
+        `&select=resort_id,season,confirmed_open,feed_open,${resortCols}`,
+    );
+  }
   if (!rowsResp.ok) {
     errors.add("openings_query_failed");
     return done();
   }
-  const rows: FeedOpeningMailRow[] = await rowsResp.json();
-  const mailable: Array<FeedOpeningMailRow & { resorts: NonNullable<FeedOpeningMailRow["resorts"]>; feed_open: string }> = [];
+  const rows: Array<FeedOpeningMailRow & VerifiedOpeningMailRow> = await rowsResp.json();
+  const mailable: Array<{ resort_id: string; resorts: FeedOpeningMailResort; day: string }> = [];
   for (const row of rows) {
-    const verdict = feedOpeningMailVerdict(row, now);
-    if (verdict.mail && row.resorts && row.feed_open) mailable.push({ ...row, resorts: row.resorts, feed_open: row.feed_open });
+    const verdict: FeedOpeningMailVerdict = mode === "verified" ? verifiedOpeningMailVerdict(row, now) : feedOpeningMailVerdict(row, now);
+    const day = mode === "verified" ? row.verified_open : row.feed_open;
+    if (verdict.mail && row.resorts && day) mailable.push({ resort_id: row.resort_id, resorts: row.resorts, day });
     else if (!verdict.mail) summary.skipped[row.resorts?.slug ?? row.resort_id] = verdict.reason;
   }
   summary.resortsOpening = mailable.length;
@@ -121,7 +142,7 @@ async function run(now: Date): Promise<{ status: number; body: Summary }> {
   const camCount = new Map<string, number>();
   for (const cam of camRows) camCount.set(cam.resort_id, (camCount.get(cam.resort_id) ?? 0) + 1);
 
-  const dayById = new Map(mailable.map((r) => [r.resort_id, r.feed_open]));
+  const dayById = new Map(mailable.map((r) => [r.resort_id, r.day]));
   const openings: OpeningTodayResort[] = mailable.map((r) => ({
     resort_id: r.resort_id,
     name: r.resorts.name,
@@ -137,7 +158,7 @@ async function run(now: Date): Promise<{ status: number; body: Summary }> {
     const won = plan.resorts.filter((_, i) => claims[i] !== null);
     const claimIds = claims.filter((id): id is string => id !== null);
     if (!won.length) continue;
-    // Every mailable resort's feed_open is its local today; label with the first won resort's.
+    // Every mailable resort's opening day is its local today; label with the first won resort's.
     const firstWon = plan.resortIds[claims.findIndex((id) => id !== null)];
     const dateLabel = formatOpeningDate(dayById.get(firstWon)!, "long");
     try {
