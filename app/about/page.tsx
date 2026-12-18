@@ -117,7 +117,7 @@ export default function About() {
               Privacy Policy
             </h2>
 
-            <p className="text-bark text-sm mt-2">Last updated: September 2026</p>
+            <p className="text-bark text-sm mt-2">Last updated: December 2026</p>
 
             <p className="mt-4">
               Short version: you can use almost all of PeakCam without telling
@@ -133,6 +133,14 @@ export default function About() {
               account. Accounts are handled by Supabase Auth; if you make one,
               your favorites and dashboard layouts are stored against it so they
               follow you between devices.
+            </p>
+
+            <p className="mt-4">
+              <span className="text-ink font-medium">Google sign-in.</span>{" "}
+              When you sign in with Google, PeakCam receives your email address,
+              name and profile picture through Supabase Auth. We use your email
+              address to identify your account and show your name and picture on
+              your account page. You can also sign in with email.
             </p>
 
             <p className="mt-4">
