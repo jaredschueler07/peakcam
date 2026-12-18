@@ -18,6 +18,14 @@ test("the Google button renders the official mark, the label and an or-divider",
   assert.doesNotMatch(html, /type="submit"/, "must never submit the email form");
 });
 
+test("Google sign-in explains Supabase and opens PeakCam policies without leaving the form", () => {
+  const html = renderToStaticMarkup(createElement(GoogleSignInButton, {}));
+  assert.match(html, /PeakCam uses Supabase for Google sign-in/);
+  for (const section of ["privacy", "terms"]) {
+    assert.match(html, new RegExp(`<a href="/about#${section}"[^>]*target="_blank"[^>]*rel="noopener noreferrer"`));
+  }
+});
+
 test("busy and disabled states lock the button", () => {
   const busy = renderToStaticMarkup(createElement(GoogleSignInButton, { busy: true }));
   assert.match(busy, /disabled=""/);
