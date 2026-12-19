@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import type { OperatorStatusRow } from "@/lib/types";
 import { notFound } from "next/navigation";
-import { getResortBySlug, getAllResortSlugs, getAllResorts, getLiveConditions, getUserConditions, getResortElevationIndex, getResortOpenings, getResortCamTimeline, getStationNormalsSummary, getResortStationsIndex, getLatestOperatorStatusIndex, getResortTimelapses, getLatestScoresIndex, getResortScoreHistory } from "@/lib/supabase";
+import { getLiveConditions, getUserConditions } from "@/lib/user-conditions/public-reports";
+import { getResortBySlug, getAllResortSlugs, getAllResorts, getResortElevationIndex, getResortOpenings, getResortCamTimeline, getStationNormalsSummary, getResortStationsIndex, getLatestOperatorStatusIndex, getResortTimelapses, getLatestScoresIndex, getResortScoreHistory } from "@/lib/supabase";
 import { buildScoreDocument } from "@/lib/public-api/score";
 import { loadHeadlineScores } from "@/lib/headline-scores";
 import { SCORE_HISTORY_DAYS } from "@/lib/score";

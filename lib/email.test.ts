@@ -256,7 +256,6 @@ function camInput(): CamReportEmailInput {
   return {
     reportId: "r1",
     createdAt: "2026-08-01T00:00:00Z",
-    sessionId: "session-abcdef123456",
     reason: "broken",
     resort_link_dead: false,
     suggested_url: null,

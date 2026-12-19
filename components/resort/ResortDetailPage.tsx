@@ -9,7 +9,7 @@ import { Heart } from "lucide-react";
 import { ConditionBadge, HeadlineBadge } from "@/components/ui/Badge";
 import { headlineRating, type HeadlineScoreInput } from "@/lib/headline-rating";
 import { SNOW_SCORE_LABEL } from "@/lib/rating-labels";
-import type { ResortWithData, WeatherPeriod, LiveConditions, Cam, UserCondition, ForecastPeriod, HourlyWeather } from "@/lib/types";
+import type { ResortWithData, WeatherPeriod, LiveConditions, Cam, PublicUserCondition, ForecastPeriod, HourlyWeather } from "@/lib/types";
 import { CamCaption, CamPlayer } from "@/components/cam/CamPlayer";
 import { CamLightbox } from "@/components/cam/CamLightbox";
 import { ConditionsHero } from "@/components/resort/ConditionsHero";
@@ -58,7 +58,7 @@ interface Props {
   forecastStrip?: ForecastStripData | null;
   hourlyData?: HourlyWeather[] | null;
   liveConditions?: LiveConditions | null;
-  userConditions?: UserCondition[];
+  userConditions?: PublicUserCondition[];
   /** Server-computed neighbours + hub links (app/resorts/[slug]/page.tsx); omitted → no block. */
   nearby?: NearbyResortsData | null;
   /** Dated, source-labelled first sentence under the H1 (lib/quotable.ts); omitted → none. */

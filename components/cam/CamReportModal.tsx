@@ -1,7 +1,7 @@
 // components/cam/CamReportModal.tsx
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Modal } from "@/components/ui/Modal";
 import type { Cam, CamReportReason } from "@/lib/types";
 import { camDisplayName } from "@/lib/cam-name";
@@ -12,37 +12,6 @@ interface Props {
   onClose: () => void;
   onSubmitted: () => void;
   onAlreadyReported: () => void;
-}
-
-const SESSION_KEY = "peakcam_session";
-
-const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-// Matches the secure-context fallback pattern from ConditionVoter.
-function getOrCreateSessionId(): string {
-  if (typeof window === "undefined") return "";
-  let id: string | null = null;
-  try {
-    id = window.localStorage.getItem(SESSION_KEY);
-  } catch {
-    id = null;
-  }
-  if (id && UUID_RE.test(id)) return id;
-  id =
-    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-          const r = (Math.random() * 16) | 0;
-          const v = c === "x" ? r : (r & 0x3) | 0x8;
-          return v.toString(16);
-        });
-  try {
-    window.localStorage.setItem(SESSION_KEY, id);
-  } catch {
-    /* ignore */
-  }
-  return id;
 }
 
 const REASONS: { value: CamReportReason; label: string }[] = [
@@ -63,15 +32,10 @@ export function CamReportModal({
   const [suggestedUrl, setSuggestedUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sessionId, setSessionId] = useState("");
-
-  useEffect(() => {
-    setSessionId(getOrCreateSessionId());
-  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!reason || !sessionId) return;
+    if (!reason) return;
     setSubmitting(true);
     setError(null);
 
@@ -81,7 +45,6 @@ export function CamReportModal({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           cam_id: cam.id,
-          session_id: sessionId,
           reason,
           resort_link_dead: resortLinkDead,
           suggested_url: suggestedUrl.trim() || null,

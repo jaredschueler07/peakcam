@@ -312,16 +312,6 @@ export interface SnotelNormal {
 export type SnowQuality = "powder" | "packed" | "crud" | "ice" | "spring";
 export type ComfortLevel = "warm" | "perfect" | "cold" | "freezing";
 
-export interface ConditionVote {
-  id: string;
-  resort_id: string;
-  session_id: string;
-  snow_quality: SnowQuality | null;
-  comfort: ComfortLevel | null;
-  comment: string | null;
-  created_at: string;
-}
-
 export interface LiveConditions {
   resort_id: string;
   top_snow_quality: SnowQuality | null;
@@ -345,16 +335,13 @@ export type UserVisibility = "clear" | "foggy" | "whiteout";
 export type UserWind = "calm" | "breezy" | "gusty" | "high";
 export type UserTrailConditions = "groomed" | "ungroomed" | "moguls" | "variable";
 
-export interface UserCondition {
+export interface PublicUserCondition {
   id: string;
-  resort_id: string;
-  user_id: string;
   snow_quality: UserSnowQuality;
   visibility: UserVisibility;
   wind: UserWind;
   trail_conditions: UserTrailConditions;
   notes: string | null;
-  is_flagged: boolean;
   /** Prod column is `created_at` (migration 004 said `submitted_at`; see 019). */
   created_at: string;
 }

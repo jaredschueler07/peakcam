@@ -2,7 +2,7 @@
 //
 // Fire-and-forget notification email for a new cam report.
 //
-// - Per-submission email (no batching).
+// - The admission RPC permits at most one notification per camera per hour.
 // - Rollup subject when a cam has ≥ 2 prior reports in 24h (so this is the 3rd+).
 // - In-process volume guard: if > 20 reports land in any 10-minute rolling
 //   window across all cams, pause email sending for the next hour. DB is
@@ -40,7 +40,6 @@ const REASON_LABEL: Record<CamReportReason, string> = {
 export interface CamReportEmailInput {
   reportId: string;
   createdAt: string;
-  sessionId: string;
   reason: CamReportReason;
   resort_link_dead: boolean;
   suggested_url: string | null;
@@ -81,7 +80,7 @@ function buildBody(input: CamReportEmailInput): string {
     `Resort: ${input.resort.name} · ${input.resort.state}`,
     `Embed:  ${input.cam.embed_type} · ${input.cam.youtube_id || input.cam.embed_url || "(no url)"}`,
     "",
-    `Session: ${input.sessionId.slice(0, 8)}… · ${input.createdAt} · ${input.priorReportsIn7d} report(s) in last 7d`,
+    `Reported: ${input.createdAt} · ${input.priorReportsIn7d} report(s) in last 7d`,
     `Supabase: https://supabase.com/dashboard/project/${SUPABASE_PROJECT}/editor?table=cam_reports&filter=cam_id:eq:${input.cam.id}`,
   ];
   return lines.join("\n");

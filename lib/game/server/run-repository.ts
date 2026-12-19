@@ -10,14 +10,9 @@
  * unique-violation mapping live in one file that can be re-read against the
  * migration.
  *
- * Reads and writes use different clients on purpose:
- *   - {@link createRunWriter} takes the **service-role** client. Migration 015
- *     defines no client INSERT policy, so this is the only path that can write
- *     a run, and it must never be handed a user-scoped client.
- *   - {@link createLeaderboardReader} takes an anon or cookie-bound client and
- *     leans on RLS, which already limits SELECT to accepted rows (plus the
- *     caller's own rejected ones — hence the explicit `accepted` filter on
- *     every query).
+ * Migration 039 reserves raw rows for the service role. Both read paths
+ * filter accepted runs explicitly. The leaderboard handler exposes only
+ * schema-approved fields, and only the ghost handler serves replay bytes.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -190,8 +185,7 @@ export function createLeaderboardReader(client: SupabaseClient): LeaderboardRead
         .select(
           "id, mode, trail_id, time_ms, score, physics_version, course_version, user_id, display_name, finished_at, ghost_keyframes",
         )
-        // RLS also lets a signed-in caller see their own rejected rows, so the
-        // accepted filter is stated rather than assumed.
+        // Service role bypasses RLS, including for rejected runs.
         .eq("accepted", true)
         .eq("resort_id", query.resortId)
         .eq("mode", query.mode)

@@ -9,11 +9,8 @@ import { resortMorning } from "../ranked-conditions";
  * bump makes older times incomparable, and mixing them would silently rank a
  * player against a mountain that no longer exists.
  *
- * Every row leaves through `publicLeaderboardRowSchema`. Migration 015 warns
- * that RLS exposes whole rows to anyone who can see them — `validation_metrics`,
- * `run_nonce`, `rejection_code`, `user_id` and all — so the projection is the
- * actual API boundary, and parsing (not casting) is what keeps a widened
- * `select` from widening the response.
+ * Migration 039 closes direct access. Every row returned by the privileged
+ * reader must pass through publicLeaderboardRowSchema before it leaves the API.
  *
  * ## Caching
  *

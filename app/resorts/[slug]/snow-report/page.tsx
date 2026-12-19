@@ -1,4 +1,5 @@
 import { serializeJsonLd } from "@/lib/json-ld";
+import { getUserConditions } from "@/lib/user-conditions/public-reports";
 import type { Metadata } from "next";
 import type { OperatorStatusRow } from "@/lib/types";
 import Link from "next/link";
@@ -12,7 +13,6 @@ import {
   getResortOpenings,
   getResortStationsIndex,
   getSnowpackHistory,
-  getUserConditions,
 } from "@/lib/supabase";
 import { resortConditionsView } from "@/lib/public-api/conditions";
 import { projectionPassed } from "@/lib/conditions-contract";

@@ -8,8 +8,7 @@
  *
  * Rejected runs are invisible here. They exist for anti-cheat telemetry, and
  * `LeaderboardReader.acceptedGhost` filters on `accepted` in the query rather
- * than trusting RLS to do it — a signed-in caller's own rejected rows are
- * readable under the second policy in migration 015.
+ * than trusting RLS because the service role bypasses it.
  *
  * A run's ghost never changes once written, so responses are immutable and
  * cached for a year. The `ETag` is the stored `ghost_sha256`, which makes a

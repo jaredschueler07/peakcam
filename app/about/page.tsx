@@ -157,10 +157,12 @@ export default function About() {
 
             <p className="mt-4">
               <span className="text-ink font-medium">Reports you submit.</span>{" "}
-              When you report a broken cam we store a salted, daily-rotating hash
-              of your IP address for abuse prevention — not the IP address
-              itself. Condition votes are anonymous, keyed to a random ID kept in
-              your browser&apos;s local storage.
+              For broken camera reports and quick condition votes, we use a
+              signed cookie that lasts one day and a daily hash of your IP
+              address to limit repeat submissions. We don&apos;t save your IP
+              address with the report. If you submit a detailed conditions
+              report while signed in, we store it with your account. Your
+              selections, notes and report time can appear publicly.
             </p>
 
             <p className="mt-4">
