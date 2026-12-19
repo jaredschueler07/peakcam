@@ -22,7 +22,7 @@ import {
 
 const VAIL: ResortRow = {
   slug: "vail", name: "Vail Mountain", state: "CO", country: "US", region: "Colorado Rockies", lat: 39.64, lng: -106.37,
-  website_url: "https://www.vail.com", snotel_station_id: "842:CO:SNTL", runs_total: 278, lifts_total: 32, skiable_acres: "5317",
+  snotel_station_id: "842:CO:SNTL", runs_total: 278, lifts_total: 32, skiable_acres: "5317",
   vertical_ft: 3450, annual_snowfall_in: 354, longest_run_mi: 4, elevation_base_ft: 8120, elevation_summit_ft: 11570,
   passes: ["epic"], description: null, description_source: null,
 };
@@ -116,4 +116,24 @@ test("parseArgs and the CSV source lookup", () => {
   assert.equal(urls.get("vail"), "https://www.vail.com/a");
   assert.equal(urls.has("alta"), false);
   assert.ok(BANNED_PHRASES.includes("world-class"));
+});
+
+test("descriptions cannot include markup or terminal control characters", () => {
+  for (const fragment of ["</script>", "<em>snow</em>", "\u001b", "\u202e"]) {
+    assert.equal(validateDescription(GOOD + fragment, VAIL, SOURCE).ok, false);
+  }
+});
+
+test("operator sources come from the curated HTTPS URL and stop at redirects", async (t) => {
+  const urls = sourceUrlsFromCsv("slug,source_url\nalta,http://example.org\nvail,https://example.org/about\nother,https://example.org:8080\nthird,https://user@example.org\n");
+  assert.deepEqual([...urls], [["vail", "https://example.org/about"]]);
+  const { publicHttps } = await import("../lib/public-https");
+  const { fetchSource } = await import("./generate-descriptions");
+  const transport = t.mock.method(publicHttps, "request", async (_url: URL, _init: Parameters<typeof publicHttps.request>[1]) => {
+    return { status: 302, type: "text/html", text: "<p>" + SOURCE + "</p>" };
+  });
+  assert.equal(await fetchSource(null), "");
+  assert.equal(await fetchSource(urls.get("vail")!), "");
+  assert.equal(transport.mock.callCount(), 1);
+  assert.equal(transport.mock.calls[0].arguments[1].maxBytes, 1_000_000);
 });

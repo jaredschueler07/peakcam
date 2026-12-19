@@ -39,7 +39,8 @@ import { assignStations, type AssignedStation, type Candidate, MAX_STATION_DISTA
 import { haversineKm, ageMinutes, type StationMeta, type StationObservation } from "../lib/stations/types.js";
 import { STATION_SOURCES } from "../lib/stations/index.js";
 import { fetchSnotelObservation, normalizeTriplet } from "../lib/stations/snotel.js";
-import { fetchNwsLatestObservation, fetchNwsStationsByState, fetchNwsStationsForPoint, nearestStations } from "../lib/stations/nws-observations.js";
+import { fetchNwsLatestObservation, fetchNwsStationsByState, fetchNwsStationsForPoint } from "../lib/stations/nws-server.js";
+import { nearestStations } from "../lib/stations/nws-observations.js";
 import { GHCND_INVENTORY_URL, GHCND_STATIONS_URL, fetchGhcnObservation, nearestGhcnStations, parseGhcndInventory, parseGhcndStations, type GhcnStation } from "../lib/stations/ghcn.js";
 import { bcAswsObservation, fetchBcAswsElements, fetchBcAswsStations, nearestBcAswsStations, type AswsElementMaps, type BcAswsStation } from "../lib/stations/bc-asws.js";
 import { fetchEcccObservations } from "../lib/stations/eccc.js";

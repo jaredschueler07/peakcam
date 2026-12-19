@@ -1,3 +1,4 @@
+import { serializeJsonLd } from "@/lib/json-ld";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { RATING_RULE_COPY, RATING_THRESHOLDS } from "@/lib/conditions-engine";
@@ -63,7 +64,7 @@ export default function MethodologyPage() {
     <main id="main-content" className="bg-cream-50 min-h-screen">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(articleLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(articleLd) }}
       />
       <article className="max-w-3xl mx-auto px-6 py-16 text-[15.5px] leading-relaxed text-ink">
         <p className="font-mono font-bold text-[11px] text-bark uppercase tracking-[0.18em] mb-3">

@@ -7,6 +7,9 @@ import { fetchSnotelObservation, normalizeTriplet, parseAwdbDaily, snotelObserva
 import {
   fetchNwsLatestObservation,
   fetchNwsStationsByState,
+  fetchNwsStationsForPoint,
+} from "./nws-server";
+import {
   nearestStations,
   nwsStationKind,
   parseNwsObservation,
@@ -317,4 +320,12 @@ test("eccc: minutely rows are skipped; the request filters them server-side and 
   const near = await fetchEcccObservations(WHISTLER, { fetchImpl: impl, radiusKm: 25 });
   assert.equal(near.length, 3);
   assert.ok(near[0].distanceKm <= near[1].distanceKm);
+});
+
+test("nws: station discovery rejects links outside the NWS API", async () => {
+  const { impl, calls } = fakeFetch([
+    ["/points/", { properties: { observationStations: "https://example.org/stations" } }],
+  ]);
+  await assert.rejects(fetchNwsStationsForPoint(ALTA, { fetchImpl: impl }), /Invalid NWS/);
+  assert.equal(calls.length, 1);
 });
