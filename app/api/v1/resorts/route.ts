@@ -15,8 +15,8 @@ import { serializeResortList } from "@/lib/public-api/serialize";
 // Vercel edge caches function responses on s-maxage) and by the Data Cache
 // behind loadPublicApiCatalog(); a MISS costs one in-memory serialisation.
 
-export async function GET(request?: Request): Promise<Response> {
-  const sort = request ? new URL(request.url).searchParams.get("sort") : null;
+export async function GET(request: Request): Promise<Response> {
+  const sort = new URL(request.url).searchParams.get("sort");
   if (sort != null && sort !== "name" && sort !== "score") return publicError(400, "invalid_sort", "sort must be `name` or `score`.");
   const catalog = await loadPublicApiCatalog();
   const body = serializeResortList(catalog.resorts, { now: catalog.now, openings: catalog.openings, operators: catalog.operatorStatus ?? null, scores: catalog.scores ?? null, sort: sort === "score" ? "score" : "name" });
