@@ -35,6 +35,12 @@ export function GoogleSignInButton({ onClick, disabled = false, busy = false }: 
         <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white"><GoogleMark /></span>
         {busy ? "Opening Google…" : GOOGLE_BUTTON_LABEL}
       </button>
+      <p className="mt-2 text-center text-xs leading-5 text-bark">
+        PeakCam uses Supabase for Google sign-in.<br />
+        <a href="/about#privacy" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">Privacy policy<span className="sr-only"> (opens in a new tab)</span></a>
+        <span aria-hidden="true"> · </span>
+        <a href="/about#terms" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">Terms of service<span className="sr-only"> (opens in a new tab)</span></a>
+      </p>
       <p className="mt-4 flex items-center gap-3 text-xs font-bold uppercase tracking-wide text-bark">
         <span aria-hidden className="h-px flex-1 bg-bark/40" />
         or
