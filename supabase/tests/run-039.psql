@@ -1,0 +1,29 @@
+-- Only for a disposable empty PostgreSQL database under a local superuser.
+-- Run with psql -X -f supabase/tests/run-039.psql against that database.
+\set ON_ERROR_STOP on
+create role anon;
+create role authenticated;
+create role service_role bypassrls;
+create schema auth;
+create table auth.users(id uuid primary key);
+create function auth.uid() returns uuid as $$
+  select nullif(current_setting('request.jwt.claim.sub', true),'')::uuid
+$$ language sql stable;
+grant usage on schema auth to public;
+create table resorts(id uuid primary key);
+create table cams(id uuid primary key);
+alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
+\ir ../migrations/002_condition_votes.sql
+\ir ../migrations/004_user_conditions.sql
+\ir ../migrations/011_cam_reports.sql
+\ir ../migrations/015_drop_in_runs.sql
+\ir ../migrations/019_reconcile_user_conditions.sql
+insert into resorts values ('abcdabcd-0000-4000-8000-000000000001');
+insert into auth.users values ('abcdabcd-0000-4000-8000-000000000002');
+insert into cams values ('abcdabcd-0000-4000-8000-000000000004');
+insert into condition_votes(resort_id,session_id,snow_quality,created_at)
+values ('abcdabcd-0000-4000-8000-000000000001','old','ice',now()+interval '2 days');
+\ir ../migrations/039_report_admission_and_privacy.sql
+\ir ../migrations/039_report_admission_and_privacy.sql
+\ir 039_report_admission_and_privacy.sql

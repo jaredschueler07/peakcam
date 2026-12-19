@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import { SourceReading, emptyReading, ResortContext } from "../types";
-import { getUserConditions } from "../../supabase";
+import { getUserConditions } from "../../user-conditions/public-reports";
 import {
   computeUserScore,
   normalizeVisibility,

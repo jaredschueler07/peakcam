@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { 
   CloudSnow, 
   CheckCircle2, 
@@ -42,34 +42,6 @@ const comfortOptions: { value: ComfortLevel; label: string; icon: any }[] = [
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-function getSessionId(): string {
-  if (typeof window === "undefined") return "";
-  let id: string | null = null;
-  try {
-    id = localStorage.getItem("peakcam_session");
-  } catch {
-    id = null;
-  }
-  if (!id) {
-    // crypto.randomUUID() is only available in secure contexts (HTTPS or localhost).
-    // Fall back to a Math.random-based UUIDv4 for LAN IP testing — this is just
-    // an anonymous session id, no crypto guarantees required.
-    id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-      ? crypto.randomUUID()
-      : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-          const r = (Math.random() * 16) | 0;
-          const v = c === "x" ? r : (r & 0x3) | 0x8;
-          return v.toString(16);
-        });
-    try {
-      localStorage.setItem("peakcam_session", id);
-    } catch {
-      /* private browsing / disabled storage — keep in-memory session id */
-    }
-  }
-  return id;
-}
-
 function freshnessLabel(votes: number): string {
   if (votes >= 20) return "Very active";
   if (votes >= 10) return "Active";
@@ -92,19 +64,13 @@ export function ConditionVoter({ resortId, resortSlug, liveConditions }: Props) 
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sessionId, setSessionId] = useState("");
   // Each caption names its chip group; aria-pressed carries the selection,
   // which was colour-only before. The caption ids are fixed, not useId(): the
   // resort page loads this card with next/dynamic, where the server and the
   // browser generate different ids.
 
-  useEffect(() => {
-    setSessionId(getSessionId());
-  }, []);
-
   const handleSubmit = useCallback(async () => {
     if (!snow && !comfort) return;
-    if (!sessionId) return;
 
     setSubmitting(true);
     setError(null);
@@ -115,7 +81,6 @@ export function ConditionVoter({ resortId, resortSlug, liveConditions }: Props) 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           resort_id: resortId,
-          session_id: sessionId,
           snow_quality: snow,
           comfort,
         }),
@@ -142,7 +107,7 @@ export function ConditionVoter({ resortId, resortSlug, liveConditions }: Props) 
     } finally {
       setSubmitting(false);
     }
-  }, [snow, comfort, sessionId, resortId, resortSlug]);
+  }, [snow, comfort, resortId, resortSlug]);
 
   const hasSelection = snow !== null || comfort !== null;
 

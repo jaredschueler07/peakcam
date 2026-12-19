@@ -18,7 +18,7 @@ import {
   Split,
   Layers
 } from "lucide-react";
-import type { UserCondition, UserSnowQuality } from "@/lib/types";
+import type { PublicUserCondition, UserSnowQuality } from "@/lib/types";
 import { useForecastTime } from "@/lib/use-forecast-time";
 import { formatUtcDate, timeAgo } from "@/lib/format-date";
 
@@ -60,7 +60,7 @@ const trailLabels: Record<string, { label: string; icon: any }> = {
 // ── Component ────────────────────────────────────────────────
 
 interface Props {
-  conditions: UserCondition[];
+  conditions: PublicUserCondition[];
 }
 
 export function UserConditionsList({ conditions }: Props) {

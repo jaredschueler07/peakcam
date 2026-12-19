@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import { readAllPages } from "@/lib/paged-read";
 import { unstable_cache } from "next/cache";
 import { cache } from "react";
-import type { Resort, Cam, SnowReport, ResortWithData, LiveConditions, SnowQuality, ComfortLevel, UserCondition, PowderProbability, PowderProbabilityForecast, PowderProbabilityWindow, ResortStationJoined, StationObservation, StationRole, StationRow, OperatorStatusRow, OperatorRecentReading, ResortScoreRow } from "./types";
+import type { Resort, Cam, SnowReport, ResortWithData, PowderProbability, PowderProbabilityForecast, PowderProbabilityWindow, ResortStationJoined, StationObservation, StationRole, StationRow, OperatorStatusRow, OperatorRecentReading, ResortScoreRow } from "./types";
 import { openingStatus, type ResortOpening } from "./openings";
 import { localDay, resortTimeZone } from "./resort-timezone";
 import { EMPTY_SNOWPACK_DAYS, MODEL_STATION_ID, type SnowpackDayRef, type SnowpackDaysIndex } from "./provenance";
@@ -40,7 +40,7 @@ if (!supabaseUrl || !supabaseAnonKey) {
  */
 const IS_NEXT_BUILD =
   process.env.NEXT_PHASE === "phase-production-build" || process.env.npm_lifecycle_event === "build";
-const SUPABASE_FETCH_TIMEOUT_MS = IS_NEXT_BUILD ? 25_000 : 8_000;
+export const SUPABASE_FETCH_TIMEOUT_MS = IS_NEXT_BUILD ? 25_000 : 8_000;
 const RESORT_CATALOG_REVALIDATE_SECONDS = 60 * 60;
 // Stations refresh hourly on the mini; a 15-minute cache keeps "age" honest without a query per request.
 const PUBLIC_API_STATIONS_REVALIDATE_SECONDS = 15 * 60;
@@ -442,90 +442,6 @@ export async function getPowderProbabilities(resortId: string): Promise<PowderPr
     next72h: toPowderWindow(next),
     best7d: best ? toPowderWindow(best) : null,
   };
-}
-
-// ─────────────────────────────────────────────────────────────
-// User-Verified Conditions
-// ─────────────────────────────────────────────────────────────
-
-/** Fetch live crowd-sourced conditions for a resort (last 12 hours). */
-export async function getLiveConditions(resortId: string): Promise<LiveConditions | null> {
-  const { data, error } = await supabase
-    .from("resort_conditions_live")
-    .select("*")
-    .eq("resort_id", resortId)
-    .maybeSingle();
-
-  if (error) {
-    console.warn("[PeakCam] Could not fetch live conditions:", error.message);
-    return null;
-  }
-  return data;
-}
-
-/** Submit a condition vote (anonymous, session-based). */
-export async function submitConditionVote(
-  resortId: string,
-  sessionId: string,
-  snowQuality: SnowQuality | null,
-  comfort: ComfortLevel | null,
-  comment?: string
-): Promise<{ ok: boolean; code?: "rate_limited" | "unavailable"; error?: string }> {
-  // Rate limit: max 1 vote per resort per session per hour (fail closed on DB errors).
-  const { data: recent, error: recentError } = await supabase
-    .from("condition_votes")
-    .select("id")
-    .eq("resort_id", resortId)
-    .eq("session_id", sessionId)
-    .gte("created_at", new Date(Date.now() - 3600_000).toISOString())
-    .limit(1);
-
-  if (recentError) {
-    console.error("[PeakCam] condition_votes rate-limit read failed:", recentError.code);
-    return { ok: false, code: "unavailable", error: "Conditions voting is temporarily unavailable." };
-  }
-
-  if (recent && recent.length > 0) {
-    return { ok: false, code: "rate_limited", error: "You've already reported conditions here recently. Try again in an hour." };
-  }
-
-  const { error } = await supabase
-    .from("condition_votes")
-    .insert({
-      resort_id: resortId,
-      session_id: sessionId,
-      snow_quality: snowQuality,
-      comfort,
-      comment: comment?.slice(0, 280) ?? null,
-    });
-
-  if (error) {
-    console.error("[PeakCam] condition_votes insert failed:", error.code);
-    return { ok: false, code: "unavailable", error: "Could not save your conditions vote." };
-  }
-  return { ok: true };
-}
-
-// ─────────────────────────────────────────────────────────────
-// User Conditions Reports
-// ─────────────────────────────────────────────────────────────
-
-/** Fetch recent user-submitted conditions reports for a resort (last 48 hours, unflagged). */
-export async function getUserConditions(resortId: string, limit = 10): Promise<UserCondition[]> {
-  const { data, error } = await supabase
-    .from("user_conditions")
-    .select("*")
-    .eq("resort_id", resortId)
-    .eq("is_flagged", false)
-    .gte("created_at", new Date(Date.now() - 48 * 3600_000).toISOString())
-    .order("created_at", { ascending: false })
-    .limit(limit);
-
-  if (error) {
-    console.warn("[PeakCam] Could not fetch user conditions:", error.message);
-    return [];
-  }
-  return data ?? [];
 }
 
 // ─────────────────────────────────────────────────────────────

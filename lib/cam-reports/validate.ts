@@ -32,7 +32,6 @@ export function isSafePublicUrl(raw: unknown): raw is string {
 
 export interface ParsedCamReport {
   cam_id: string;
-  session_id: string;
   reason: CamReportReason;
   resort_link_dead: boolean;
   suggested_url: string | null;
@@ -50,9 +49,6 @@ export function parseCamReportBody(body: unknown): ParseResult {
 
   if (!isUuid(b.cam_id)) {
     return { ok: false, error: "cam_id must be a UUID" };
-  }
-  if (!isUuid(b.session_id)) {
-    return { ok: false, error: "session_id must be a UUID" };
   }
   if (
     typeof b.reason !== "string" ||
@@ -76,7 +72,6 @@ export function parseCamReportBody(body: unknown): ParseResult {
     ok: true,
     value: {
       cam_id: b.cam_id,
-      session_id: b.session_id,
       reason: b.reason as CamReportReason,
       resort_link_dead: b.resort_link_dead,
       suggested_url,

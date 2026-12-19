@@ -3,7 +3,7 @@
  * ───────────────────────────────────────────
  * The real dependencies the Drop In Route Handlers run with: the ticket
  * keyring from the environment, the caller's Supabase session, the
- * service-role writer, the anon reader, and the process-local rate limiters.
+ * service-role writer and reader, and the process-local rate limiters.
  *
  * Kept apart from the handlers so a unit test can import a handler without
  * dragging in `next/headers`, `@supabase/ssr`, or a demand for production
@@ -14,7 +14,6 @@
  */
 
 import { createSupabaseServerClient } from "@/lib/supabase-server";
-import { supabase as anonClient } from "@/lib/supabase";
 
 import { createSlidingWindowLimiter, type RateLimiter } from "../rate-limit";
 import { parseTicketKeyring, type TicketKeyring } from "../run-ticket";
@@ -70,7 +69,7 @@ export function runWriter(): RunWriter {
   return createRunWriter(createSupabaseAdminClient());
 }
 
-/** Anon reader; RLS already limits SELECT to accepted rows. */
+/** Migration 039 forbids direct client reads. The reader filters accepted runs. */
 export function leaderboardReader(): LeaderboardReader {
-  return createLeaderboardReader(anonClient);
+  return createLeaderboardReader(createSupabaseAdminClient());
 }

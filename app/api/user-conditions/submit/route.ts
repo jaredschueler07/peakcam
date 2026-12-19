@@ -4,11 +4,10 @@
 // Runs profanity check and sets is_flagged accordingly.
 // ─────────────────────────────────────────────────────────────
 
-import { createClient } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { containsProfanity } from "@/lib/profanity";
-import { hasRecentReport } from "@/lib/user-conditions/rate-limit";
+import { reportClient, unavailable } from "@/lib/user-conditions/report-server";
 import type { UserSnowQuality, UserVisibility, UserWind, UserTrailConditions } from "@/lib/types";
 
 const SNOW_QUALITY_VALUES: UserSnowQuality[] = ["powder", "packed", "crud", "ice", "spring"];
@@ -26,6 +25,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
+  if (!body || typeof body !== "object") return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   const { resort_id, snow_quality, visibility, wind, trail_conditions, notes } = body as {
     resort_id: unknown;
     snow_quality: unknown;
@@ -65,53 +65,22 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Authentication required" }, { status: 401 });
   }
 
-  // 4. Rate limit — max 1 report per resort per user per hour.
-  // Read with the service-role key, not the user's client: RLS hides
-  // is_flagged=true rows from the user, so an RLS-scoped check never sees a
-  // profanity-flagged report and lets a flagged user submit without limit.
-  // See lib/user-conditions/rate-limit.ts. The insert below stays RLS-scoped.
-  const rateLimited = await hasRecentReport({
-    supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
-    serviceKey: process.env.SUPABASE_SERVICE_ROLE_KEY,
-    resortId: resort_id,
-    userId: user.id,
+  // Admission includes flagged reports. Never retry with a less privileged
+  // client or bypass the transaction if the database is unavailable.
+  const writer = reportClient();
+  if (!writer) return unavailable();
+  const isFlagged = notesText ? containsProfanity(notesText) : false;
+  const { data, error } = await writer.rpc("record_user_condition", {
+    p_resort: resort_id, p_user: user.id, p_snow: snow_quality,
+    p_visibility: visibility, p_wind: wind, p_trail: trail_conditions,
+    p_notes: notesText, p_flagged: isFlagged,
   });
-
-  if (rateLimited) {
+  if (error || typeof data !== "boolean") return unavailable();
+  if (!data) {
     return NextResponse.json(
       { error: "You already submitted a report here recently. Try again in an hour." },
       { status: 429 }
     );
   }
-
-  // 5. Profanity check
-  const isFlagged = notesText ? containsProfanity(notesText) : false;
-
-  // 6. Insert via service-role after server-side profanity/rate checks when available
-  // (migration 035 restricts direct client inserts), falling back to RLS client in local setups.
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const writer =
-    supabaseUrl && serviceKey
-      ? createClient(supabaseUrl, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
-      : supabase;
-  const { error: insertError } = await writer
-    .from("user_conditions")
-    .insert({
-      resort_id,
-      user_id: user.id,
-      snow_quality,
-      visibility,
-      wind,
-      trail_conditions,
-      notes: notesText ?? null,
-      is_flagged: isFlagged,
-    });
-
-  if (insertError) {
-    console.error("[PeakCam] user_conditions insert error:", insertError.message);
-    return NextResponse.json({ error: "Failed to save report" }, { status: 500 });
-  }
-
   return NextResponse.json({ ok: true, flagged: isFlagged });
 }

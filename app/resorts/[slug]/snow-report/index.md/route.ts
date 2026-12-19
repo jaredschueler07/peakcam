@@ -1,9 +1,10 @@
+import { getUserConditions } from "@/lib/user-conditions/public-reports";
 import { findResort, isValidSlug, loadPublicApiCatalog, loadResortForecast, optionsFor } from "@/lib/public-api/data";
 import { PUBLIC_API_FORECAST_ATTRIBUTION } from "@/lib/public-api/headers";
 import { markdownPageHeaders, snowReportMarkdown } from "@/lib/public-api/markdown-page";
 import { resortConditionsView } from "@/lib/public-api/conditions";
 import { serializeResort } from "@/lib/public-api/serialize";
-import { getResortElevationFt, getSnowpackHistory, getUserConditions } from "@/lib/supabase";
+import { getResortElevationFt, getSnowpackHistory } from "@/lib/supabase";
 import { getWeatherForecast } from "@/lib/weather";
 import { getOpenMeteoForecast } from "@/lib/open-meteo";
 import { resortTabUrl } from "@/lib/resort-pages";
