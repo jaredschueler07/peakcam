@@ -1,3 +1,4 @@
+import { isManageToken } from "@/lib/alerts/capabilities";
 import { NextRequest, NextResponse } from "next/server";
 import { isTimeoutError, SERVICE_TIMEOUT, serviceFetch } from "@/lib/alerts/service-fetch";
 
@@ -5,8 +6,8 @@ import { isTimeoutError, SERVICE_TIMEOUT, serviceFetch } from "@/lib/alerts/serv
 // Removes the subscriber entirely (cascades to preferences + alert log)
 export async function DELETE(request: NextRequest) {
   const token = request.nextUrl.searchParams.get("token");
-  if (!token) {
-    return NextResponse.json({ error: "token is required" }, { status: 400 });
+  if (!token || !isManageToken(token)) {
+    return NextResponse.json({ error: "A management token is required" }, { status: 400 });
   }
 
   try {

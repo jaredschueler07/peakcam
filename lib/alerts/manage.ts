@@ -11,6 +11,7 @@
 // the subscriber's real alerts — an error page is the safer failure.
 // ─────────────────────────────────────────────────────────────
 
+import { isFeedToken, isManageToken, hashToken } from "./capabilities";
 import { SITE_URL } from "@/lib/site";
 import { listDestinations, type DestinationView } from "./destinations";
 import { inList, serviceFetch } from "./service-fetch";
@@ -20,6 +21,7 @@ export interface ManageSubscriber {
   id: string;
   email: string;
   created_at: string;
+  feedEnabled: boolean;
 }
 
 export interface ManagePreference {
@@ -50,15 +52,12 @@ export interface ManageState {
   resorts: ManageResort[];
   /** Webhooks (and, later, extra emails) this subscriber registered. Never carries secrets. */
   destinations: DestinationView[];
-  feeds: ManageFeeds;
+  feedEnabled: boolean;
 }
 
-/**
- * The per-subscriber feed URLs. They embed the manage_token — the same
- * capability the email links carry — so the page presents them with the
- * same care (copy on demand, no third-party embedding).
- */
+/** Only freshly issued read-only tokens can be turned into feed URLs. */
 export function feedUrlsFor(token: string): ManageFeeds {
+  if (!isFeedToken(token)) throw new Error("Invalid feed token");
   const base = `${SITE_URL}/alerts/feed/${encodeURIComponent(token)}`;
   return { atom: base, ics: `${base}?format=ics` };
 }
@@ -73,9 +72,22 @@ async function fetchRows<T>(path: string, what: string): Promise<T[]> {
 
 /** Resolves a manage_token to its subscriber, or null when no row matches. */
 export async function findSubscriberByToken(token: string): Promise<ManageSubscriber | null> {
-  const rows = await fetchRows<ManageSubscriber>(
-    `/alert_subscribers?manage_token=eq.${encodeURIComponent(token)}&select=id,email,created_at&limit=1`,
+  if (!isManageToken(token)) return null;
+  const rows = await fetchRows<Omit<ManageSubscriber, "feedEnabled"> & { feed_token_hash: string | null }>(
+    `/alert_subscribers?manage_token=eq.${encodeURIComponent(token)}&select=id,email,created_at,feed_token_hash&limit=1`,
     "subscriber"
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return { id: row.id, email: row.email, created_at: row.created_at, feedEnabled: !!row.feed_token_hash };
+}
+
+/** No mailbox or management secret is fetched to render an Atom/ICS feed. */
+export async function findFeedSubscriber(token: string) {
+  if (!isFeedToken(token)) return null;
+  const rows = await fetchRows<Pick<ManageSubscriber, "id" | "created_at">>(
+    `/alert_subscribers?feed_token_hash=eq.${hashToken(token)}&select=id,created_at&limit=1`,
+    "feed",
   );
   return rows[0] ?? null;
 }
@@ -99,7 +111,7 @@ export async function getManageState(token: string): Promise<ManageState | null>
     listDestinations(subscriber.id),
   ]);
 
-  return { subscriber, preferences, resorts, destinations, feeds: feedUrlsFor(token) };
+  return { subscriber, preferences, resorts, destinations, feedEnabled: subscriber.feedEnabled };
 }
 
 /**

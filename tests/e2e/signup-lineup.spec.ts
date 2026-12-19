@@ -595,7 +595,7 @@ test("an alert selection larger than eight is preserved in full, not truncated",
 
   await alertDialog.getByLabel("Email address").fill("fixture@example.invalid");
   await alertDialog.getByRole("button", { name: "Activate alerts" }).click();
-  await expect(alertDialog.getByRole("heading", { name: "You’re subscribed." })).toBeVisible();
+  await expect(alertDialog.getByRole("heading", { name: "Check your inbox." })).toBeVisible();
   await alertDialog.getByRole("button", { name: "Create a free account to save them →" }).click();
 
   const auth = page.getByRole("dialog", { name: "Create a free PeakCam account" });

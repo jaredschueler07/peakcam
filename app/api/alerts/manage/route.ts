@@ -21,7 +21,7 @@ function timeoutResponse() {
 // GET /api/alerts/manage?token=xxx
 // Returns the subscriber's current preferences + all available resorts.
 // The /alerts/manage page no longer calls this — it reads getManageState
-// directly — but the route keeps the same response shape for other clients.
+// directly. The API exposes feed status only. Links are created separately.
 export async function GET(request: NextRequest) {
   const token = request.nextUrl.searchParams.get("token");
   if (!token) {
@@ -42,9 +42,9 @@ export async function GET(request: NextRequest) {
       opening_alerts: state.preferences.some((p) => p.opening_day),
       resorts: state.resorts,
       // Webhooks without their secrets (shown once at creation only) and
-      // the subscriber's own Atom / iCal feed URLs.
+      // whether this subscriber has enabled read-only feeds.
       destinations: state.destinations,
-      feeds: state.feeds,
+      feed_enabled: state.feedEnabled,
     });
   } catch (err) {
     if (isTimeoutError(err)) return timeoutResponse();

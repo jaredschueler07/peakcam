@@ -65,7 +65,7 @@ export function PowderAlertSignup({ resorts, source, preselectedSlugs, preselect
           <div className="pc-on-ink flex items-center justify-between gap-3 border-b-[1.5px] border-ink bg-ink px-5 py-4 text-cream-50">
             <div className="flex items-center gap-2.5">
               <Bell size={16} aria-hidden className="text-alpen" />
-              <span className="font-display text-lg font-bold">{subscribed ? "You’re all set" : "Get powder alerts"}</span>
+              <span className="font-display text-lg font-bold">{subscribed ? "Check your inbox" : "Get powder alerts"}</span>
             </div>
             <button type="button" onClick={handleClose} aria-label="Close" className="h-11 w-11 shrink-0 rounded-full border border-cream-50 text-xl">
               ×

@@ -288,22 +288,10 @@ export function PowderAlertForm({
         >
           <Check size={26} strokeWidth={3} />
         </div>
-        {/* The endpoint answers the same 200 whether it created the subscription
-            or only re-sent the manage link to an address it already had — it
-            cannot tell the caller which without leaking who has an account, so
-            the headline is the same either way. A browser that has subscribed
-            before is the one hint we get that this may be a repeat: say so,
-            because re-posting the same address with more mountains changes
-            nothing (lib/alerts/subscribe-core.ts). The opening-day opt-in is
-            discarded on that path too — it is only written with a brand-new
-            subscriber's preference rows — so when it was ticked the copy must
-            not promise the email outright: point at the manage page, where
-            the toggle lives, in case this address already had a subscription. */}
-        <h2 className="mt-4 font-display text-2xl font-black text-ink">You’re subscribed.</h2>
+        <h2 className="mt-4 font-display text-2xl font-black text-ink">Check your inbox.</h2>
         <p className="mt-2 text-sm leading-relaxed text-bark">
-          We just emailed <strong className="break-all font-bold text-ink">{email.trim()}</strong> a link to manage your
-          mountains.
-          {openingAlerts && " You’ll also hear from us the morning any of them opens for the season."}
+          Look for a link at <strong className="break-all font-bold text-ink">{email.trim()}</strong> to confirm or manage alerts.
+          New alerts start after you confirm. If you just requested a link, use the previous email or try again in an hour.
         </p>
         {(openingAlerts || repeatInBrowser) && (
           <p className="mt-2 text-sm leading-relaxed text-bark">

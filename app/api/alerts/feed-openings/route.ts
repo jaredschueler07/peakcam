@@ -1,3 +1,4 @@
+import { createMailBudget } from "@/lib/email-rate-limit";
 import { NextRequest, NextResponse } from "next/server";
 import { EmailSendError, sendOpeningDayEmail } from "@/lib/email";
 import {
@@ -131,7 +132,13 @@ async function run(now: Date): Promise<{ status: number; body: Summary }> {
   const plans = planOpeningDayEmails(openings, prefs, alreadySent);
   summary.attempted = plans.length;
 
+  const budget = createMailBudget(now.getTime());
   for (const plan of plans) {
+    if (!budget.remaining()) {
+      errors.add("deadline_deferred");
+      summary.failed++;
+      continue;
+    }
     // Claim each (subscriber, resort) before sending; mail only the resorts this call won.
     const claims = await Promise.all(plan.resortIds.map((id) => claim(plan.subscriber.id, id, dayById.get(id)!)));
     const won = plan.resorts.filter((_, i) => claims[i] !== null);
@@ -141,7 +148,7 @@ async function run(now: Date): Promise<{ status: number; body: Summary }> {
     const firstWon = plan.resortIds[claims.findIndex((id) => id !== null)];
     const dateLabel = formatOpeningDate(dayById.get(firstWon)!, "long");
     try {
-      await sendOpeningDayEmail({ email: plan.subscriber.email, manageToken: plan.subscriber.manage_token, dateLabel, resorts: won });
+      await sendOpeningDayEmail({ budget, email: plan.subscriber.email, manageToken: plan.subscriber.manage_token, dateLabel, resorts: won });
       summary.sent++;
     } catch (err) {
       console.error(`[alerts/feed-openings] opening email to subscriber ${plan.subscriber.id} failed:`, err);

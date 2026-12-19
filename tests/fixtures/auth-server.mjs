@@ -169,6 +169,10 @@ createServer(async (req,res) => {
     res.writeHead(204);res.end();return;
   }
 
+  if(req.method==='POST'&&url.pathname==='/rest/v1/rpc/reserve_alert_mail') {
+    requests.push({method:'POST',path:url.pathname,body:data});
+    return send(200,[{existing_token:null}]);
+  }
   // Service-role alert writes (the route handler runs on the dev server).
   if(req.method==='POST'&&url.pathname==='/rest/v1/alert_subscribers') {
     requests.push({method:'POST',path:url.pathname,body:data});

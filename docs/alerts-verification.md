@@ -1,3 +1,14 @@
+## Alert signup and feed changes in migration 040
+
+1. Drain old alert routes and protect any old deployments still connected to this database. Apply `040_alert_mail_and_feed_capabilities.sql` and switch to the matching application together. Keep old handlers offline after the switch. They can create unconfirmed subscriptions and publish management tokens in feed URLs.
+2. Previously shared 64-character links remain valid for feeds only. Existing subscribers can request a new management link at `/alerts` with the same address and any active mountain. This leaves their preferences unchanged. Never restore the previous management tokens.
+3. In an isolated environment, verify that the signup form requests an email. For new users, opening the email link must leave the account pending. Clicking **Confirm alerts** should create the subscriber and selected preferences exactly once. The link expires in 24 hours. A successful confirmation clears pending address and preferences. Expired rows are deleted on the next reservation.
+4. On the management page, **Create feed links** issues a private Atom and calendar URL pair. `POST /api/alerts/feed-token` takes the management token and an action of `rotate` or `revoke`. Replacing or disabling must invalidate both previous URLs. Only the digest is stored. A feed token must fail at management and unsubscribe.
+5. Signup limits are rolling and shared across workers. Per recipient the limits are one per hour and three per day. Per source they are five per hour and twelve per day. Global limits are one per second, thirty per hour and 150 per day. Missing trusted platform IPs share one source bucket. Over-limit requests receive the same success response without sending. Verify Vercel supplies the trusted source header and review these limits against legitimate volume.
+6. The alert cron shares four seconds of retry waits and a 35-second email cutoff across opening, powder and freshness mail. Verify failed or deferred counts in the run log and check that webhook delivery proceeds independently of mail retries.
+
+Earlier records below describe the original rollout. New signup addresses must complete confirmation before any alert cron can mail them.
+
 # Alerts E2E Verification — 2026-04-17
 
 ## Provider
@@ -70,9 +81,9 @@ deny-all RLS, nothing existing altered).
 | Run log | `powder_alert_runs` + `lib/alerts/run-log.ts` | One row per `/api/alerts/trigger` call, opened before the queries, closed on every exit. `finished_at IS NULL` = the run crashed. The response now carries `run: {id, logged, startedAt, finishedAt}`. |
 | PostHog event | `powder_alert_run` | Server-side capture by plain `fetch` to `NEXT_PUBLIC_POSTHOG_HOST/capture/`, counts only. Skipped when `NEXT_PUBLIC_POSTHOG_KEY` is unset. |
 | Public resort feed | `GET /resorts/<slug>/powder.xml` | Atom. One entry per UTC day with ≥ 6″ new snow in 24 h (the **feed** threshold, not the 8″ alert default), plus one per logged forecast storm. `revalidate = 900`, `Access-Control-Allow-Origin: *`, `X-Attribution`. Entry ids `tag:peakcam.io,2026:powder:<slug>:<date>` and `…:<slug>:forecast:<stormStart>`. A report entry whose number is a weather-model estimate (a resort with no station, `snow_reports.source = 'open_meteo'`) ends its title with "(model estimate)", says so in the summary and carries `<category term="model-estimate"/>` beside `<category term="measured"/>`. |
-| Subscriber feed | `GET /alerts/feed/<manage_token>` | Atom at the subscriber's own thresholds; `?format=ics` is a calendar of forecast storm windows (all-day events, UID `powder-<slug>-<start>@peakcam.io`). `Cache-Control: private, no-store`, `X-Robots-Tag: noindex`. The token is the manage capability — treat the URL like the manage link. |
+| Subscriber feed | `GET /alerts/feed/<feed_token>` | Atom at the subscriber's own thresholds; `?format=ics` is a calendar of forecast storm windows (all-day events, UID `powder-<slug>-<start>@peakcam.io`). `Cache-Control: private, no-store`, `X-Robots-Tag: noindex`. The private feed token allows read-only access. |
 | Webhooks | `alert_destinations` + `lib/alerts/webhooks.ts`, `fanout.ts`, `destinations.ts` | Standard Webhooks signing; see contract below. Registered from `/alerts/manage` ("Add webhook URL"), secret shown once. |
-| Manage API | `POST /api/alerts/manage` `{token, action:"add_webhook", url}` → 201 `{destination, secret}`; `{token, action:"test_webhook", destination_id}` → one signed `powder.test`; `DELETE /api/alerts/manage?token=&destination=<id>`. `GET` now includes `destinations` (no secrets) and `feeds`. | Loopback `http://` targets are rejected unless the server runs with `ALERT_WEBHOOK_ALLOW_LOOPBACK=1` (local e2e only). At most 5 webhooks per subscriber. |
+| Manage API | `POST /api/alerts/manage` `{token, action:"add_webhook", url}` → 201 `{destination, secret}`; `{token, action:"test_webhook", destination_id}` → one signed `powder.test`; `DELETE /api/alerts/manage?token=&destination=<id>`. `GET` now includes `destinations` (no secrets) and `feed_enabled`. | Loopback `http://` targets are rejected unless the server runs with `ALERT_WEBHOOK_ALLOW_LOOPBACK=1` (local e2e only). At most 5 webhooks per subscriber. |
 
 ## Webhook contract
 
@@ -128,7 +139,7 @@ email failed is not logged and is re-sent the next day under a new `webhook-id`.
 1. **Migration**: `select count(*) from powder_alert_runs; select count(*) from alert_destinations;` both answer (0 rows is fine).
 2. **Run log** (S10 step 3): `curl -s -X POST -H "Authorization: Bearer $CRON_SECRET" https://www.peakcam.io/api/alerts/trigger | jq .run` → `{id, logged: true, …}`; then `select id, started_at, finished_at, subscribers, alerts_sent, webhooks_sent, errors from powder_alert_runs order by started_at desc limit 3;` shows that row closed, and PostHog shows one `powder_alert_run` event with the same counts.
 3. **Public feed**: `curl -s https://www.peakcam.io/resorts/alta/powder.xml | xmllint --noout -` (no output = well-formed); paste the URL into https://validator.w3.org/feed/. `curl -I` shows `Content-Type: application/atom+xml`, `Cache-Control: public, s-maxage=900, stale-while-revalidate=3600`, `Access-Control-Allow-Origin: *`.
-4. **Subscriber feed**: open `/alerts/manage?token=…`, copy the Atom URL from "Your feeds", `curl -s <url> | xmllint --noout -`; the iCal URL into a calendar app or `curl -s '<url>' | head` shows `BEGIN:VCALENDAR`.
+4. **Subscriber feed**: open `/alerts/manage?token=…`, create a link in "Your feeds" and copy the Atom URL, `curl -s <url> | xmllint --noout -`; the iCal URL into a calendar app or `curl -s '<url>' | head` shows `BEGIN:VCALENDAR`.
 5. **Webhook e2e** (no email sent): run the app locally with loopback allowed and point the script at it.
 
    ```bash
@@ -201,4 +212,4 @@ summarize it in one line with the resort link and ping me.
 ```
 
 For a routine that should see *my* thresholds, use the subscriber Atom URL from
-`/alerts/manage` instead; it carries the manage token, so keep that routine private.
+`/alerts/manage` instead. Keep this read-only URL private.

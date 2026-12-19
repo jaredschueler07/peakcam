@@ -1,3 +1,4 @@
+import type { MailBudget } from "../email-rate-limit";
 // lib/alerts/freshness-email.ts
 //
 // Admin notification for the snow-feed dead-man's switch (see
@@ -44,12 +45,13 @@ function buildBody(ageHours: number | null): string {
  * own, but callers should still wrap this in try/catch for full isolation.
  */
 export async function sendFeedFreshnessAlertEmail(
-  params: { ageHours: number | null },
+  params: { ageHours: number | null; budget?: MailBudget },
   client?: EmailClient
 ): Promise<EmailResult> {
   return sendEmail(
     {
       emailType: "feed_freshness",
+      budget: params.budget,
       to: recipient(),
       logPrefix: "alerts-freshness",
       payload: {
