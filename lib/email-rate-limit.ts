@@ -30,7 +30,7 @@ export interface SendGateOptions {
 
 export interface SendGate {
   /** Resolves when this caller may send. Slots are handed out in call order. */
-  acquire(): Promise<void>;
+  acquire(maxWaitMs?: number): Promise<boolean>;
   /** Holds every later send back for `ms`, e.g. after the provider says "slow down". */
   pause(ms: number): void;
 }
@@ -43,12 +43,14 @@ export function createSendGate(options: SendGateOptions): SendGate {
   // concurrent callers get successive slots instead of all seeing a free one.
   let nextSlot = 0;
   return {
-    async acquire() {
+    async acquire(maxWaitMs = Infinity) {
       const now = options.now();
       const slot = Math.max(now, nextSlot);
+      if (slot - now >= maxWaitMs) return false;
       nextSlot = slot + options.minIntervalMs;
       const wait = slot - now;
       if (wait > 0) await options.sleep(wait);
+      return true;
     },
     pause(ms: number) {
       nextSlot = Math.max(nextSlot, options.now() + ms);
@@ -79,3 +81,19 @@ export function rateLimitRetryDelayMs(
   const base = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000 * 2 ** attempt;
   return Math.min(MAX_RETRY_DELAY_MS, Math.max(MIN_RETRY_DELAY_MS, base));
 }
+
+/** All mail branches of a single cron invocation share this backoff budget. */
+export function createMailBudget(startMs: number, now: () => number = Date.now) {
+  let remainingBackoff = 4_000;
+  const remaining = () => Math.max(0, startMs + 35_000 - now());
+  return {
+    remaining,
+    reserveRetry(delay: number) {
+      if (delay > remainingBackoff || delay >= remaining()) return false;
+      remainingBackoff -= delay;
+      return true;
+    },
+  };
+}
+
+export type MailBudget = ReturnType<typeof createMailBudget>;

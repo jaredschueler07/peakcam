@@ -11,6 +11,7 @@ import {
   MAX_RATE_LIMIT_RETRIES,
   rateLimitRetryDelayMs,
   realSleep,
+  type MailBudget,
   type SendGate,
   type SendGateOptions,
 } from "@/lib/email-rate-limit";
@@ -116,7 +117,8 @@ export function setEmailClientForTests(client: EmailClient | null): void {
 // per-second limit. See lib/email-rate-limit.ts.
 const defaultGateOptions: SendGateOptions = {
   minIntervalMs: DEFAULT_MIN_INTERVAL_MS,
-  now: () => Date.now(),
+  // Slot spacing is elapsed time, independent of wall-clock adjustments.
+  now: () => performance.now(),
   sleep: realSleep,
 };
 let gateOptions: SendGateOptions = defaultGateOptions;
@@ -164,7 +166,7 @@ function likelyCause(name: string, message: string): string {
     case "invalid_from_address":
       return `the FROM address (${FROM}) is not usable with this account`;
     case "rate_limit_exceeded":
-      return `Resend kept refusing at its per-second rate limit after ${MAX_RATE_LIMIT_RETRIES} retries — this send was dropped`;
+      return "Resend kept refusing at its per-second rate limit — this send was dropped";
     case "daily_quota_exceeded":
     case "monthly_quota_exceeded":
       return "the Resend account is over quota / rate limited — this send was dropped";
@@ -193,6 +195,7 @@ export async function sendEmail(
      * overlapping run cannot mail anyone twice.
      */
     idempotencyKey?: string;
+    budget?: MailBudget;
   },
   client?: EmailClient
 ): Promise<EmailResult> {
@@ -205,7 +208,11 @@ export async function sendEmail(
 
   let response: CreateEmailResponse;
   for (let attempt = 0; ; attempt++) {
-    await sendGate.acquire();
+    const admitted = await sendGate.acquire(opts.budget?.remaining());
+    const timeout = Math.min(SEND_TIMEOUT_MS, opts.budget?.remaining() ?? Infinity);
+    if (!admitted || timeout <= 0) {
+      return { ok: false, error: { kind: "api_error", name: "deadline_deferred", message: "Mail budget expired" } };
+    }
     try {
       // The SDK has no request timeout; a call that never answers would hold
       // the cron until the platform kills it.
@@ -214,8 +221,8 @@ export async function sendEmail(
           { ...opts.payload, from: FROM, to: opts.to } as CreateEmailOptions,
           opts.idempotencyKey ? { idempotencyKey: opts.idempotencyKey } : undefined,
         ),
-        timeoutSleep(SEND_TIMEOUT_MS).then((): never => {
-          throw new Error(`no answer from Resend in ${SEND_TIMEOUT_MS} ms`);
+        timeoutSleep(timeout).then((): never => {
+          throw new Error(`no answer from Resend in ${timeout} ms`);
         }),
       ]);
     } catch (err) {
@@ -231,6 +238,7 @@ export async function sendEmail(
     const headers = (response as { headers?: Record<string, string> | null }).headers;
     const delay = rateLimitRetryDelayMs(attempt, headers);
     if (isRetryableRateLimit(response.error)) {
+      if (opts.budget && !opts.budget.reserveRetry(delay)) break;
       // A 429 means Resend did not take the email, so sending it again is
       // safe. Hold every send back for the wait, not just this one.
       console.warn(
@@ -238,13 +246,17 @@ export async function sendEmail(
       );
       sendGate.pause(delay);
     } else if (opts.idempotencyKey && response.error.name === "concurrent_idempotent_requests") {
+      // Most duplicate workers finish their first send in a fraction of a second.
+      const conflictDelay = opts.budget && attempt === 0 && !headers?.["retry-after"] && !headers?.["Retry-After"]
+        ? 200 : delay;
+      if (opts.budget && !opts.budget.reserveRetry(conflictDelay)) break;
       // Another run is sending this same email right now. Wait and ask again:
       // Resend then replays that send's answer instead of sending a second
       // email, or, if that send failed, takes this one.
       console.warn(
-        `${tag} ${opts.emailType} to ${opts.to} is being sent under ${opts.idempotencyKey} by another run — asking again in ${delay} ms`
+        `${tag} ${opts.emailType} to ${opts.to} is being sent under ${opts.idempotencyKey} by another run — asking again in ${conflictDelay} ms`
       );
-      await gateOptions.sleep(delay);
+      await gateOptions.sleep(conflictDelay);
     } else {
       break;
     }
@@ -275,9 +287,10 @@ async function sendOrThrow(
   to: string,
   payload: Omit<CreateEmailOptions, "from" | "to">,
   client?: EmailClient,
-  idempotencyKey?: string
+  idempotencyKey?: string,
+  budget?: MailBudget
 ): Promise<void> {
-  const result = await sendEmail({ emailType, to, payload, idempotencyKey }, client);
+  const result = await sendEmail({ emailType, to, payload, idempotencyKey, budget }, client);
   if (!result.ok) throw new EmailSendError(emailType, to, result.error);
 }
 
@@ -287,29 +300,29 @@ async function sendOrThrow(
 export async function sendWelcomeEmail(
   params: {
     email: string;
-    manageToken: string;
+    confirmationToken: string;
+    idempotencyKey?: string;
     resortNames: string[];
   },
   client?: EmailClient
 ) {
-  const manageUrl = `${SITE_URL}/alerts/manage?token=${params.manageToken}`;
+  const confirmationUrl = `${SITE_URL}/alerts/manage?token=${params.confirmationToken}`;
   const resortList = params.resortNames.map((n) => `<li>${escapeHtml(n)}</li>`).join("");
 
   await sendOrThrow("welcome", params.email, {
-    subject: "Powder alerts activated — PeakCam",
+    subject: "Confirm your PeakCam powder alerts",
     html: buildEmailHtml({
-      preheader: `You'll be notified when your resorts get fresh snow.`,
-      title: "Powder alerts are on.",
+      preheader: `Confirm your request within 24 hours.`,
+      title: "Confirm your powder alerts",
       body: `
-        <p>You're now set up for powder alerts at:</p>
+        <p>Someone requested powder alerts for:</p>
         <ul style="margin: 16px 0; padding-left: 20px; color: #94a3b8;">${resortList}</ul>
-        <p>We'll email you whenever a resort you follow hits your snow threshold.</p>
+        <p>Open the link and confirm within 24 hours to start receiving alerts. If this wasn't you, ignore this message.</p>
       `,
-      ctaUrl: manageUrl,
-      ctaLabel: "Manage your alerts",
-      manageUrl,
+      ctaUrl: confirmationUrl,
+      ctaLabel: "Review and confirm alerts",
     }),
-  }, client);
+  }, client, params.idempotencyKey);
 }
 
 // ─── Existing-subscriber manage link ──────────────────────────────────────────
@@ -325,6 +338,7 @@ export async function sendManageLinkEmail(
   params: {
     email: string;
     manageToken: string;
+    idempotencyKey?: string;
   },
   client?: EmailClient
 ) {
@@ -346,7 +360,7 @@ export async function sendManageLinkEmail(
       ctaLabel: "Manage your alerts",
       manageUrl,
     }),
-  }, client);
+  }, client, params.idempotencyKey);
 }
 
 // ─── Powder alert email ───────────────────────────────────────────────────────
@@ -359,6 +373,7 @@ export async function sendPowderAlertEmail(
     /** `modelEstimate`: a report alert whose number is a weather-model estimate (snow_reports.source = 'open_meteo'), not a station reading. */
     alerts: Array<{ resortName: string; slug: string; newSnow: number; threshold: number; forecastLeadDays?: number; forecastDays?: number; modelEstimate?: boolean }>;
     idempotencyKey?: string;
+    budget?: MailBudget;
   },
   client?: EmailClient
 ) {
@@ -419,7 +434,7 @@ export async function sendPowderAlertEmail(
       ctaLabel: `Check conditions at ${escapeHtml(topResort.resortName)}`,
       manageUrl,
     }),
-  }, client, params.idempotencyKey);
+  }, client, params.idempotencyKey, params.budget);
 }
 
 // ─── Opening-day email ────────────────────────────────────────────────────────
@@ -444,6 +459,7 @@ export async function sendOpeningDayEmail(
     dateLabel: string;
     resorts: OpeningDayEmailResort[];
     idempotencyKey?: string;
+    budget?: MailBudget;
   },
   client?: EmailClient
 ) {
@@ -493,7 +509,7 @@ export async function sendOpeningDayEmail(
       ctaLabel: `Watch ${escapeHtml(first.resortName)} live`,
       manageUrl,
     }),
-  }, client, params.idempotencyKey);
+  }, client, params.idempotencyKey, params.budget);
 }
 
 // ─── HTML shell ───────────────────────────────────────────────────────────────
@@ -504,7 +520,7 @@ function buildEmailHtml(params: {
   body: string;
   ctaUrl: string;
   ctaLabel: string;
-  manageUrl: string;
+  manageUrl?: string;
 }): string {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -565,10 +581,10 @@ function buildEmailHtml(params: {
           <tr>
             <td style="padding: 20px 32px; border-top: 1px solid #1e293b;">
               <p style="margin:0; color:#475569; font-size:12px; line-height:1.6;">
-                You're receiving this because you subscribed to powder alerts on PeakCam.
+                ${params.manageUrl ? `You're receiving this because you subscribed to powder alerts on PeakCam.
                 <a href="${params.manageUrl}" style="color:#22d3ee; text-decoration:none;">
                   Manage or unsubscribe
-                </a>
+                </a>` : "No alerts will be sent without confirmation."}
               </p>
             </td>
           </tr>

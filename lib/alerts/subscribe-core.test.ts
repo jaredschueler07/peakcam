@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert";
-import { handleSubscribe, type SubscribeDeps, type Subscriber } from "./subscribe-core";
+import { handleSubscribe, type SubscribeDeps } from "./subscribe-core";
+
+import type { Preference } from "./mail-admission";
 
 const RESORTS = [
   { id: "r-alta", name: "Alta" },
@@ -8,31 +10,27 @@ const RESORTS = [
 ];
 
 interface Calls {
-  created: string[];
-  prefsInserted: Array<{ subscriber_id: string; resort_id: string; threshold_inches: number; opening_day: boolean }>;
-  welcome: Array<{ email: string; manageToken: string }>;
+  pending: string[];
+  prefs: Preference[];
+  welcome: Array<{ email: string; confirmationToken: string }>;
   manageLink: Array<{ email: string; manageToken: string }>;
 }
 
-function makeDeps(existing: Subscriber | null): { deps: SubscribeDeps; calls: Calls } {
-  const calls: Calls = { created: [], prefsInserted: [], welcome: [], manageLink: [] };
+function makeDeps(existing: { manage_token: string } | null): { deps: SubscribeDeps; calls: Calls } {
+  const calls: Calls = { pending: [], prefs: [], welcome: [], manageLink: [] };
   const deps: SubscribeDeps = {
-    async findSubscriberByEmail() {
-      return existing;
-    },
-    async createSubscriber(email) {
-      calls.created.push(email);
-      return { id: "sub-new", email, manage_token: "tok-new" };
+    async reserve(email, prefs) {
+      if (!existing) {
+        calls.pending.push(email);
+        calls.prefs.push(...prefs);
+      }
+      return { existing: !!existing, token: existing?.manage_token ?? "confirm", idempotencyKey: "dedup" };
     },
     async findActiveResorts(ids) {
       return RESORTS.filter((r) => ids.includes(r.id));
     },
-    async insertPreferences(prefs) {
-      calls.prefsInserted.push(...prefs);
-      return true;
-    },
     async sendWelcomeEmail(p) {
-      calls.welcome.push({ email: p.email, manageToken: p.manageToken });
+      calls.welcome.push({ email: p.email, confirmationToken: p.confirmationToken });
     },
     async sendManageLinkEmail(p) {
       calls.manageLink.push(p);
@@ -48,17 +46,17 @@ const NEW_BODY = {
   thresholds: { "r-alta": 12 },
 };
 
-test("a new email creates the subscriber and its preferences", async () => {
+test("a new email reserves pending preferences and sends a confirmation", async () => {
   const { deps, calls } = makeDeps(null);
   const result = await handleSubscribe(NEW_BODY, deps);
 
   assert.strictEqual(result.status, 200);
-  assert.deepStrictEqual(calls.created, ["new.skier@example.com"]);
-  assert.deepStrictEqual(calls.prefsInserted, [
-    { subscriber_id: "sub-new", resort_id: "r-alta", threshold_inches: 12, opening_day: false },
-    { subscriber_id: "sub-new", resort_id: "r-brighton", threshold_inches: 6, opening_day: false },
+  assert.deepStrictEqual(calls.pending, ["new.skier@example.com"]);
+  assert.deepStrictEqual(calls.prefs, [
+    { resort_id: "r-alta", threshold_inches: 12, opening_day: false },
+    { resort_id: "r-brighton", threshold_inches: 6, opening_day: false },
   ]);
-  assert.strictEqual(calls.welcome.length, 1);
+  assert.deepStrictEqual(calls.welcome, [{ email: "new.skier@example.com", confirmationToken: "confirm" }]);
   assert.strictEqual(calls.manageLink.length, 0);
 });
 
@@ -66,13 +64,13 @@ test("opening_alerts: true stamps opening_day on every preference row; absent me
   const { deps, calls } = makeDeps(null);
   await handleSubscribe({ ...NEW_BODY, opening_alerts: true }, deps);
   assert.deepStrictEqual(
-    calls.prefsInserted.map((p) => p.opening_day),
+    calls.prefs.map((p) => p.opening_day),
     [true, true]
   );
 
   const { deps: plainDeps, calls: plainCalls } = makeDeps(null);
   await handleSubscribe({ ...NEW_BODY, opening_alerts: false }, plainDeps);
-  assert.deepStrictEqual(plainCalls.prefsInserted.map((p) => p.opening_day), [false, false]);
+  assert.deepStrictEqual(plainCalls.prefs.map((p) => p.opening_day), [false, false]);
 });
 
 test("opening_alerts must be a real boolean — strings are rejected before any lookup", async () => {
@@ -95,9 +93,7 @@ test("opening_alerts must be a real boolean — strings are rejected before any 
 });
 
 test("an existing email is never mutated — no create, no preference writes", async () => {
-  const existing: Subscriber = {
-    id: "sub-victim",
-    email: "victim@example.com",
+  const existing = {
     manage_token: "tok-victim",
   };
   const { deps, calls } = makeDeps(existing);
@@ -108,21 +104,19 @@ test("an existing email is never mutated — no create, no preference writes", a
   );
 
   assert.strictEqual(result.status, 200);
-  assert.deepStrictEqual(calls.created, []);
-  assert.deepStrictEqual(calls.prefsInserted, []);
+  assert.deepStrictEqual(calls.pending, []);
+  assert.deepStrictEqual(calls.prefs, []);
   assert.strictEqual(calls.welcome.length, 0);
   // The manage link goes to the subscriber's own address, not to anything the
   // caller supplied.
   assert.deepStrictEqual(calls.manageLink, [
-    { email: "victim@example.com", manageToken: "tok-victim" },
+    { email: "victim@example.com", manageToken: "tok-victim", idempotencyKey: "dedup" },
   ]);
 });
 
 test("the response is byte-identical for a new and an existing address", async () => {
   const { deps: newDeps } = makeDeps(null);
   const { deps: existingDeps } = makeDeps({
-    id: "sub-1",
-    email: "taken@example.com",
     manage_token: "tok-1",
   });
 
@@ -138,46 +132,21 @@ test("the response is byte-identical for a new and an existing address", async (
   assert.deepStrictEqual(Object.keys(forNew.body).sort(), ["message", "ok"]);
 });
 
-test("a lost create race is treated as an existing subscription, not a failure", async () => {
-  const raced: Subscriber = { id: "sub-r", email: "race@example.com", manage_token: "tok-r" };
-  let lookups = 0;
-  const calls: string[] = [];
-  const deps: SubscribeDeps = {
-    ...makeDeps(null).deps,
-    async findSubscriberByEmail() {
-      // absent on the first look, present after the concurrent insert landed
-      return lookups++ === 0 ? null : raced;
-    },
-    async createSubscriber() {
-      return null; // unique violation on email
-    },
-    async insertPreferences() {
-      calls.push("prefs");
-      return true;
-    },
-    async sendManageLinkEmail() {
-      calls.push("manage-link");
-    },
-  };
-
-  const result = await handleSubscribe(
-    { email: "race@example.com", resort_ids: ["r-alta"] },
-    deps
-  );
-
-  assert.strictEqual(result.status, 200);
-  assert.deepStrictEqual(calls, ["manage-link"]);
+test("suppression never sends either email and does not disclose the limit", async () => {
+  const { deps, calls } = makeDeps(null);
+  deps.reserve = async () => null;
+  const result = await handleSubscribe(NEW_BODY, deps);
+  assert.deepStrictEqual(result, await handleSubscribe(NEW_BODY, makeDeps(null).deps));
+  assert.deepStrictEqual(calls.welcome, []);
+  assert.deepStrictEqual(calls.manageLink, []);
 });
 
-test("a genuine create failure still reports 500", async () => {
-  const deps: SubscribeDeps = {
-    ...makeDeps(null).deps,
-    async createSubscriber() {
-      return null;
-    },
-  };
-  const result = await handleSubscribe({ email: "x@example.com", resort_ids: ["r-alta"] }, deps);
-  assert.strictEqual(result.status, 500);
+test("an unavailable mail gate fails closed", async () => {
+  const { deps, calls } = makeDeps(null);
+  deps.reserve = async () => { throw new Error("database error"); };
+  await assert.rejects(handleSubscribe(NEW_BODY, deps), /database error/);
+  assert.deepStrictEqual(calls.welcome, []);
+  assert.deepStrictEqual(calls.manageLink, []);
 });
 
 test("validation rejects bad input before any lookup", async () => {
@@ -197,8 +166,6 @@ test("validation rejects bad input before any lookup", async () => {
 test("unknown resort ids fail identically for new and existing addresses", async () => {
   const { deps: newDeps } = makeDeps(null);
   const { deps: existingDeps } = makeDeps({
-    id: "s",
-    email: "a@b.co",
     manage_token: "t",
   });
   const body = { email: "a@b.co", resort_ids: ["ghost"] };
@@ -220,7 +187,7 @@ test("thresholds are clamped to 1-48", async () => {
     deps
   );
   assert.deepStrictEqual(
-    calls.prefsInserted.map((p) => p.threshold_inches),
+    calls.prefs.map((p) => p.threshold_inches),
     [48, 1]
   );
 });

@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { findSubscriberByToken } from "@/lib/alerts/manage";
+import { findFeedSubscriber } from "@/lib/alerts/manage";
 import { loadFeedReports, loadForecastLogs, loadSubscriberResorts } from "@/lib/alerts/feed-data";
 import {
   ATOM_CONTENT_TYPE,
@@ -17,12 +17,12 @@ import { isTimeoutError } from "@/lib/alerts/service-fetch";
 import { getOpenMeteoForecast } from "@/lib/open-meteo";
 import { SITE_URL } from "@/lib/site";
 
-// Per-subscriber powder feed, looked up by the manage_token the alert
-// emails carry. Atom by default; `?format=ics` is a calendar of forecast
+// Per-subscriber powder feed, looked up by the digest of its read-only
+// token. Atom by default; `?format=ics` is a calendar of forecast
 // storm windows for the subscriber's resorts (one all-day event per storm,
 // UID stable per resort + start date, so a re-fetch updates rather than
 // duplicates). The token is a bearer capability, so the response is never
-// cached or indexed and the URL should be treated like the manage link.
+// cached or indexed and the URL should be kept private.
 export const dynamic = "force-dynamic";
 
 /** Live forecast lookups per request are capped so a 200-resort subscriber cannot stall the feed. */
@@ -41,7 +41,7 @@ export async function GET(
   const format = request.nextUrl.searchParams.get("format") === "ics" ? "ics" : "atom";
 
   try {
-    const subscriber = await findSubscriberByToken(token);
+    const subscriber = await findFeedSubscriber(token);
     if (!subscriber) return text(404, "Unknown feed");
 
     const followed = await loadSubscriberResorts(subscriber.id);
@@ -105,7 +105,7 @@ export async function GET(
       title: "Your PeakCam powder alerts",
       subtitle: `Powder days at your thresholds and forecast storms for the ${followed.length} resort${followed.length === 1 ? "" : "s"} you follow.`,
       selfUrl: `${SITE_URL}/alerts/feed/${token}`,
-      alternateUrl: `${SITE_URL}/alerts/manage?token=${token}`,
+      alternateUrl: `${SITE_URL}/alerts`,
       updated,
       entries,
     });

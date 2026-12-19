@@ -1186,8 +1186,8 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
       const channels = [
         { kind: "email" as const, title: "E-mail powder alerts", how: `Subscribe at ${SITE_URL}/alerts with an e-mail address and the resorts to follow; a verification link activates it.`, url: `${SITE_URL}/alerts`, authentication: "e-mail verification; a capability link manages the subscription" },
         { kind: "webhook" as const, title: "Signed webhook", how: "On the manage page, add a destination URL. Each alert is POSTed as JSON and signed per Standard Webhooks; the secret is shown once.", url: manageUrl, authentication: "webhook-signature (HMAC-SHA256) on every delivery" },
-        { kind: "atom" as const, title: "Subscriber Atom feed", how: "The manage page shows a private Atom URL carrying this subscriber's alerts; paste it into any feed reader or poller.", url: `${SITE_URL}/alerts/feed/{manage_token}`, authentication: "capability token in the URL" },
-        { kind: "ical" as const, title: "Subscriber iCal feed", how: "The same URL with ?format=ics is a calendar of forecast storm windows for the followed resorts.", url: `${SITE_URL}/alerts/feed/{manage_token}?format=ics`, authentication: "capability token in the URL" },
+        { kind: "atom" as const, title: "Subscriber Atom feed", how: "Create a private read-only Atom URL on the manage page; paste it into any feed reader or poller.", url: `${SITE_URL}/alerts/feed/{feed_token}`, authentication: "capability token in the URL" },
+        { kind: "ical" as const, title: "Subscriber iCal feed", how: "The same URL with ?format=ics is a calendar of forecast storm windows for the followed resorts.", url: `${SITE_URL}/alerts/feed/{feed_token}?format=ics`, authentication: "capability token in the URL" },
         { kind: "resort_atom" as const, title: "Public per-resort Atom feed", how: "No account: one entry when a resort's report crosses the threshold or a storm is logged. Poll it or wire it to a routine.", url: resortFeed?.atomUrl ?? `${SITE_URL}/resorts/{slug}/powder.xml`, authentication: "none" },
       ];
       const payloadExample = {

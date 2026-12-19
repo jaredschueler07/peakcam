@@ -7,7 +7,6 @@ import { track, EVENTS } from "@/lib/analytics-events";
 import { thresholdOptionsFor } from "@/lib/alerts/client";
 import { AlertDestinations } from "@/components/alerts/AlertDestinations";
 import type { DestinationView } from "@/lib/alerts/destinations";
-import type { ManageFeeds } from "@/lib/alerts/manage";
 
 const CONFIRMED_LATCH_PREFIX = "peakcam_alert_confirmed:";
 const confirmedTokensInMemory = new Set<string>();
@@ -59,10 +58,10 @@ interface Props {
   /** Registered webhooks (no secrets) — absent on a pre-migration-023 read. */
   destinations?: DestinationView[];
   /** This subscriber's Atom / iCal feed URLs. */
-  feeds?: ManageFeeds;
+  feedEnabled?: boolean;
 }
 
-export function AlertManagePage({ token, email, preferences, resorts, destinations = [], feeds }: Props) {
+export function AlertManagePage({ token, email, preferences, resorts, destinations = [], feedEnabled }: Props) {
   // Build initial state from existing prefs
   const initSelected = new Set(preferences.map((p) => p.resort_id));
   const initThresholds = Object.fromEntries(
@@ -327,7 +326,7 @@ export function AlertManagePage({ token, email, preferences, resorts, destinatio
 
         {/* Webhooks + feeds: saved immediately through their own API calls,
             independent of the resort list's Save button. */}
-        <AlertDestinations token={token} initialDestinations={destinations} feeds={feeds} />
+        <AlertDestinations token={token} initialDestinations={destinations} feedEnabled={feedEnabled} />
 
         {error && (
           <p className="text-alpen-dk font-medium text-sm mb-4">{error}</p>

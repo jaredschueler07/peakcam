@@ -8,7 +8,7 @@ import type { ManageFeeds } from "@/lib/alerts/manage";
 interface Props {
   token: string;
   initialDestinations: DestinationView[];
-  feeds?: ManageFeeds;
+  feedEnabled?: boolean;
 }
 
 interface NewSecret {
@@ -27,7 +27,7 @@ interface NewSecret {
  * lives inside AlertManagePage, which has not migrated to the pc-* tokens,
  * and a mixed palette inside one page would read as a bug.
  */
-export function AlertDestinations({ token, initialDestinations, feeds }: Props) {
+export function AlertDestinations({ token, initialDestinations, feedEnabled = false }: Props) {
   const [destinations, setDestinations] = useState<DestinationView[]>(initialDestinations);
   const [url, setUrl] = useState("");
   const [adding, setAdding] = useState(false);
@@ -36,6 +36,30 @@ export function AlertDestinations({ token, initialDestinations, feeds }: Props) 
   const [testResult, setTestResult] = useState<{ id: string; ok: boolean; detail: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+
+  const [feeds, setFeeds] = useState<ManageFeeds | null>(null);
+  const [feedActive, setFeedActive] = useState(feedEnabled);
+  const [feedBusy, setFeedBusy] = useState(false);
+
+  const changeFeeds = async (action: "rotate" | "revoke") => {
+    if (feedBusy || (feedActive && !window.confirm("All existing feed URLs will stop working. Continue?"))) return;
+    setFeedBusy(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/alerts/feed-token", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, action }),
+      });
+      if (!response.ok) throw new Error();
+      const data = await response.json();
+      setFeeds(data.feeds);
+      setFeedActive(Boolean(data.feeds));
+    } catch {
+      setError("Could not update your feed links. Please try again.");
+    } finally {
+      setFeedBusy(false);
+    }
+  };
 
   const webhooks = destinations.filter((d) => d.kind === "webhook");
 
@@ -240,17 +264,22 @@ export function AlertDestinations({ token, initialDestinations, feeds }: Props) 
       </div>
 
       {/* Feeds */}
-      {feeds && (
-        <div className="rounded-[18px] border-[1.5px] border-ink bg-cream-50 px-4 py-4 shadow-stamp-sm">
+      <div className="rounded-[18px] border-[1.5px] border-ink bg-cream-50 px-4 py-4 shadow-stamp-sm">
           <div className="flex items-center gap-2 mb-1">
             <Rss size={16} className="text-forest" />
             <h2 className="text-sm font-semibold text-ink">Your feeds</h2>
           </div>
           <p className="text-xs text-bark mb-3">
             The same alerts as a feed: Atom for a reader or an agent that polls, iCal for a calendar of forecast
-            storm windows. These links act as your login for this page — don&apos;t post them publicly.
+            storm windows. These private links are read-only and shown once. Replacing or disabling them stops all previous links.
           </p>
-          <dl className="space-y-2">
+          <div className="flex flex-wrap gap-4 text-sm font-bold text-forest">
+            <button className="min-h-11 underline" type="button" disabled={feedBusy} onClick={() => changeFeeds("rotate")}>
+              {feedActive ? "Replace feed links" : "Create feed links"}
+            </button>
+            {feedActive && <button className="min-h-11 underline" type="button" disabled={feedBusy} onClick={() => changeFeeds("revoke")}>Disable feeds</button>}
+          </div>
+          {feeds && <dl className="space-y-2">
             {[
               { key: "atom", label: "Atom feed", value: feeds.atom },
               { key: "ics", label: "Calendar (iCal)", value: feeds.ics },
@@ -271,9 +300,8 @@ export function AlertDestinations({ token, initialDestinations, feeds }: Props) 
                 </dd>
               </div>
             ))}
-          </dl>
-        </div>
-      )}
+          </dl>}
+      </div>
 
       {error && <p className="text-alpen-dk font-medium text-sm">{error}</p>}
     </section>

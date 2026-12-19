@@ -382,3 +382,36 @@ test("a mid-batch 429 is retried under the same key and every subscriber gets on
   assert.equal(retried[0].key, retried[1].key);
   assert.equal(db.log.length, 17);
 });
+
+test("persistent throttling shares four seconds of retries and does not block webhooks", async () => {
+  setTriggerEnv();
+  const { db } = fakeDb(20);
+  const fetchDb = globalThis.fetch;
+  let checkedDestinations = false;
+  globalThis.fetch = async (input, init) => {
+    if (String(input).includes("/alert_destinations")) checkedDestinations = true;
+    return fetchDb(input, init);
+  };
+  let clock = 1_000_000;
+  let attempts = 0;
+  let firstAttemptAfterWebhookStart = false;
+  setTriggerClockForTests(() => clock);
+  setEmailRateLimitForTests({
+    minIntervalMs: 0, now: () => clock,
+    sleep: async (ms) => { clock += ms; await tick(); },
+    timeoutSleep: () => new Promise<void>(() => {}),
+  });
+  setEmailClientForTests({ emails: {
+    async send() {
+      if (attempts++ === 0) firstAttemptAfterWebhookStart = checkedDestinations;
+      return { data: null, error: { name: "rate_limit_exceeded", message: "busy", statusCode: 429 } };
+    },
+  } } as unknown as EmailClient);
+  const result = await run();
+  assert.ok(firstAttemptAfterWebhookStart);
+  assert.equal(clock, 1_004_000);
+  assert.equal(attempts, 23);
+  assert.equal(result.body.failed, 20);
+  assert.equal(db.log.length, 0);
+  assert.ok(db.runs[0].closed);
+});

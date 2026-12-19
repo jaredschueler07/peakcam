@@ -10,6 +10,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import { EmailSendError, sendOpeningDayEmail, sendPowderAlertEmail } from "@/lib/email";
+import { createMailBudget, type MailBudget } from "@/lib/email-rate-limit";
 import { checkFreshness } from "@/lib/feed-freshness";
 import { sendFeedFreshnessAlertEmail } from "@/lib/alerts/freshness-email";
 import { getOpenMeteoForecast } from "@/lib/open-meteo";
@@ -36,12 +37,6 @@ import { serviceFetch } from "@/lib/alerts/service-fetch";
 // whatever is left of this much of it.
 const WEBHOOK_BUDGET_MS = 45_000;
 
-// No new alert email starts after this much of the run. One send can take
-// ~15 s of rate-limit retries or a 10 s Resend timeout, plus an 8 s log
-// write, so 35 s keeps the run inside maxDuration (60 s) and lets it close
-// its run row. Emails not started are reported as deferred and left unlogged,
-// so a rerun the same day sends them (keyed, so never twice).
-const SEND_CUTOFF_MS = 35_000;
 let nowMs = () => Date.now();
 /** Test seam: a fake clock for the send cutoff. `null` restores Date.now. */
 export function setTriggerClockForTests(now: (() => number) | null): void {
@@ -214,7 +209,7 @@ async function insertAlertLogs(entries: Array<Record<string, unknown>>): Promise
 // powder alerts, and a broken powder-alert run must never skip it. Detection
 // latency is bounded by this cron's own schedule (daily, 13:00 UTC) — a feed
 // that dies right after a run stays undetected for up to ~24h.
-async function runFreshnessCheck(): Promise<FreshnessSummary> {
+async function runFreshnessCheck(budget: MailBudget): Promise<FreshnessSummary> {
   try {
     const latestResp = await serviceFetch(
       `/snow_reports?select=updated_at&order=updated_at.desc&limit=1`
@@ -227,7 +222,7 @@ async function runFreshnessCheck(): Promise<FreshnessSummary> {
     let alerted = false;
     if (stale) {
       try {
-        const result = await sendFeedFreshnessAlertEmail({ ageHours });
+        const result = await sendFeedFreshnessAlertEmail({ ageHours, budget });
         alerted = result.ok;
         if (!result.ok) {
           console.error(`[alerts/trigger] freshness alert email failed: ${result.error.kind}`);
@@ -265,7 +260,7 @@ interface OpeningRow {
 }
 
 /** Sends the day's opening emails and never throws — every failure lands in the summary. */
-async function runOpeningDayAlerts(today: string): Promise<OpeningsSummary> {
+async function runOpeningDayAlerts(today: string, budget: MailBudget): Promise<OpeningsSummary> {
   const summary: OpeningsSummary = { resortsOpening: 0, attempted: 0, sent: 0, failed: 0, logFailures: 0 };
   const errors = new Set<string>();
   const finish = () => (errors.size > 0 ? { ...summary, errors: [...errors] } : summary);
@@ -332,8 +327,14 @@ async function runOpeningDayAlerts(today: string): Promise<OpeningsSummary> {
     //    that subscriber's real powder alert for the day (see loadAlertLogs).
     const dateLabel = formatOpeningDate(today, "long");
     for (const plan of plans) {
+      if (!budget.remaining()) {
+        errors.add("deadline_deferred");
+        summary.failed++;
+        continue;
+      }
       try {
         await sendOpeningDayEmail({
+          budget,
           email: plan.subscriber.email,
           manageToken: plan.subscriber.manage_token,
           dateLabel,
@@ -398,42 +399,45 @@ export interface TriggerResult {
 }
 
 async function runTrigger(startedAt: Date, runStartMs: number): Promise<TriggerResult> {
-  // Runs regardless of what happens below — see runFreshnessCheck's isolation note.
-  const freshness = await runFreshnessCheck();
+  const budget = createMailBudget(runStartMs, nowMs);
+  const today = startedAt.toISOString().slice(0, 10);
+  // No Resend call or backoff can hold up gathering powder events. Wait
+  // for the isolated branches even when the powder query itself throws.
+  const [freshness, openings, powder] = await Promise.all([
+    runFreshnessCheck(budget),
+    runOpeningDayAlerts(today, budget),
+    runPowderAlerts(today, startedAt, budget).catch((error: unknown) => ({ error })),
+  ]);
+  if ("error" in powder) throw powder.error;
+  if (openings.failed) {
+    powder.status = 500;
+    powder.body.ok = false;
+  }
+  return { status: powder.status, body: { ...powder.body, freshness, openings } };
+}
 
-  // One calendar day for the whole run (UTC, matching alert_date and
-  // resort_openings.confirmed_open), so the opening branch and the powder
-  // branch cannot straddle midnight and disagree.
-  const today = startedAt.toISOString().slice(0, 10); // YYYY-MM-DD
-
-  // Independent of the powder path below — see runOpeningDayAlerts. Its
-  // failures are reported in every response and fail the run like any other.
-  const openings = await runOpeningDayAlerts(today);
-  const openingsStatus = openings.failed > 0 ? 500 : 200;
-
+async function runPowderAlerts(today: string, startedAt: Date, budget: MailBudget): Promise<TriggerResult> {
   // 1. Load all alert preferences with subscriber + resort info
   const prefsResp = await serviceFetch(
     `/alert_preferences?select=subscriber_id,resort_id,threshold_inches,alert_subscribers(id,email,manage_token),resorts(name,slug)`
   );
   if (!prefsResp.ok) {
-    return { status: 500, body: { error: "Failed to load preferences", freshness, openings } };
+    return { status: 500, body: { error: "Failed to load preferences" } };
   }
   const prefs: AlertPreference[] = await prefsResp.json();
   const subscribers = new Set(prefs.map((p) => p.subscriber_id)).size;
 
   if (prefs.length === 0) {
     return {
-      status: openingsStatus,
+      status: 200,
       body: {
-        ok: openings.failed === 0,
+        ok: true,
         attempted: 0,
         sent: 0,
         failed: 0,
         logFailures: 0,
         subscribers,
         message: "No active subscriptions",
-        freshness,
-        openings,
       },
     };
   }
@@ -449,7 +453,7 @@ async function runTrigger(startedAt: Date, runStartMs: number): Promise<TriggerR
     snowResp = await serviceFetch(`${snowQuery}&select=resort_id,new_snow_24h,updated_at`);
   }
   if (!snowResp.ok) {
-    return { status: 500, body: { error: "Failed to load snow reports", freshness, openings } };
+    return { status: 500, body: { error: "Failed to load snow reports" } };
   }
   const snowReports: SnowReport[] = await snowResp.json();
   const snowByResort = new Map(snowReports.map((s) => [s.resort_id, s.new_snow_24h ?? 0]));
@@ -545,22 +549,57 @@ async function runTrigger(startedAt: Date, runStartMs: number): Promise<TriggerR
 
   if (bySubscriber.size === 0) {
     return {
-      status: openingsStatus,
+      status: 200,
       body: {
-        ok: openings.failed === 0,
+        ok: true,
         attempted: 0,
         sent: 0,
         failed: 0,
         logFailures: 0,
         subscribers,
         message: "No thresholds exceeded",
-        freshness,
-        openings,
       },
     };
   }
 
-  // 4. Send emails and log
+  // 4. Webhooks: one signed powder.alert per (destination, resort), for the
+  //    same alerts the emails carried. Independent of the email outcome — a
+  //    Resend outage must not silence a subscriber's own endpoint — and
+  //    never a reason to fail the run: a dead endpoint is the subscriber's,
+  //    and the consecutive-failure counter disables it after ten runs.
+  //    Dedupe across days rides on powder_alert_log like the emails do, so
+  //    an alert whose email failed (and was not logged) is re-sent to the
+  //    webhook the next day under a new webhook-id; receivers that need
+  //    exactly-once should key on resort slug + measuredAt.
+  const eventsBySubscriber = new Map<string, PowderAlertEvent[]>();
+  for (const [subscriberId, { alerts }] of bySubscriber) {
+    eventsBySubscriber.set(
+      subscriberId,
+      alerts.map((a) => {
+        const url = `${SITE_URL}/resorts/${a.slug}`;
+        const forecast = a.forecastLeadDays != null;
+        return buildPowderAlertEvent({
+          resort: { slug: a.slug, name: a.resortName, url },
+          inches: a.newSnow,
+          kind: forecast ? "forecast" : "measured",
+          // Additive: `kind` stays "measured" for every report alert; `source`
+          // says whether the report was a station reading or a model estimate.
+          ...(forecast || !a.source ? {} : { source: a.source }),
+          measuredAt: (forecast ? null : snowMeasuredAt.get(a.resort_id)) ?? startedAt.toISOString(),
+          url,
+          threshold: a.threshold,
+          ...(forecast
+            ? { stormStartDate: a.stormStartDate ?? null, forecastDays: a.forecastDays, leadDays: a.forecastLeadDays }
+            : {}),
+        });
+      }),
+    );
+  }
+  const delivery = loadWebhookDestinations([...bySubscriber.keys()])
+    .then((destinations) => fanOutWebhooks(destinations, eventsBySubscriber, startedAt.getTime() + WEBHOOK_BUDGET_MS))
+    .catch((error: unknown) => ({ error }));
+
+  // 5. Send emails and log
   const attempted = bySubscriber.size;
   let sent = 0;
   let failed = 0;
@@ -571,7 +610,7 @@ async function runTrigger(startedAt: Date, runStartMs: number): Promise<TriggerR
   const errors = new Set<string>();
 
   for (const [subscriberId, { subscriber, alerts }] of bySubscriber) {
-    if (nowMs() - runStartMs > SEND_CUTOFF_MS) {
+    if (!budget.remaining()) {
       deferred++;
       failed++;
       errors.add("deadline_deferred");
@@ -579,6 +618,7 @@ async function runTrigger(startedAt: Date, runStartMs: number): Promise<TriggerR
     }
     try {
       await sendPowderAlertEmail({
+        budget,
         email: subscriber.email,
         manageToken: subscriber.manage_token,
         alerts,
@@ -612,48 +652,11 @@ async function runTrigger(startedAt: Date, runStartMs: number): Promise<TriggerR
     }
   }
 
-  // 5. Webhooks: one signed powder.alert per (destination, resort), for the
-  //    same alerts the emails carried. Independent of the email outcome — a
-  //    Resend outage must not silence a subscriber's own endpoint — and
-  //    never a reason to fail the run: a dead endpoint is the subscriber's,
-  //    and the consecutive-failure counter disables it after ten runs.
-  //    Dedupe across days rides on powder_alert_log like the emails do, so
-  //    an alert whose email failed (and was not logged) is re-sent to the
-  //    webhook the next day under a new webhook-id; receivers that need
-  //    exactly-once should key on resort slug + measuredAt.
-  const eventsBySubscriber = new Map<string, PowderAlertEvent[]>();
-  for (const [subscriberId, { alerts }] of bySubscriber) {
-    eventsBySubscriber.set(
-      subscriberId,
-      alerts.map((a) => {
-        const url = `${SITE_URL}/resorts/${a.slug}`;
-        const forecast = a.forecastLeadDays != null;
-        return buildPowderAlertEvent({
-          resort: { slug: a.slug, name: a.resortName, url },
-          inches: a.newSnow,
-          kind: forecast ? "forecast" : "measured",
-          // Additive: `kind` stays "measured" for every report alert; `source`
-          // says whether the report was a station reading or a model estimate.
-          ...(forecast || !a.source ? {} : { source: a.source }),
-          measuredAt: (forecast ? null : snowMeasuredAt.get(a.resort_id)) ?? startedAt.toISOString(),
-          url,
-          threshold: a.threshold,
-          ...(forecast
-            ? { stormStartDate: a.stormStartDate ?? null, forecastDays: a.forecastDays, leadDays: a.forecastLeadDays }
-            : {}),
-        });
-      }),
-    );
-  }
-  const destinations = await loadWebhookDestinations([...bySubscriber.keys()]);
-  const webhooks = await fanOutWebhooks(
-    destinations,
-    eventsBySubscriber,
-    startedAt.getTime() + WEBHOOK_BUDGET_MS,
-  );
+  const webhooks = await delivery;
+  if ("error" in webhooks) throw webhooks.error;
 
   const summary = {
-    ok: failed === 0 && openings.failed === 0,
+    ok: failed === 0,
     attempted,
     sent,
     failed,
@@ -661,23 +664,18 @@ async function runTrigger(startedAt: Date, runStartMs: number): Promise<TriggerR
     ...(deferred > 0 ? { deferred } : {}),
     subscribers,
     ...(errors.size > 0 ? { errors: [...errors] } : {}),
-    freshness,
-    openings,
     webhooks,
   };
 
   console.log(
     `[alerts/trigger] Done — ${sent}/${attempted} emails sent, ${failed} failed` +
       (errors.size > 0 ? ` (${[...errors].join(", ")})` : "") +
-      (webhooks.attempted > 0 ? `; webhooks ${webhooks.delivered}/${webhooks.attempted} delivered` : "") +
-      (openings.resortsOpening > 0
-        ? `; opening day at ${openings.resortsOpening} resort${openings.resortsOpening === 1 ? "" : "s"}: ${openings.sent}/${openings.attempted} emails sent`
-        : "")
+      (webhooks.attempted > 0 ? `; webhooks ${webhooks.delivered}/${webhooks.attempted} delivered` : "")
   );
 
   // Any failure is reported as a failed cron run — otherwise a broken key stays
   // invisible until someone reads the logs.
-  return { status: failed > 0 || openings.failed > 0 ? 500 : 200, body: summary };
+  return { status: failed > 0 ? 500 : 200, body: summary };
 }
 
 /**

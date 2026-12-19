@@ -184,7 +184,7 @@ test("sendWelcomeEmail throws EmailSendError when Resend returns an error", asyn
     await assert.rejects(
       () =>
         sendWelcomeEmail(
-          { email: "skier@example.com", manageToken: "tok", resortNames: ["Alta"] },
+          { email: "skier@example.com", confirmationToken: "tok", resortNames: ["Alta"] },
           failingClient()
         ),
       (err: unknown) => {
@@ -204,11 +204,11 @@ test("sendWelcomeEmail throws EmailSendError when Resend returns an error", asyn
 test("sendWelcomeEmail resolves on success", async () => {
   const client = okClient();
   await sendWelcomeEmail(
-    { email: "skier@example.com", manageToken: "tok", resortNames: ["Alta"] },
+    { email: "skier@example.com", confirmationToken: "tok", resortNames: ["Alta"] },
     client
   );
   assert.strictEqual(client.sent.length, 1);
-  assert.match(client.sent[0].subject, /Powder alerts activated/);
+  assert.match(client.sent[0].subject, /Confirm your PeakCam powder alerts/);
 });
 
 test("sendPowderAlertEmail throws EmailSendError when Resend returns an error", async () => {
@@ -383,7 +383,7 @@ test("sendOpeningDayEmail escapes resort names in HTML and throws EmailSendError
 
 test("every email link is built from the canonical SITE_URL", async () => {
   const client = okClient();
-  await sendWelcomeEmail({ email: "a@example.com", manageToken: "tok", resortNames: ["Alta"] }, client);
+  await sendWelcomeEmail({ email: "a@example.com", confirmationToken: "tok", resortNames: ["Alta"] }, client);
   await sendManageLinkEmail({ email: "a@example.com", manageToken: "tok" }, client);
   await sendPowderAlertEmail(
     { email: "a@example.com", manageToken: "tok", alerts: [{ resortName: "Alta", slug: "alta", newSnow: 12, threshold: 6 }] },
@@ -420,7 +420,7 @@ test("escapeHtml neutralises the five HTML-significant characters", () => {
 test("welcome and powder emails HTML-escape resort names but keep the plain-text subject raw", async () => {
   const name = `Alta & Snowbird <script>alert(1)</script>`;
   const client = okClient();
-  await sendWelcomeEmail({ email: "a@example.com", manageToken: "tok", resortNames: [name] }, client);
+  await sendWelcomeEmail({ email: "a@example.com", confirmationToken: "tok", resortNames: [name] }, client);
   await sendPowderAlertEmail(
     { email: "a@example.com", manageToken: "tok", alerts: [{ resortName: name, slug: "alta", newSnow: 12, threshold: 6 }] },
     client

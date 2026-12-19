@@ -98,20 +98,11 @@ export function ResortAlertCapture({ resort, onSubscribed, subscribed = false, c
             <Check size={18} strokeWidth={3} />
           </span>
           <div className="min-w-0">
-            {/* Same wording whether or not this address was already subscribed —
-                the endpoint cannot tell the caller which without leaking who
-                has an account. Either way the email carries the manage link. */}
             <p className="font-display text-lg font-black leading-tight text-ink">
-              You’re subscribed — we emailed you a manage link.
+              Check your inbox to confirm or manage alerts.
             </p>
-            {/* No link back into a signup form: the subscribe endpoint never
-                edits an address it already has (lib/alerts/subscribe-core.ts),
-                so sending this visitor through /alerts with more mountains
-                would only re-send the manage link and change nothing while
-                the form said "You're subscribed". Additions go through the
-                link in the email. */}
             <p className="mt-1 text-sm text-bark">
-              Want more mountains? The link in that email adds them in one click.
+              New alerts start after you confirm. Already subscribed? Use the link in your email to add mountains.
             </p>
           </div>
         </div>
