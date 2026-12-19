@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SeasonPublic } from "@/lib/public-api/schema";
-import { seasonSentence } from "./answer";
+import { redactQuestion, seasonSentence } from "./answer";
 
 // audit #10: the fallback sentence for "is X open" (used when a tool result
 // carries no conditions envelope) said "since its confirmed opening on" for
@@ -103,4 +103,8 @@ test("a resort inside its season whose lift feed says closed today is not called
       "As of Dec 8, Aspen Mountain is open for the 2026-27 season since its confirmed opening on Nov 26.",
     );
   }
+});
+
+test("normalize before redaction and deduplication", () => {
+  assert.equal(redactQuestion("  mail\t\nme   j＠example.com  or １２３４５６７ "), "mail me [email] or [number]");
 });

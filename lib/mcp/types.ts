@@ -73,7 +73,7 @@ export interface McpDataSource extends McpHistorySource {
    * Record a question the ask router could not answer. Optional and
    * fire-and-forget: a failure must never surface to the caller.
    */
-  logUnmatchedQuestion?(entry: UnmatchedQuestion): Promise<void>;
+  logUnmatchedQuestion?(entry: UnmatchedQuestion, signal: AbortSignal): Promise<void>;
   /**
    * Rendered timelapse clips per cam of a resort (`cam_timelapse_current`,
    * migration 031), shaped by lib/cam-timelapse shapeTimelapses. Null when

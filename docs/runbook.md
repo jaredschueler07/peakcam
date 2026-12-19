@@ -414,23 +414,9 @@ PostHog `identify(user.id, { email_domain })` runs on sign-in and `reset()` on s
 
 Source of truth is `supabase/email-templates/*.html` (mirrored, JSON-escaped, in `templates.json`, which also holds the subjects as `mailer_subjects_*`). **Supabase does not read the repo.** A template change takes effect only when the HTML is pasted into the dashboard: project `owsxnogvufankayfwczl` → **Authentication → Email Templates → (Confirm signup | Reset password | …) → Source**, then Save.
 
-`confirmation.html` (Confirm signup) and `recovery.html` (Reset password) link straight to our callback with a token hash:
-
-```
-{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=signup&next={{ .RedirectTo }}
-{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=recovery&next={{ .RedirectTo }}
-```
-
-`app/auth/callback/route.ts` verifies the hash server-side (`supabase.auth.verifyOtp({ token_hash, type })`) and writes the session cookies from that response, so the link works in whichever browser opens it. The previous `{{ .ConfirmationURL }}` form bounced through Supabase's `/auth/v1/verify` and came back with a PKCE `code` that only the browser holding the code-verifier cookie could exchange — mail-app webviews and second devices landed on `/auth?error=auth_failed&reason=missing_code_verifier` with the account already confirmed. The `code` path is still handled, for links already sitting in inboxes and for the templates that keep `{{ .ConfirmationURL }}` (invite, email change). `{{ .RedirectTo }}` is the `emailRedirectTo` the form sent (`…/auth/callback?next=/favorites`); the callback unwraps it to its inner `next`, runs it through `safeNext()`, and collapses anything off-origin to `/`.
-
-Order of operations when changing these:
-
-1. Deploy the app with the `token_hash`-aware callback first — it is backwards compatible, the templates are not.
-2. **Authentication → URL Configuration**: Site URL must be `https://www.peakcam.io` (the link is built from `{{ .SiteURL }}`), and `https://www.peakcam.io/auth/callback` (or `https://www.peakcam.io/**`) must be on the redirect allowlist, otherwise Supabase downgrades `{{ .RedirectTo }}` to the bare Site URL and every confirmed user lands on `/` instead of their `next` page.
-3. Paste `supabase/email-templates/confirmation.html` into **Confirm signup** and `recovery.html` into **Reset password**; Save each.
-4. Test with a designated inbox: sign up on one device, open the link in a different browser → should land on the `next` page with `?welcome=signup`; request a password reset → link should land on `/auth/update-password` signed in. In PostHog, `auth_callback_failed` with `reason=verify_failed` means the hash was expired or already used (token-hash links are single-use — a mail scanner that follows the link first consumes it).
-
-Rollback: paste the previous template body back (the `{{ .ConfirmationURL }}` form is in git history for both files). The callback keeps accepting `code`, so no app change is needed to roll back.
+1. First apply `recovery.html` with `{{ .ConfirmationURL }}`. Supabase returns a PKCE code to the browser that requested the reset. Verify that the site URL is `https://www.peakcam.io` and that the redirect allowlist preserves `/auth/callback?next=%2Fauth%2Fupdate-password`. Old token-hash reset links fail closed after deploy. Ask those users to request a new reset in the same browser.
+2. Deploy the callback. A signup link confirms the address in an isolated, non-persisting client. It never sets or replaces a session. The user then signs in explicitly. Invite, email change and Google callbacks continue to use PKCE. Keep passwordless sign-in on the code template.
+3. Apply the revised signup copy in `confirmation.html`. Verify same-browser recovery and cross-device signup with a designated test account. Check that confirmation cannot replace a signed-in session, that an unrelated browser cannot use a reset code, and that pending favorites save only after explicit sign-in. Avoid reverting to a callback that accepts unbound session tokens.
 
 ## Google sign-in (Supabase provider + Google Cloud)
 
@@ -692,9 +678,15 @@ curl -s 'https://www.peakcam.io/api/v1/ask?q=how+much+snow+at+alta' | jq -r .sen
 curl -s https://www.peakcam.io/index.md | sed -n '/^## Best Snow Scores today/,/^## Most new snow/p' | head -8
 ```
 
-Unmatched `/ask` questions land in `agent_memory` (`entity = 'ask:unmatched'`, `source_agent`
-`ask-api` or `ask-mcp`, `source_thread` = salted day-scoped IP hash or null, `expires_at` 30
-days). Review with
+Migration 041 gates logging for unmatched questions across `/ask` and `/api/v1/ask`
+(including batch calls). Without a trusted Vercel client address and server-side
+`CAM_REPORT_SALT`, including over MCP, answers still work and logging is skipped.
+The service-only RPC deduplicates normalized, redacted questions over 24 hours,
+limits each day-scoped source hash to three inserts per hour and all sources to
+20 per hour and 120 per rolling day, and samples 10% after 60. Each attempt
+can remove up to 100 expired or 30-day-old rows, including legacy records.
+Cleanup is traffic-driven. Idle tables can retain expired records until the next
+attempt. At 3,600 rows no new samples are accepted. Review with
 `select fact, source_agent, created_at from agent_memory where entity = 'ask:unmatched' order by created_at desc limit 50;`
 and turn recurring misses into alias or intent rules in `lib/ask/aliases.ts` / `lib/ask/router.ts`.
 

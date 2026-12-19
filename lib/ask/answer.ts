@@ -76,6 +76,8 @@ function ref(resort: ResortWithData): AskResortRef {
 /** Strip e-mail addresses and long digit runs before a question is logged. */
 export function redactQuestion(question: string): string {
   return question
+    .normalize("NFKC")
+    .replace(/\s+/gu, " ")
     .replace(/[\w.+-]+@[\w-]+\.[\w.-]+/g, "[email]")
     .replace(/\b\d{7,}\b/g, "[number]")
     .trim()
@@ -304,7 +306,7 @@ async function logUnmatched(ctx: AskContext, question: string, options: AskOptio
   if (!log) return;
   const entry: UnmatchedQuestion = { question: redactQuestion(question), ipHash: options.ipHash ?? null, via: options.via };
   try {
-    await Promise.race([log.call(ctx.data, entry), new Promise<void>((resolve) => setTimeout(resolve, 800))]);
+    await log.call(ctx.data, entry, AbortSignal.timeout(800));
   } catch {
     // Logging is best-effort; the answer never depends on it.
   }

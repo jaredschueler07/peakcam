@@ -1,3 +1,4 @@
+import { publicFailure } from "@/lib/public-api/failure";
 import { loadPublicApiCatalog } from "@/lib/public-api/data";
 import { publicJson, publicOptions } from "@/lib/public-api/headers";
 import { buildStatus, STATUS_CACHE_CONTROL } from "@/lib/public-api/status";
@@ -16,7 +17,7 @@ export async function GET(): Promise<Response> {
     return publicJson(buildStatus(catalog), { cacheControl: STATUS_CACHE_CONTROL });
   } catch (error) {
     return publicJson(
-      { status: "degraded", generatedAt: new Date().toISOString(), issues: [`The catalogue read failed: ${error instanceof Error ? error.message : String(error)}`] },
+      { status: "degraded", generatedAt: new Date().toISOString(), issues: ["The catalogue is temporarily unavailable."], ...publicFailure("catalogue_unavailable", error) },
       { status: 503, cacheControl: "no-store" },
     );
   }

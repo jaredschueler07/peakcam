@@ -5,8 +5,8 @@
 // read as /api/v1 (lib/public-api/data.ts), the NWS forecast helper the
 // resort page uses, a 15-minute-cached read of `snowpack_daily`
 // (public-read, migration 005), the `cam_still_timeline` view (migration
-// 024) and an anon insert into `agent_memory` for unmatched /ask questions
-// (migration 003 grants anon insert). Importing this module imports the anon
+// 024) and an admission-controlled RPC for unmatched /ask questions
+// (migration 041). Importing this module imports the anon
 // Supabase client, which throws without env — so only the routes import it;
 // tests inject a fixture McpDataSource instead.
 // ─────────────────────────────────────────────────────────────
@@ -62,24 +62,16 @@ const getCamStillFramesCached = unstable_cache(
   { revalidate: PUBLIC_API_REVALIDATE_SECONDS, tags: ["peakcam-resort-catalog"] },
 );
 
-/** `agent_memory.entity` for logged questions; `select … where entity = …` to review them. */
-export const UNMATCHED_QUESTION_ENTITY = "ask:unmatched";
-/** Logged rows expire after this many days (the table's optional TTL column). */
-export const UNMATCHED_QUESTION_TTL_DAYS = 30;
-
-async function logUnmatchedQuestion(entry: UnmatchedQuestion): Promise<void> {
+async function logUnmatchedQuestion(entry: UnmatchedQuestion, signal: AbortSignal): Promise<void> {
+  if (!entry.ipHash) return;
   const client = getServiceClient();
   if (!client) return;
-  const expires = new Date(Date.now() + UNMATCHED_QUESTION_TTL_DAYS * 86_400_000).toISOString();
-  const { error } = await client.from("agent_memory").insert({
-    entity: UNMATCHED_QUESTION_ENTITY,
-    fact: entry.question,
-    source_agent: `ask-${entry.via}`,
-    source_thread: entry.ipHash,
-    confidence: 0.5,
-    expires_at: expires,
-  });
-  if (error) console.warn("[ask] could not log unmatched question:", error.message);
+  // Optional telemetry. Never retry a failed request as an unbounded INSERT.
+  await client.rpc("record_unmatched_question", {
+    p_question: entry.question.trim().slice(0, 200),
+    p_source: entry.ipHash,
+    p_via: entry.via,
+  }).abortSignal(signal);
 }
 
 export const productionDataSource: McpDataSource = {

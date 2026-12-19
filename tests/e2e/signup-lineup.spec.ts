@@ -318,13 +318,18 @@ test("keyboard reaches the chooser and Escape restores focus", async ({ page }) 
   await expect(page.getByRole("button", { name: "Choose my mountains", exact: true })).toBeFocused();
 });
 
-test("an email-confirmation link opened in a new tab finishes the lineup", async ({ page, context }) => {
+test("a confirmation link in a new tab leaves the lineup pending until explicit sign-in", async ({ page, context }) => {
   await page.goto("/ski-cams/colorado");
   await stageTwoMountains(page);
 
   const tab = await context.newPage();
   await tab.goto("/auth/callback?token_hash=fresh-confirm&type=signup&next=%2Fski-cams%2Fcolorado");
 
+  await expect(tab.getByText("Email confirmed. Sign in to continue.")).toBeVisible();
+  expect(await tab.evaluate((key) => localStorage.getItem(key), STORAGE_KEY)).not.toBeNull();
+  await tab.getByLabel("Email address", { exact: true }).fill("fixture@example.invalid");
+  await tab.getByLabel("Password", { exact: true }).fill("Fixture-password-2026");
+  await tab.locator("form").getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(tab).toHaveURL(/\/ski-cams\/colorado$/);
   await expect.poll(async () => (await favoriteCount(tab))).toBe(2);
   // Supabase shares the authenticated session with the original tab. Either

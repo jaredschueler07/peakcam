@@ -149,7 +149,7 @@ export function AuthForm({
   if (sent) return <div className="space-y-4 py-4 text-sm text-bark">
     <h3 className="text-lg font-bold text-ink">Check your email</h3>
     <p role="status" className="break-words">{mode === "signup" || mode === "confirm" ? `If ${email} needs confirmation, we’ll send an email to finish setting up your account.` : `If ${email} has a PeakCam account, we’ll send a ${mode === "reset" ? "password reset link" : EMAIL_CODE_ENABLED ? "sign-in code" : "sign-in link"}.`}</p>
-    {mode !== "link" || !EMAIL_CODE_ENABLED ? <p>Open the link in this browser to finish.</p> : null}
+    {mode !== "link" || !EMAIL_CODE_ENABLED ? <p>{mode === "reset" ? "Open the reset link in this same browser." : "Confirm your email, then sign in to continue."}</p> : null}
     {mode === "link" && (EMAIL_CODE_ENABLED ? codeForm : <details><summary className="min-h-11 cursor-pointer py-3 font-bold">Enter a code instead</summary>{codeForm}</details>)}
     <p>Check your junk folder if it doesn’t arrive.</p>
     {error && <p role="alert" className="text-sm text-poor">{error}</p>}

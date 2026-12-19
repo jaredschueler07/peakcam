@@ -9,7 +9,8 @@
 // Supabase client, so only routes import it.
 // ─────────────────────────────────────────────────────────────
 
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
+import { isIP } from "node:net";
 import { productionDataSource } from "@/lib/mcp/data";
 import { buildTools } from "@/lib/mcp/tools";
 import type { AskAnswerPublic } from "@/lib/public-api/schema";
@@ -104,15 +105,13 @@ export async function readQuestion(request: Request): Promise<QuestionRead> {
   return { ok: true, question: trimmed };
 }
 
-/** Salted, day-scoped hash of the first `x-forwarded-for` hop; null when there is no salt or no IP. */
+/** Only use the platform-supplied address. Skip telemetry without a trusted source. */
 export function hashClientIp(request: Request): string | null {
   const salt = process.env.CAM_REPORT_SALT;
-  if (!salt) return null;
-  const xff = request.headers.get("x-forwarded-for");
-  const ip = xff?.split(",")[0]?.trim() || request.headers.get("x-real-ip")?.trim() || null;
-  if (!ip) return null;
+  const ip = request.headers.get("x-vercel-forwarded-for")?.trim();
+  if (process.env.VERCEL !== "1" || !salt || !ip || !isIP(ip)) return null;
   const today = new Date().toISOString().slice(0, 10);
-  return createHash("sha256").update(`${ip}${salt}${today}`).digest("hex").slice(0, 32);
+  return createHmac("sha256", salt).update(`ask:${today}:${ip}`).digest("hex").slice(0, 32);
 }
 
 export async function answerHttp(request: Request, question: string): Promise<AskAnswerPublic> {

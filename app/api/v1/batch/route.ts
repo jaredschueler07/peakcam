@@ -1,3 +1,4 @@
+import { publicFailure } from "@/lib/public-api/failure";
 import { PUBLIC_API_ATTRIBUTION, PUBLIC_API_FORECAST_ATTRIBUTION, PUBLIC_API_LICENSE_URL, publicError, publicJson, publicOptions } from "@/lib/public-api/headers";
 import { parseBatchBody, type BatchPath } from "@/lib/public-api/batch";
 import type { BatchResponsePublic } from "@/lib/public-api/schema";
@@ -37,10 +38,8 @@ type SlugContext = { params: Promise<{ slug: string }> };
 
 async function dispatch(item: BatchPath, callerRequest: Request): Promise<Response> {
   const headers = new Headers({ accept: "application/json" });
-  for (const h of ["x-forwarded-for", "x-real-ip"]) {
-    const val = callerRequest.headers.get(h);
-    if (val) headers.set(h, val);
-  }
+  const source = callerRequest.headers.get("x-vercel-forwarded-for");
+  if (source) headers.set("x-vercel-forwarded-for", source);
   const request = new Request(`${SITE_URL}${item.path}`, { method: "GET", headers });
   const ctx: SlugContext = { params: Promise.resolve({ slug: item.slug ?? "" }) };
   switch (item.route) {
@@ -93,7 +92,7 @@ async function run(item: BatchPath, callerRequest: Request): Promise<{ result: B
     }
     return { result: { path: item.path, status: response.status, body }, hasForecastCredit };
   } catch (error) {
-    return { result: { path: item.path, status: 500, body: { error: "handler_failed", detail: error instanceof Error ? error.message : String(error), status: 500 } }, hasForecastCredit: false };
+    return { result: { path: item.path, status: 500, body: { ...publicFailure("handler_failed", error), status: 500 } }, hasForecastCredit: false };
   }
 }
 

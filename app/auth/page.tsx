@@ -29,7 +29,10 @@ function SignIn() {
   const initialError = failed
     ? "That sign-in link expired or couldn’t be opened in this browser. Please request a new link."
     : oauthFailed ? authErrorMessage({ code: reason }) : null;
-  return <AuthForm redirectTo={params?.get("next") ?? "/"} initialMode={params?.get("mode") === "signup" ? "signup" : "signin"} initialError={initialError} />;
+  return <>
+    {params?.get("confirmed") === "1" && <p role="status" className="mb-4 text-sm text-forest">Email confirmed. Sign in to continue.</p>}
+    <AuthForm redirectTo={params?.get("next") ?? "/"} initialMode={params?.get("mode") === "signup" ? "signup" : "signin"} initialError={initialError} />
+  </>;
 }
 export default function AuthPage() {
   return <main id="main-content" className="mx-auto min-h-dvh w-full max-w-md px-4 py-8">
