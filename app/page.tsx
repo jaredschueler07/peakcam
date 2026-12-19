@@ -1,3 +1,4 @@
+import { serializeJsonLd } from "@/lib/json-ld";
 import { hasFreshSnowForecast } from "@/lib/snow-forecast";
 import { availableCameras } from "@/lib/cam-preview";
 import { SITE_URL } from "@/lib/site";
@@ -142,7 +143,7 @@ export default async function Home() {
       <main>
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(resortListJsonLd) }}
+          dangerouslySetInnerHTML={{ __html: serializeJsonLd(resortListJsonLd) }}
         />
         <PeakHero resortCount={resorts.length} freshness={{ segments: freshness.segments }} />
         <PowderTicker rows={powderRows} />

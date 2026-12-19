@@ -1,4 +1,5 @@
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
+import { publicHttps } from "../public-https";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { setEmailClientForTests, type EmailClient } from "../email";
@@ -570,7 +571,7 @@ test("opening day: a failed dedupe read sends nothing rather than risk a second 
 // after the response is decided; each alerted subscriber's enabled webhooks
 // get one signed powder.alert per resort.
 
-test("writes a run row around the run and delivers a verifiable signed webhook per alert", async () => {
+test("writes a run row around the run and delivers a verifiable signed webhook per alert", async (t) => {
   const restoreEnv = withTriggerEnv();
   const originalFetch = globalThis.fetch;
   const { GET } = await import("../../app/api/alerts/trigger/route");
@@ -581,6 +582,11 @@ test("writes a run row around the run and delivers a verifiable signed webhook p
   const deliveries: Array<{ headers: Record<string, string>; body: string }> = [];
   try {
     const sent = captureMail();
+    t.mock.method(publicHttps, "request", async (url: URL, init: Parameters<typeof publicHttps.request>[1]) => {
+      assert.equal(url.href, "https://hooks.example.test/peakcam");
+      deliveries.push({ headers: init.headers, body: String(init.body) });
+      return { status: 204, type: "", text: "" };
+    });
     globalThis.fetch = async (input, init) => {
       const url = String(input);
       const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
@@ -598,10 +604,6 @@ test("writes a run row around the run and delivers a verifiable signed webhook p
           id: "dest-1", subscriber_id: "sub", kind: "webhook", target: "https://hooks.example.test/peakcam", secret,
           created_at: "2026-11-01T00:00:00.000Z", last_delivered_at: null, failures: 2, disabled_at: null,
         }]);
-      }
-      if (url === "https://hooks.example.test/peakcam") {
-        deliveries.push({ headers: init!.headers as Record<string, string>, body: String(init!.body) });
-        return new Response(null, { status: 204 });
       }
       if (url.includes("/resort_openings?")) return json([]);
       if (url.includes("api.open-meteo.com")) return json({});
@@ -665,10 +667,10 @@ test("writes a run row around the run and delivers a verifiable signed webhook p
   }
 });
 
-test("a weather-model report still alerts, and the email and the webhook say it is an estimate", () => checkSourceAlerts(false));
-test("a mid-batch Resend 429 retries only the refused alert", () => checkSourceAlerts(true));
+test("a weather-model report still alerts, and the email and the webhook say it is an estimate", (t) => checkSourceAlerts(t, false));
+test("a mid-batch Resend 429 retries only the refused alert", (t) => checkSourceAlerts(t, true));
 
-async function checkSourceAlerts(throttleSecond: boolean) {
+async function checkSourceAlerts(t: TestContext, throttleSecond: boolean) {
   const restoreEnv = withTriggerEnv();
   const originalFetch = globalThis.fetch;
   const { GET } = await import("../../app/api/alerts/trigger/route");
@@ -685,6 +687,11 @@ async function checkSourceAlerts(throttleSecond: boolean) {
       sent.push(payload);
       return { data: { id: "test" }, error: null };
     } } } as unknown as EmailClient);
+    t.mock.method(publicHttps, "request", async (url: URL, init: Parameters<typeof publicHttps.request>[1]) => {
+      assert.equal(url.hostname, "hooks.example.test");
+      deliveries.set(url.pathname.slice(1), String(init.body));
+      return { status: 204, type: "", text: "" };
+    });
     globalThis.fetch = async (input, init) => {
       const url = String(input);
       const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
@@ -695,10 +702,6 @@ async function checkSourceAlerts(throttleSecond: boolean) {
           id: `dest-${sub}`, subscriber_id: sub, kind: "webhook", target: `https://hooks.example.test/${sub}`, secret,
           created_at: "2026-11-01T00:00:00.000Z", last_delivered_at: null, failures: 0, disabled_at: null,
         })));
-      }
-      if (url.startsWith("https://hooks.example.test/")) {
-        deliveries.set(url.split("/").pop()!, String(init!.body));
-        return new Response(null, { status: 204 });
       }
       if (url.includes("/resort_openings?")) return json([]);
       if (url.includes("api.open-meteo.com")) return json({});

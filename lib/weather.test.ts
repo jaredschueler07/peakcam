@@ -316,3 +316,30 @@ test("bucketIntoPeriods leaves precipProbability null when all bucket hours are 
   assert.equal(out.length, 1);
   assert.equal(out[0].precipProbability, null);
 });
+
+test("NWS forecast destinations are built from grid coordinates, never point-response URLs", async (t) => {
+  const { publicHttps } = await import("./public-https");
+  const { resolveGridPoint, getNwsDocument, getWeatherForecast, getHourlyForecast } = await import("./weather");
+  const calls: string[] = [];
+  const properties = {
+    gridId: "BOU", gridX: 5, gridY: 12,
+    forecast: "https://elsewhere.example", forecastHourly: "https://elsewhere.example/hourly",
+    forecastGridData: "https://elsewhere.example/grid",
+  };
+  t.mock.method(publicHttps, "request", async (url: URL) => {
+    calls.push(url.href);
+    return { status: url.pathname.startsWith("/points/") ? 200 : 302, text: JSON.stringify({ properties }) };
+  });
+  const points = "https://api.weather.gov/points/39.7000,-105.8000";
+  const grid = "https://api.weather.gov/gridpoints/BOU/5,12";
+  assert.equal((await resolveGridPoint(39.7, -105.8))?.forecastGridDataUrl, grid);
+  assert.equal(await getWeatherForecast(39.7, -105.8), null);
+  assert.equal(await getHourlyForecast(39.7, -105.8), null);
+  assert.deepEqual(calls, [points, points, grid + "/forecast", points, grid + "/forecast/hourly"]);
+  for (const bad of [grid + "?x=1", grid.replace("gov", "gov:8123"), grid.replace("api.", "user@api."), "https://elsewhere.example"]) {
+    await assert.rejects(getNwsDocument(bad), /Invalid NWS/);
+  }
+  properties.gridId = "invalid";
+  assert.equal(await resolveGridPoint(39.7, -105.8), null);
+  assert.equal(calls.length, 6);
+});

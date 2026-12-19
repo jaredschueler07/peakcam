@@ -1,3 +1,4 @@
+import { serializeJsonLd } from "@/lib/json-ld";
 import { getAllResorts } from "@/lib/supabase";
 import { loadHeadlineScores } from "@/lib/headline-scores";
 import { SnowReportPage } from "@/components/snow-report/SnowReportPage";
@@ -70,7 +71,7 @@ export default async function SnowReport() {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
       <main id="main-content">
         <SnowReportPage resorts={resorts} headlineScores={headlineScores} />

@@ -17,6 +17,7 @@ import { ResortTabs } from "@/components/resort/ResortTabs";
 import { ResortDescription } from "@/components/resort/ResortDescription";
 import { buildResortFaqPage, faqPageLd } from "@/lib/resort-faq";
 import { profileAdditionalProperties, profileDescription, profileSameAs, resolveElevation } from "@/lib/resort-profile";
+import { serializeJsonLd } from "@/lib/json-ld";
 import { breadcrumbListLd, resortBreadcrumb, resortTabUrl } from "@/lib/resort-pages";
 import { SEASON_LABEL, upcomingOpeningDay } from "@/lib/openings";
 import type { NearbyResortsData } from "@/components/resort/NearbyResorts";
@@ -463,26 +464,26 @@ export default async function ResortPage({
     <main id="main-content">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(skiResortLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(skiResortLd) }}
       />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbLd) }}
       />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(webPageLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(webPageLd) }}
       />
       {eventLd && (
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(eventLd) }}
+          dangerouslySetInnerHTML={{ __html: serializeJsonLd(eventLd) }}
         />
       )}
       {faqLd && (
         <script
           type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(faqLd) }}
+          dangerouslySetInnerHTML={{ __html: serializeJsonLd(faqLd) }}
         />
       )}
       <ResortDetailPage

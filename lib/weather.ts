@@ -6,13 +6,12 @@ import type { WeatherPeriod, HourlyWeather, ForecastPeriod } from "./types";
 // All fetches MUST be server-side. NWS rate-limits aggressively.
 // ─────────────────────────────────────────────────────────────
 
-export const NWS_USER_AGENT = "PeakCam/1.0 (contact@peakcam.io)"; // NWS requires a UA string
+import { unstable_cache } from "next/cache";
+import { keyedSingleFlight } from "./keyed-single-flight";
+import { NWS_TIMEOUT_MS, NWS_USER_AGENT } from "./nws-config";
+import { publicHttps } from "./public-https";
 
-// Aborts a stuck NWS call after 5s so a slow/hung upstream can't hang the
-// page render — the caller's try/catch below turns the abort into the same
-// `null` result as any other NWS failure, which callers already render
-// around gracefully.
-export const NWS_TIMEOUT_MS = 5_000;
+export { NWS_TIMEOUT_MS, NWS_USER_AGENT };
 
 /** Snow-related keywords in NWS short forecast strings. */
 export const SNOW_KEYWORDS = [
@@ -85,29 +84,42 @@ interface NWSPeriod {
   probabilityOfPrecipitation?: { value: number | null };
 }
 
-/** Resolve NWS grid point from lat/lng.
- *  Returns { office, gridX, gridY, forecastUrl, forecastHourlyUrl, forecastGridDataUrl }.
- *  Shared with scripts/snotel-sync.ts — keep it dependency-free (no Node-only imports). */
+const NWS_ORIGIN = "https://api.weather.gov";
+const NWS_PATH = /^\/(?:points\/-?\d{1,3}\.\d{4},-?\d{1,3}\.\d{4}|gridpoints\/[A-Z0-9]{3}\/\d{1,4},\d{1,4}(?:\/forecast(?:\/hourly)?)?)$/;
+
+const loadNws = keyedSingleFlight(async (href: string) => {
+  const url = new URL(href);
+  if (url.origin !== NWS_ORIGIN || url.username || url.password || url.search || url.hash || !NWS_PATH.test(url.pathname)) {
+    throw new Error("Invalid NWS endpoint");
+  }
+  const { status, text } = await publicHttps.request(url, {
+    signal: AbortSignal.timeout(NWS_TIMEOUT_MS),
+    headers: { "User-Agent": NWS_USER_AGENT },
+    maxBytes: 2_000_000,
+  });
+  if (status !== 200) throw new Error("NWS response unavailable");
+  return JSON.parse(text);
+}, (href) => href);
+
+// The socket-level transport bypasses Next's fetch cache. Keep hourly reuse
+// across ISR requests, but let the standalone sync run outside Next.
+export const getNwsDocument = process.env.NEXT_RUNTIME === "nodejs"
+  ? unstable_cache(loadNws, ["peakcam:nws:v1"], { revalidate: 3600 })
+  : loadNws;
+
+/** Use only the office and integer grid coordinates, never response URLs. */
 export async function resolveGridPoint(lat: number, lng: number) {
-  const pointsRes = await fetch(
-    `https://api.weather.gov/points/${lat.toFixed(4)},${lng.toFixed(4)}`,
-    {
-      headers: { "User-Agent": NWS_USER_AGENT },
-      next: { revalidate: 3600 },
-      signal: AbortSignal.timeout(NWS_TIMEOUT_MS),
-    }
-  );
-  if (!pointsRes.ok) return null;
-  const data = await pointsRes.json();
-  const props = data?.properties;
-  if (!props) return null;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  const data = await getNwsDocument(`${NWS_ORIGIN}/points/${lat.toFixed(4)},${lng.toFixed(4)}`);
+  const { gridId: office, gridX, gridY } = data?.properties ?? {};
+  if (typeof office !== "string" || !/^[A-Z0-9]{3}$/.test(office) ||
+    ![gridX, gridY].every((n) => Number.isInteger(n) && n >= 0 && n <= 9999)) return null;
+  const base = `${NWS_ORIGIN}/gridpoints/${office}/${gridX},${gridY}`;
   return {
-    office: props.gridId as string,
-    gridX: props.gridX as number,
-    gridY: props.gridY as number,
-    forecastUrl: props.forecast as string,
-    forecastHourlyUrl: props.forecastHourly as string,
-    forecastGridDataUrl: props.forecastGridData as string | undefined,
+    office, gridX, gridY,
+    forecastUrl: base + "/forecast",
+    forecastHourlyUrl: base + "/forecast/hourly",
+    forecastGridDataUrl: base,
   };
 }
 
@@ -210,13 +222,7 @@ export async function getWeatherForecast(
     const grid = await resolveGridPoint(lat, lng);
     if (!grid?.forecastUrl) return null;
 
-    const forecastRes = await fetch(grid.forecastUrl, {
-      headers: { "User-Agent": NWS_USER_AGENT },
-      next: { revalidate: 3600 },
-      signal: AbortSignal.timeout(NWS_TIMEOUT_MS),
-    });
-    if (!forecastRes.ok) return null;
-    const forecastData = await forecastRes.json();
+    const forecastData = await getNwsDocument(grid.forecastUrl);
     const periods: NWSPeriod[] = forecastData?.properties?.periods ?? [];
     const days = parseNwsForecastPeriods(periods, blendByDate);
 
@@ -247,13 +253,7 @@ export async function getHourlyForecast(
     const grid = await resolveGridPoint(lat, lng);
     if (!grid?.forecastHourlyUrl) return null;
 
-    const res = await fetch(grid.forecastHourlyUrl, {
-      headers: { "User-Agent": NWS_USER_AGENT },
-      next: { revalidate: 3600 },
-      signal: AbortSignal.timeout(NWS_TIMEOUT_MS),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
+    const data = await getNwsDocument(grid.forecastHourlyUrl);
     const periods = data?.properties?.periods ?? [];
 
     const hourly: HourlyWeather[] = periods.slice(0, 48).map(

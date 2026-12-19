@@ -87,13 +87,16 @@ const CSP_DIRECTIVES = [
   "report-to csp-endpoint",
 ].join("; ");
 
-// Enforced today. These four directives do not depend on which hosts the cam
+// Enforced today. These directives do not depend on which hosts the cam
 // tiles load from, so they are safe to block on now: nothing on the site uses
 // <object>/<embed>, no page sets <base>, every form is handled by an onSubmit
 // (no cross-origin form posts; Supabase auth uses fetch and redirects), and
 // X-Frame-Options already pins framing to SAMEORIGIN. Widen this list as the
 // report-only policy's violation stream comes back clean per directive.
 const CSP_ENFORCED = [
+  // React attaches event listeners in JS. Disallow inline HTML handler
+  // attributes without blocking Next's inline hydration scripts.
+  "script-src-attr 'none'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

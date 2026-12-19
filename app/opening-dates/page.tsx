@@ -1,3 +1,4 @@
+import { serializeJsonLd } from "@/lib/json-ld";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getAllResorts, getResortOpenings } from "@/lib/supabase";
@@ -142,8 +143,8 @@ export default async function OpeningDatesPage() {
 
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqLd) }} />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(listLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(faqLd) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: serializeJsonLd(listLd) }} />
       <Header showSearch={false} />
       <main id="main-content" className="mx-auto max-w-4xl px-5 py-12">
         <p className="pc-eyebrow mb-3">Season {SEASON_LABEL}</p>

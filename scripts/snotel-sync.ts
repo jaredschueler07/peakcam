@@ -38,8 +38,7 @@ import {
 import {
   estimateSnow,
   resolveGridPoint,
-  NWS_USER_AGENT,
-  NWS_TIMEOUT_MS,
+  getNwsDocument,
   SNOW_KEYWORDS,
 } from "../lib/weather.js";
 
@@ -278,17 +277,12 @@ async function fetchNwsForecast(
     if (!forecastUrl) return defaults;
 
     // Step 2: fetch forecast (Summary)
-    const forecastRes = await fetch(forecastUrl, {
-      headers: { "User-Agent": NWS_USER_AGENT },
-      signal: AbortSignal.timeout(NWS_TIMEOUT_MS),
-    });
-    
+    const forecastData = await getNwsDocument(forecastUrl);
     let totalSnow = 0;
     let maxHigh = -Infinity;
     let snowingNow = false;
     
-    if (forecastRes.ok) {
-      const forecastData = await forecastRes.json();
+    if (forecastData) {
       const periods: Array<{
         temperature: number;
         shortForecast: string;
@@ -311,16 +305,7 @@ async function fetchNwsForecast(
     snowingNow = hasCurrentSnowForecast(await getHourlyForecast(lat, lng));
 
     // Step 3: fetch Grid Data (for tags/narrative)
-    let gridData = null;
-    if (gridUrl) {
-      const gridRes = await fetch(gridUrl, {
-        headers: { "User-Agent": NWS_USER_AGENT },
-        signal: AbortSignal.timeout(NWS_TIMEOUT_MS),
-      });
-      if (gridRes.ok) {
-        gridData = await gridRes.json();
-      }
-    }
+    const gridData = gridUrl ? await getNwsDocument(gridUrl).catch(() => null) : null;
 
     return {
       snowInchesNext48h: totalSnow,

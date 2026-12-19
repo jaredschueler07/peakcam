@@ -14,6 +14,7 @@
 // retry ladder and the signature round-trip are unit-tested without I/O.
 // ─────────────────────────────────────────────────────────────
 
+import { isPublicHostname, publicHttps } from "../public-https";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 export const WEBHOOK_SECRET_PREFIX = "whsec_";
@@ -165,13 +166,6 @@ export type WebhookUrlCheck = { ok: true; url: string } | { ok: false; error: st
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
-function isPrivateIPv4(host: string): boolean {
-  const parts = host.split(".").map(Number);
-  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return false;
-  const [a, b] = parts;
-  return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
-}
-
 /**
  * A webhook target the trigger will POST to from the server, so this is an
  * SSRF boundary: https only, no credentials, no private or link-local
@@ -198,7 +192,7 @@ export function validateWebhookUrl(raw: unknown, options: { allowInsecure?: bool
   } else if (url.protocol !== "https:") {
     return { ok: false, error: "url must use https" };
   }
-  if (!options.allowInsecure && (loopback || isPrivateIPv4(host) || host.endsWith(".local") || host.endsWith(".internal"))) {
+  if (!(options.allowInsecure && loopback) && !isPublicHostname(host)) {
     return { ok: false, error: "url must be a public host" };
   }
   url.hash = "";
@@ -242,7 +236,9 @@ const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(r
  * id, so a receiver that stores ids dedupes retries. Never throws.
  */
 export async function deliverWebhook(options: WebhookDeliveryOptions): Promise<WebhookDeliveryResult> {
-  const fetchImpl = options.fetchImpl ?? fetch;
+  // Retry with a new socket and fresh, validated DNS results every time.
+  // Never trust a stored destination, even one registered before this policy.
+  const localTest = process.env.ALERT_WEBHOOK_ALLOW_LOOPBACK === "1" && !process.env.VERCEL;
   const sleep = options.sleep ?? defaultSleep;
   const now = options.now ?? Date.now;
   const maxAttempts = options.maxAttempts ?? WEBHOOK_MAX_ATTEMPTS;
@@ -266,13 +262,15 @@ export async function deliverWebhook(options: WebhookDeliveryOptions): Promise<W
     attempts++;
     const timestamp = Math.floor(now() / 1000);
     try {
-      const response = await fetchImpl(options.url, {
-        method: "POST",
-        headers: webhookHeaders(options.secret, id, timestamp, options.body),
-        body: options.body,
-        redirect: "manual",
-        signal: AbortSignal.timeout(attemptTimeout),
-      });
+      const check = validateWebhookUrl(options.url, { allowInsecure: localTest });
+      if (!check.ok) return { ok: false, id, attempts, status: null, error: "invalid_destination" };
+      const url = new URL(check.url);
+      const headers = webhookHeaders(options.secret, id, timestamp, options.body);
+      const signal = AbortSignal.timeout(attemptTimeout);
+      const testFetch = options.fetchImpl ?? (localTest && LOOPBACK_HOSTS.has(url.hostname) ? fetch : null);
+      const response = testFetch
+        ? await testFetch(check.url, { method: "POST", headers, body: options.body, redirect: "manual", signal })
+        : await publicHttps.request(url, { headers, body: options.body, signal });
       status = response.status;
       if (response.status >= 200 && response.status < 300) {
         return { ok: true, id, attempts, status };
