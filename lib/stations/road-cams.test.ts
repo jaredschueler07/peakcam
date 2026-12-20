@@ -131,3 +131,17 @@ test("routes: normalisation treats SR-210 / 210 / sr 210 alike, I-80 stays disti
   assert.equal(routeMatches("SR-89", ACCESS_ROUTES.alta), false);
   assert.equal(routeMatches(null, ACCESS_ROUTES.alta), false);
 });
+
+test("agency controls apply both when parsing Caltrans and when preparing rows", () => {
+  const cams = parseCaltrans(json("caltrans-d3.json"));
+  const base = cams.find(c => c.name === "Hwy 50 at Meyers")!;
+  for (const imageUrl of [
+    "https://example.org/camera.jpg", "https://cwwp2.dot.ca.gov/other.jpg",
+    base.imageUrl.replace("https:", "http:"), base.imageUrl.replace("gov/", "gov:8443/"),
+    base.imageUrl.replace("https://", "https://user@"),
+  ]) {
+    const fixture = readFileSync(join(FIX, "caltrans-d3.json"), "utf8").replace(base.imageUrl, imageUrl);
+    assert.equal(parseCaltrans(JSON.parse(fixture)).length, cams.length - 1);
+    assert.equal(matchApproachCams([HEAVENLY], [{ ...base, imageUrl }]).size, 0);
+  }
+});

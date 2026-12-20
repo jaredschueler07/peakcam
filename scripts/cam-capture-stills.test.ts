@@ -35,28 +35,10 @@ test("fog (bright, low contrast) and ordinary scenes pass", () => {
   assert.equal(isBlankFrame(frameStats(scene)), false);
 });
 
-test("ffmpegFrameArgs passes rw_timeout on network inputs, HLS reload caps on .m3u8 only, nothing on local files", () => {
-  const net = ffmpegFrameArgs("https://skicooper.com:8443/top_mtn/index.m3u8", "/tmp/out.jpg", "https://skicooper.com/cams");
-  assert.ok(net.includes("-rw_timeout") && net[net.indexOf("-rw_timeout") + 1] === "20000000");
-  assert.ok(net.includes("-max_reload") && net[net.indexOf("-max_reload") + 1] === "2");
-  assert.ok(net.includes("-m3u8_hold_counters") && net[net.indexOf("-m3u8_hold_counters") + 1] === "2");
-  assert.ok(net.includes("-referer") && net[net.indexOf("-referer") + 1] === "https://skicooper.com/cams");
-
-  const signed = ffmpegFrameArgs("https://cdn.example.com/live/index.m3u8?token=a.b", "/tmp/out.jpg");
-  assert.ok(signed.includes("-max_reload"), "query string after .m3u8");
-  assert.ok(signed.indexOf("-max_reload") < signed.indexOf("-i"), "input options precede -i");
-
-  // ffmpeg 9 exits 8 "Option m3u8_hold_counters not found" when a non-HLS URL carries them.
-  const stream = ffmpegFrameArgs("https://stream.example.com/cam1/video.mjpg?u=m3u8", "/tmp/out.jpg");
-  assert.ok(stream.includes("-rw_timeout"));
-  assert.equal(stream.includes("-max_reload"), false);
-  assert.equal(stream.includes("-m3u8_hold_counters"), false);
-
-  const local = ffmpegFrameArgs("/tmp/frame.jpg.raw", "/tmp/out.jpg");
-  assert.equal(local.includes("-rw_timeout"), false);
-  assert.equal(local.includes("-max_reload"), false);
-  assert.equal(local.includes("-m3u8_hold_counters"), false);
-  assert.equal(local.includes("-user_agent"), false);
+test("ffmpegFrameArgs accepts only a local file and forces a demuxer", () => {
+  assert.throws(() => ffmpegFrameArgs("https://example.org/live.m3u8", "/tmp/out.jpg", "mpegts"));
+  const args = ffmpegFrameArgs("/tmp/input", "/tmp/out.jpg", "jpeg_pipe");
+  assert.equal(args[args.indexOf("-f") + 1], "jpeg_pipe");
 });
 
 test("m3u8In and ogImage extract stream and poster URLs from player HTML", () => {

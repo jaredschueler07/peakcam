@@ -32,8 +32,8 @@
  *
  * Usage: npx tsx scripts/cam-timelapse.ts [--dry-run] [--resort <slug>] [--cam <cam-id>]
  *        [--concurrency 2] [--max-cams 400] [--no-storms] [--prune-only] [--cache-dir <dir>]
- * Needs: ffmpeg on PATH, .env.local with NEXT_PUBLIC_SUPABASE_URL and
- * SUPABASE_SERVICE_ROLE_KEY, migration 031 applied (poster_url & co.).
+ * Needs: Docker on PATH, .env.local with NEXT_PUBLIC_SUPABASE_URL and
+ * SUPABASE_SERVICE_ROLE_KEY, migration 042 and a pinned PEAKCAM_MEDIA_IMAGE.
  * Scheduled via com.peakcam.cam-timelapse.plist every 6 h (StartInterval 21600).
  * `--dry-run` reads and renders to a temp dir but uploads and writes nothing.
  */
@@ -71,7 +71,13 @@ import { STORAGE_BUCKET as STILLS_BUCKET, THIN_BUCKET_HOURS, filterRetained, thi
 import { resortLocalDay } from "../lib/resort-timezone.js";
 import { chunkArray, fetchPagedRest, loadEnv, supabaseHeaders } from "./rest-helpers.mjs";
 
-const exec = promisify(execFile);
+import { mediaCommand } from "./media-sandbox.js";
+import { publicHttps } from "../lib/public-https.js";
+
+async function exec(tool: string, args: string[], opts: { timeout: number; killSignal?: NodeJS.Signals }) {
+  const cmd = mediaCommand(tool, args);
+  return promisify(execFile)("docker", cmd.args, { ...opts, env: cmd.env, encoding: "utf8" });
+}
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // ─── env ─────────────────────────────────────────────────────────────────
@@ -94,7 +100,7 @@ const PRUNE_ONLY = flag("--prune-only");
 const CACHE_DIR = opt("--cache-dir") ?? path.join(os.homedir(), ".cache", "peakcam", "cam-timelapse", "frames");
 /** Cached frames older than this are deleted at the end of a run (the longest clip window plus slack). */
 const CACHE_MAX_AGE_MS = 80 * 3_600_000;
-const FFMPEG = process.env.FFMPEG ?? "ffmpeg";
+const FFMPEG = "ffmpeg";
 
 type CamRow = {
   id: string;
@@ -112,17 +118,10 @@ async function rest<T>(pathAndQuery: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-/** Create the public bucket when it is missing (same shape as migration 031). */
+/** Fail closed unless migration 042 has made the bucket private. */
 async function ensureBucket(): Promise<void> {
-  const head = await fetch(`${SUPABASE_URL}/storage/v1/bucket/${TIMELAPSE_BUCKET}`, { headers: sb });
-  if (head.ok) return;
-  if (head.status !== 404 && head.status !== 400) throw new Error(`bucket GET ${head.status}: ${(await head.text()).slice(0, 160)}`);
-  const res = await fetch(`${SUPABASE_URL}/storage/v1/bucket`, {
-    method: "POST", headers: { ...sb, "Content-Type": "application/json" },
-    body: JSON.stringify({ id: TIMELAPSE_BUCKET, name: TIMELAPSE_BUCKET, public: true, file_size_limit: 4 * 1024 * 1024, allowed_mime_types: ["video/mp4", "image/jpeg"] }),
-  });
-  if (!res.ok) throw new Error(`bucket POST ${res.status}: ${(await res.text()).slice(0, 160)}`);
-  console.log(`[cam-timelapse] created public bucket ${TIMELAPSE_BUCKET}`);
+  const res = await fetch(`${SUPABASE_URL}/storage/v1/bucket/${TIMELAPSE_BUCKET}`, { headers: sb, redirect: "error" });
+  if (!res.ok || (await res.json()).public !== false) throw new Error("Private timelapse bucket required (migration 042)");
 }
 
 async function upload(objectPath: string, file: string, contentType: string, cacheControl: string): Promise<void> {
@@ -150,7 +149,7 @@ async function upsertRow(existing: ExistingRow | undefined, row: Record<string, 
 
 /** Object path inside the bucket from a stored public URL (drops the ?v= cache-buster). */
 function objectPathFromUrl(url: string): string | null {
-  const marker = `/storage/v1/object/public/${TIMELAPSE_BUCKET}/`;
+  const marker = publicTimelapseUrl("");
   const i = url.indexOf(marker);
   return i === -1 ? null : url.slice(i + marker.length).split("?")[0];
 }
@@ -158,12 +157,14 @@ function objectPathFromUrl(url: string): string | null {
 // ─── frames ──────────────────────────────────────────────────────────────
 /** Download an archived frame once into the cache; return its local path. */
 async function cachedFrame(still: FrameRef): Promise<string> {
+  if (!/^archive\/[0-9a-f-]{36}\/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\dZ\.jpg$/.test(still.path)) throw new Error("Invalid archive path");
   const local = path.join(CACHE_DIR, still.path);
   if (fs.existsSync(local) && fs.statSync(local).size > 0) return local;
   fs.mkdirSync(path.dirname(local), { recursive: true });
-  const res = await fetch(`${SUPABASE_URL}/storage/v1/object/public/${STILLS_BUCKET}/${still.path}`, { signal: AbortSignal.timeout(20_000) });
-  if (!res.ok) throw new Error(`frame ${still.path} ${res.status}`);
-  const buf = Buffer.from(await res.arrayBuffer());
+  const { data: buf, status } = await publicHttps.bytes(new URL(`${SUPABASE_URL}/storage/v1/object/public/${STILLS_BUCKET}/${still.path}`), {
+    signal: AbortSignal.timeout(20_000), headers: {}, maxBytes: 15 * 1024 * 1024,
+  });
+  if (status !== 200) throw new Error(`frame ${still.path} ${status}`);
   if (buf.length < 1_000 || buf[0] !== 0xff || buf[1] !== 0xd8) throw new Error(`frame ${still.path}: not a JPEG (${buf.length} B)`);
   const tmp = `${local}.part`;
   fs.writeFileSync(tmp, buf);
@@ -188,7 +189,7 @@ function pruneCache(now: number): number {
 // ─── render ──────────────────────────────────────────────────────────────
 type Rendered = { video: string; poster: string; bytes: number; frames: number; attempt: number; width: number; height: number };
 
-const FFPROBE = process.env.FFPROBE ?? "ffprobe";
+const FFPROBE = "ffprobe";
 
 async function probeFrameSize(file: string): Promise<{ width: number; height: number } | null> {
   try {
@@ -246,7 +247,7 @@ async function render(frames: FrameRef[], workDir: string, minFrames: number): P
 // ─── main ────────────────────────────────────────────────────────────────
 async function main() {
   const now = new Date();
-  try { await exec(FFMPEG, ["-version"], { timeout: 10_000 }); } catch { throw new Error(`${FFMPEG} not found on PATH (brew install ffmpeg)`); }
+  await exec(FFMPEG, ["-version"], { timeout: 15_000 });
   if (!DRY) await ensureBucket();
 
   // Existing rows: the run's view of cam_timelapses, so upserts need no extra
@@ -313,14 +314,14 @@ async function main() {
         if (DRY) { console.log(`  ✓ ${tag} ${window}: ${label} (dry run, not stored)`); }
         else {
           const renderedAt = new Date();
-          const cache = window === "storm" ? "public, max-age=86400" : "public, max-age=900";
+          const cache = "private, no-store";
           await upload(paths.video, out.video, "video/mp4", cache);
           await upload(paths.poster, out.poster, "image/jpeg", cache);
           await upsertRow(byKey.get(key(cam.id, window, stormDate)), {
             cam_id: cam.id,
             window,
-            url: publicTimelapseUrl(SUPABASE_URL!, paths.video, renderedAt),
-            poster_url: publicTimelapseUrl(SUPABASE_URL!, paths.poster, renderedAt),
+            url: publicTimelapseUrl(paths.video, renderedAt),
+            poster_url: publicTimelapseUrl(paths.poster, renderedAt),
             frames: out.frames,
             starts_at: first,
             ends_at: last,

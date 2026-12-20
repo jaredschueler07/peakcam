@@ -332,8 +332,8 @@ export function clipPaths(resortSlug: string, camId: string, window: TimelapseWi
  * render instant) is appended as a query string so a replaced 24 h clip is
  * never served stale from an edge cache that keyed on the path.
  */
-export function publicTimelapseUrl(supabaseUrl: string, path: string, version?: Date | string | null): string {
-  const base = `${supabaseUrl.replace(/\/$/, "")}/storage/v1/object/public/${TIMELAPSE_BUCKET}/${path}`;
+export function publicTimelapseUrl(path: string, version?: Date | string | null): string {
+  const base = `https://www.peakcam.io/media/timelapses/${path}`;
   if (!version) return base;
   const t = typeof version === "string" ? Date.parse(version) : version.getTime();
   return Number.isNaN(t) ? base : `${base}?v=${Math.floor(t / 1000)}`;

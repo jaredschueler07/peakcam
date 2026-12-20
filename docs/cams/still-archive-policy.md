@@ -205,3 +205,41 @@ hides its clips from the site, the API and the MCP tool immediately.
 | Storm reels | at most 3 MB per cam per storm day; 30 storm days across 374 cams is at most 34 GB a season, about 10 GB in practice; kept a year |
 | Frame egress for rendering | with the cache, each frame once: about 374 × 96 × 35 KB ≈ 1.3 GB a day (≈ 40 GB a month) |
 | Steady state | stills (about 6 GB, section 4) + clips (about 1 GB rolling + up to 34 GB of storm reels a year) stays inside the Pro plan's 100 GB |
+
+## 9. Media worker and private clip rollout (migration 042)
+
+Pause both jobs while upgrading. Use an unprivileged account with a local Docker
+daemon. Build from an empty context to keep the checkout and credentials out of
+the image. Review the base and package versions, then pin the resulting image ID.
+
+```sh
+docker build --iidfile /tmp/peakcam-media-id - < scripts/media.Dockerfile
+export PEAKCAM_MEDIA_IMAGE="$(cat /tmp/peakcam-media-id)"
+node --import tsx --test scripts/media-sandbox.test.ts
+```
+
+Persist that exact ID in the worker's environment or private local env file.
+Rebuild and retest when updating packages. Docker needs access to the OS temp
+directory. Only the local input and one output file are mounted per invocation,
+with the input read-only. The worker refuses to fall back to host FFmpeg.
+The decoder has no network, a 512 MiB memory limit and a hard timeout.
+
+Camera requests use validated public HTTPS addresses on fresh sockets. Redirects
+are skipped. Two known players can supply metadata in the Location header.
+HLS capture supports a master and one media playlist with ordinary unencrypted
+MPEG-TS segments. Other streams, unsupported image formats, oversized responses
+and unrecognized DOT paths leave gaps. Check coverage and job duration after
+rollout, especially on providers that require redirects.
+
+1. Deploy the dynamic media route with the existing server-only service key and
+   public Supabase configuration. Keep the renderer paused.
+2. Apply migration 042 after 031. It restricts table reads, makes the bucket
+   private and updates existing URLs. Do not rerun 031, which reopens the bucket.
+3. Clear cached old public clip and poster URLs at the storage CDN and refresh
+   cached site pages. Confirm anonymous storage reads fail, a permitted clip
+   returns a byte range through the new route, and a disabled fixture returns
+   404 through the same route. Previously downloaded copies cannot be revoked.
+4. Resume jobs. Complete takedowns by deleting the private clip and poster objects
+   and rows along with the archived frames under section 6. Check again after
+   any in-progress jobs finish. New requests to the route recheck rights even
+   when an old page still displays the link.
