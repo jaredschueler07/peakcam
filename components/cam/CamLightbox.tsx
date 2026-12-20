@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { X, ChevronLeft, ChevronRight, ExternalLink, Camera } from "lucide-react";
 import type { Cam } from "@/lib/types";
+import { camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
 import { CamEmbed } from "./CamEmbed";
 import { camDisplayName } from "@/lib/cam-name";
 
@@ -40,8 +41,11 @@ export function CamLightbox({ cams, initialIndex, resortSlug, resortName, resort
   }, []);
 
   if (!cam || typeof document === "undefined") return null;
-  const cameraUrl = cam.embed_type === "youtube" ? `https://www.youtube.com/watch?v=${cam.youtube_id}` : cam.embed_url;
-  const externalOnly = cam.embed_type === "link" || cam.embed_url?.startsWith("http:");
+  const embed = camEmbedSrc(cam);
+  const cameraUrl = cam.embed_type === "youtube" && embed
+    ? `https://www.youtube.com/watch?v=${cam.youtube_id}`
+    : safeCamUrl(cam.embed_url);
+  const externalOnly = cam.embed_type === "link" || !embed || embed.startsWith("http:");
   return createPortal(
     <dialog ref={dialogRef} aria-label={`${resortName} webcams`}
       onCancel={event => { event.preventDefault(); onClose(); }}
@@ -63,8 +67,8 @@ export function CamLightbox({ cams, initialIndex, resortSlug, resortName, resort
         {externalOnly ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-5 text-center text-cream-50">
             <Camera size={30} aria-hidden />
-            <p className="text-sm">This camera is available on the resort’s website.</p>
-            <a href={cam.embed_url!} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full border border-cream-50 px-4 text-sm font-bold">Open camera <ExternalLink size={14} aria-hidden /></a>
+            <p className="text-sm">{cameraUrl ? "This camera opens on the provider’s website." : "Camera unavailable"}</p>
+            {cameraUrl && <a href={cameraUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 rounded-full border border-cream-50 px-4 text-sm font-bold">Open camera <ExternalLink size={14} aria-hidden /></a>}
           </div>
         ) : <CamEmbed key={cam.id} cam={cam} resortSlug={resortSlug} variant="lightbox" resortUrl={resortUrl} />}
       </div>

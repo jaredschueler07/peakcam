@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Camera, Play } from "lucide-react";
 import type { Cam } from "@/lib/types";
 import { camDisplayName, camElevationFt } from "@/lib/cam-name";
-import { cameraPreview } from "@/lib/cam-preview";
 import { camLive } from "@/lib/cam-health";
 import { trackCamClick } from "@/lib/posthog";
 import { CamEmbed } from "@/components/cam/CamEmbed";
@@ -35,8 +34,7 @@ export function HubFeaturedCam({ cam, resortSlug, resortName, resortUrl }: Props
   // The column is free text ("9000", "", "  ", junk) — the shared parser
   // returns a formatted "9,000′" or null, never a bare number or "NaN′".
   const elevation = camElevationFt(cam.elevation);
-  const preview = cameraPreview(cam);
-  const showPoster = Boolean(preview && !posterFailed);
+  const showPoster = !posterFailed;
   // "Live", in the button, its label and the opened badge, is the last health
   // check's verdict, and a poster that failed to load is newer evidence than it.
   const live = camLive(cam) === true && !posterFailed;
@@ -69,13 +67,13 @@ export function HubFeaturedCam({ cam, resortSlug, resortName, resortUrl }: Props
           aria-label={`Load the ${live ? "live " : ""}${name} cam at ${resortName}`}
           className="pc-grain group absolute inset-0 flex w-full flex-col items-center justify-center gap-3 bg-cream px-4 text-center overflow-hidden"
         >
-          {showPoster && preview && (
+          {showPoster && (
             <>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 // Server-rendered: an error that fired before hydration is never replayed, so check the settled element too.
                 ref={(img) => { if (img && img.complete && img.naturalWidth === 0) setPosterFailed(true); }}
-                src={preview.src}
+                src="/images/cam-placeholder.jpg"
                 alt=""
                 loading="lazy"
                 decoding="async"

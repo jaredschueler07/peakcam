@@ -1,22 +1,11 @@
 import type { NextConfig } from "next";
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Content-Security-Policy — the full policy is REPORT-ONLY; a small slice that
-// cannot break cam embeds (CSP_ENFORCED below) is enforced. Both report to
-// /api/csp-report, which samples and forwards to PostHog as `csp_violation`.
-//
-// Shipped report-only deliberately: cam embeds are third-party URLs stored in
-// the database (`cams.embed_url`, embed_type youtube/iframe/image), so the set
-// of hosts the site frames and loads images from is open-ended and cannot be
-// enumerated from source. A blocking policy that guesses wrong blanks a cam
-// tile — the product's core feature — for every visitor. Report-only lets the
-// violations surface first; flip the header name to `Content-Security-Policy`
-// only after a reporting period comes back clean.
-//
-// `frame-src`/`img-src` are intentionally as broad as `https:` for the same
-// reason. They still block `http:`, `data:` frames, and plugin content, which
-// is the part that matters for an XSS-driven exfiltration path.
-// ─────────────────────────────────────────────────────────────────────────────
+import cameraOrigins from "./lib/cam-frame-origins.json";
+
+// Keep the same approved HTTPS origins at the camera component and at the
+// browser boundary, including redirects. Other providers open as links.
+// Image providers are more varied and remain report-only.
+const cameraFrames = "frame-src " + cameraOrigins.join(" ");
 const CSP_DIRECTIVES = [
   // Everything not covered by a more specific directive falls back to same-origin.
   "default-src 'self'",
@@ -59,8 +48,7 @@ const CSP_DIRECTIVES = [
   // https: img-src above.
   "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://us.i.posthog.com https://us-assets.i.posthog.com https://api.maptiler.com https://*.basemaps.cartocdn.com https://api.rainviewer.com https://api.weather.gov https://api.open-meteo.com https://gibs.earthdata.nasa.gov https://vitals.vercel-insights.com https://va.vercel-scripts.com https://www.facebook.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://www.googleadservices.com https://www.google.com https://googleads.g.doubleclick.net https://www.redditstatic.com https://alb.reddit.com https://pixel-config.reddit.com https://www.reddit.com",
 
-  // Cam embeds (YouTube + arbitrary operator iframes) — see the note above.
-  "frame-src https:",
+  cameraFrames,
 
   // MapLibre spawns its tile-decoding workers from a blob: URL.
   "worker-src 'self' blob:",
@@ -87,13 +75,9 @@ const CSP_DIRECTIVES = [
   "report-to csp-endpoint",
 ].join("; ");
 
-// Enforced today. These directives do not depend on which hosts the cam
-// tiles load from, so they are safe to block on now: nothing on the site uses
-// <object>/<embed>, no page sets <base>, every form is handled by an onSubmit
-// (no cross-origin form posts; Supabase auth uses fetch and redirects), and
-// X-Frame-Options already pins framing to SAMEORIGIN. Widen this list as the
-// report-only policy's violation stream comes back clean per directive.
+// Block unsafe frames independently of the broader report-only policy.
 const CSP_ENFORCED = [
+  cameraFrames,
   // React attaches event listeners in JS. Disallow inline HTML handler
   // attributes without blocking Next's inline hydration scripts.
   "script-src-attr 'none'",
@@ -201,10 +185,8 @@ const nextConfig: NextConfig = {
     "/api/drop-in/*": ["./public/game/terrain/*.height.u16.br", "./public/game/terrain/*.meta.json", "./public/game/terrain/*.trails.json", "./public/game/terrain/*.network.json"],
   },
   images: {
-    // Google account avatars on /account (P11). lib/auth-profile.ts drops any
-    // avatar outside this host pattern before it reaches next/image, which
-    // would otherwise throw at render time for an unknown host.
-    remotePatterns: [{ protocol: "https", hostname: "*.googleusercontent.com" }],
+    // No public remote optimization. Account avatars bypass the optimizer.
+    remotePatterns: [],
   },
   experimental: {
     // Max attempts per page during the static export (default 1). The build

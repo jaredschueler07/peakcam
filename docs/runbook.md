@@ -396,14 +396,14 @@ From `lib/analytics-events.ts`:
 | `alert_signup_submitted` | after POST `/api/alerts/subscribe` success (legacy name; kept for dashboard continuity) | `resort_slugs`, `resort_count`, `thresholds` |
 | `alert_signup_succeeded` | same success handler; also fires Meta `Lead`, Google Ads and Reddit `SignUp` conversions once per browser | `resort_count`, `threshold_min`, `resort_slugs`, `repeat_in_browser` |
 | `alert_confirmed` | on `/alerts/manage` mount | — (token no longer sent) |
-| `auth_signup_started` | before `supabase.auth.signUp()`; Google button clicked on the Sign up tab | `email_domain`; `method: "google"` (absent = email) |
-| `auth_signup_submitted` | after `signUp` returns (email confirmation still pending); Google: provider confirmed enabled, browser about to leave for Google | `email_domain`; `method: "google"`, `session_issued: false` |
+| `auth_signup_started` | before `supabase.auth.signUp()`; Google button clicked on the Sign up tab | `method: "google"` (absent = email) |
+| `auth_signup_submitted` | after `signUp` returns (email confirmation still pending); Google: provider confirmed enabled, browser about to leave for Google | `method: "google"`, `session_issued: false` |
 | `auth_signup_completed` | on `/auth/callback` landing with `?welcome=signup` when `email_confirmed_at` is fresh (Google adds `&welcome_method=google`), or immediately when signUp returns a session | `confirmation: "email" \| "none" \| "oauth"`, `method: "google"` for Google |
 | `auth_callback_failed` | `/auth?error=auth_failed` (email links) or `/auth?error=oauth_failed` (Google) | `reason` (`missing_code`, `missing_code_verifier`, `exchange_failed`, `verify_failed`; for Google the Supabase `error_code`, e.g. `access_denied`, `provider_disabled`, `email_exists`, `flow_state_expired`); `method: "google"` on the OAuth path |
 | `favorite_added` / `favorite_removed` | after DB write | `item_id`, `item_type` |
 | `condition_voted` | after vote POST success | `resort_slug`, `snow_quality`, `comfort` |
 
-PostHog `identify(user.id, { email_domain })` runs on sign-in and `reset()` on sign-out (`lib/posthog-auth-sync.tsx`); the `/about` privacy copy describes this.
+PostHog uses an in-memory identifier per document. Sign-in does not link activity to an account. Reloads and email confirmation in another tab can break attribution across visits.
 
 **Known observational caveats (for the dashboard owner):**
 - `alert_confirmed` fires on every visit to `/alerts/manage` — if a user revisits to edit preferences, the funnel will show >100% step-3 conversion. Read the raw value, not the ratio.

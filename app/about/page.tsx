@@ -140,19 +140,25 @@ export default function About() {
               When you sign in with Google, PeakCam receives your email address,
               name and profile picture through Supabase Auth. We use your email
               address to identify your account and show your name and picture on
-              your account page. You can also sign in with email.
+              your account page. Your browser loads eligible profile pictures directly from Google on that page. You can also sign in with email.
             </p>
 
             <p className="mt-4">
               <span className="text-ink font-medium">Analytics.</span>{" "}
-              We use PostHog for product analytics — which pages and features
-              get used. Without an account that activity is anonymous. If you
-              sign in, it is linked to your account ID (never your email
-              address; at most the domain part, such as gmail.com) so we can
-              see how signed-in features are used. When enabled, a Meta pixel,
+              We use PostHog to see which pages and features people use. We
+              use a temporary analytics identifier that changes when you reload
+              the site. We don’t link it to your PeakCam account or send your
+              email address or its domain to PostHog. When enabled, a Meta pixel,
               a Google Ads tag and a Reddit pixel measure whether our
               advertising led to a powder-alert sign-up. None of them is given
               your email address.
+            </p>
+
+            <p className="mt-4">
+              <span className="text-ink font-medium">Camera providers.</span>{" "}
+              When you load a camera, your browser connects to the operator or video provider.
+              The provider can see your IP address and browser information. Some browsing
+              pages also display thumbnail images from camera providers.
             </p>
 
             <p className="mt-4">

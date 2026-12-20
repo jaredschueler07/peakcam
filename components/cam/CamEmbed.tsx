@@ -6,7 +6,7 @@ import { StreamFeed } from "./StreamFeed";
 import { RefreshCw } from "lucide-react";
 import type { Cam } from "@/lib/types";
 import { camDisplayName } from "@/lib/cam-name";
-import { camEmbedSrc } from "@/lib/cam-url";
+import { camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
 import { trackCamPlayed } from "@/lib/posthog";
 
 const REFRESH_MS = { tile: 30_000, lightbox: 15_000 } as const;
@@ -40,13 +40,7 @@ function ImageFeed({ url, name, refreshMs, allowFill, onLoaded }: { url: string;
     onLoaded?.();
   };
 
-  // The first two tiles on a resort page are server-rendered with their <img>
-  // already in the HTML, so the still can finish downloading before React
-  // hydrates — the browser has fired `load` by then and React never sees it,
-  // leaving the badge on "Loading image…" until the first refresh and never
-  // reporting the play. Read the element's state when the ref attaches; a
-  // callback ref rather than an effect because it is the element, not a
-  // render, that tells us whether the frame is there.
+  // A cached still can already be available when this element attaches.
   const attachImg = (img: HTMLImageElement | null) => {
     if (!img || sawFirstFrame.current || !img.complete) return;
     if (img.naturalWidth > 0) {
@@ -106,6 +100,7 @@ function ImageFeed({ url, name, refreshMs, allowFill, onLoaded }: { url: string;
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         ref={attachImg}
+        referrerPolicy="no-referrer"
         src={src}
         alt={name}
         className={`absolute inset-0 w-full h-full ${fill ? "object-cover" : "object-contain"}`}
@@ -132,13 +127,7 @@ function ImageFeed({ url, name, refreshMs, allowFill, onLoaded }: { url: string;
 
 /** Shared cam media renderer for youtube / iframe / image embeds.
  *  Renders media only; the parent owns sizing, chrome, and overlays.
- *  Link-type cams have nothing to embed and are the caller's concern.
- *
- *  Fidelity note: the pre-extraction `CamPlayer` rendered youtube AND iframe
- *  cams through one shared <iframe> with allow="accelerometer; autoplay;
- *  clipboard-write; encrypted-media; gyroscope; picture-in-picture" and a
- *  `border-0` class. That exact allow list / className is preserved on both
- *  branches below so embed behavior is unchanged. */
+ *  Unknown frame providers get an external link only. */
 export function CamEmbed({
   cam,
   resortSlug,
@@ -190,5 +179,8 @@ export function CamEmbed({
   if (cam.embed_type === "image" && embedUrl) {
     return <ImageFeed url={embedUrl} name={name} refreshMs={REFRESH_MS[variant]} allowFill={variant === "lightbox"} onLoaded={handlePlayed} />;
   }
-  return null;
+  const external = safeCamUrl(cam.embed_url);
+  return <div className="absolute inset-0 flex items-center justify-center bg-cream text-ink">
+    {external ? <a className="underline" href={external} rel="noopener noreferrer" target="_blank">Open camera on provider site ↗</a> : "Camera unavailable"}
+  </div>;
 }

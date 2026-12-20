@@ -2,12 +2,8 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderWithRouter } from "./helpers/render-with-router";
-import { DashboardWidget } from "../components/dashboard/DashboardWidget";
+import { DashboardFeed, DashboardWidget } from "../components/dashboard/DashboardWidget";
 import type { Cam, ResortWithData, WidgetConfig } from "../lib/types";
-
-// review r3-1 (audit #9): the dashboard cam tile was the last cam surface with an ungated "Live" pill. It
-// mounts its players by itself once the card is on screen, labelled every mounted player "Live" and drew the
-// pulsing dot on every tile, operator stills ("Auto") and posters ("Preview") included.
 
 const CHECKED = "2026-12-08T12:00:00Z";
 const WIDGET: WidgetConfig = { id: "id-x", type: "resort", x: 0, y: 0, w: 4, h: 3 };
@@ -25,26 +21,33 @@ const RESORT = {
   cond_rating: "fair", snotel_station_id: null, x_url: null, facebook_url: null, instagram_url: null, is_active: true, created_at: "2026-01-01T00:00:00Z", snow_report: null, cams: [],
 } as ResortWithData;
 
-/**
- * The widget's markup with one cam. `onScreen` renders the tile as it is once it has scrolled into view (the
- * hook that decides it reads `window` and `IntersectionObserver` once, on first render), so the player mounts.
- */
-function render(t: TestContext, c: Cam, onScreen: boolean): string {
+/** After an explicit request the existing health and viewport behavior still applies. */
+function render(_t: TestContext, c: Cam, onScreen: boolean): string {
+  return renderWithRouter(createElement(DashboardFeed, { cam: c, inView: onScreen, active: onScreen }));
+}
+
+test("dashboard resort and camera widgets need a click even when visible", () => {
   const scope = globalThis as { window?: unknown };
   const had = "window" in scope;
   const before = scope.window;
-  if (onScreen) scope.window = {};
-  t.after(() => {
-    if (had) scope.window = before;
-    else delete scope.window;
-  });
+  scope.window = {};
   try {
-    return renderWithRouter(createElement(DashboardWidget, { widget: WIDGET, resolved: { kind: "resort", resort: RESORT, snow: null, cams: [c] } }));
+    for (const c of [cam(), cam({ embed_type: "iframe", embed_url: IPCAMLIVE }),
+      cam({ embed_type: "iframe", embed_url: "https://rtsp.me/embed/view" }),
+      cam({ embed_type: "image", embed_url: "https://test.example/a.jpg" })]) {
+      for (const html of [
+        renderWithRouter(createElement(DashboardWidget, { widget: WIDGET, resolved: { kind: "resort", resort: RESORT, snow: null, cams: [c] } })),
+        renderWithRouter(createElement(DashboardWidget, { widget: { ...WIDGET, type: "cam" }, resolved: { kind: "cam", resort: RESORT, cam: c } })),
+      ]) {
+        assert.match(html, /Load camera/);
+        assert.doesNotMatch(html, /<iframe|<img|ytimg|ipcamlive|rtsp\.me/);
+      }
+    }
   } finally {
     if (had) scope.window = before;
     else delete scope.window;
   }
-}
+});
 
 /** The corner badge of the cam tile: its text, and whether it carries the pulsing dot. */
 function badge(html: string): { text: string; pulse: boolean } | null {

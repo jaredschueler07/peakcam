@@ -14,15 +14,12 @@ export default async function AccountPage() {
   const client = await createSupabaseServerClient();
   const { data: { user } } = await client.auth.getUser();
   if (!user) redirect("/auth?next=%2Faccount");
-  // Google fills user_metadata with the display name and avatar; email
-  // accounts have neither and render exactly as before. The avatar goes
-  // through next/image (remotePatterns in next.config.ts allows
-  // *.googleusercontent.com) so Google never sees the visitor's request.
+  // Approved Google avatars load directly on the account page only.
   const profile = accountProfile(user);
   const viaGoogle = signedInWithGoogle(profile);
   return <><Header showSearch={false} /><main id="main-content" className="mx-auto w-full max-w-xl space-y-6 px-4 py-8">
     <div className="flex items-start gap-4">
-      {profile.avatarUrl && <Image src={profile.avatarUrl} alt="" width={64} height={64} className="h-16 w-16 shrink-0 rounded-full border border-ink object-cover" />}
+      {viaGoogle && profile.avatarUrl && <Image unoptimized referrerPolicy="no-referrer" src={profile.avatarUrl} alt="" width={64} height={64} className="h-16 w-16 shrink-0 rounded-full border border-ink object-cover" />}
       <div className="min-w-0">
         <h1 className="font-display text-4xl font-black">Your account.</h1>
         {profile.displayName && <p className="mt-3 text-lg font-bold text-ink [overflow-wrap:anywhere]">{profile.displayName}</p>}

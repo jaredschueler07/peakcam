@@ -6,7 +6,6 @@ import { useEffect, Suspense } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { redactSensitiveUrl, sanitizeCaptureEvent, stripUrlParams } from "./posthog-sanitize";
 import { EVENTS, notePageForAttribution, track, whenPostHogReady } from "./analytics-events";
-import { PostHogAuthSync } from "./posthog-auth-sync";
 import { WELCOME_PARAM } from "./auth-signup-welcome";
 
 const POSTHOG_KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY;
@@ -79,10 +78,16 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
       api_host: POSTHOG_HOST,
       capture_pageview: false, // handled manually — see capturePageview
       capture_pageleave: true,
-      persistence: "localStorage+cookie",
+      // Do not read an old identified distinct_id from cookies/localStorage.
+      // A fresh anonymous identifier lasts only for this document.
+      persistence: "memory",
+      persistence_name: "peakcam_anonymous_v2",
+      person_profiles: "never",
+      autocapture: false,
+      disable_session_recording: true,
       // Strips alert manage_tokens and Supabase auth codes out of every
       // captured property, including the URL properties PostHog attaches
-      // automatically (autocapture, pageleave, web vitals). `before_send`
+      // automatically (pageleave, web vitals). `before_send`
       // rather than the deprecated `sanitize_properties` — see the note on
       // sanitizeCaptureEvent.
       before_send: sanitizeCaptureEvent,
@@ -100,7 +105,6 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
       <Suspense>
         <PageViewTracker />
       </Suspense>
-      <PostHogAuthSync />
       {children}
     </PHProvider>
   );

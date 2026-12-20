@@ -2,6 +2,8 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { CameraFrame } from "@/components/cam/CameraFrame";
+import { camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
 import { Camera, ChevronLeft, ChevronRight, Mountain } from "lucide-react";
 import { MAP_TILE_CREDITS, mapTileUrl } from "@/lib/map-tile";
 import { availableCameras, cameraPreview, cameraPreviews } from "@/lib/cam-preview";
@@ -84,7 +86,33 @@ export function selectDashboardCams(cams: readonly Cam[]): Cam[] {
   return embeddable.filter((c) => c.card_preview === false);
 }
 
-function AutoCamFeed({
+/** A viewport transition alone must never contact a camera provider. */
+function DashboardCamera(props: Parameters<typeof DashboardFeed>[0]) {
+  const { cam } = props;
+  const [requested, setRequested] = useState<string | null>(null);
+  const source = camEmbedSrc(cam);
+  const name = camDisplayName(cam);
+  const elevation = camElevationFt(cam.elevation);
+  const external = safeCamUrl(cam.embed_url);
+  const button = "relative z-20 flex min-h-11 items-center gap-1 px-2 text-sm font-bold text-cream-50 underline";
+  if (source && cam.embed_type !== "link" && requested === source) {
+    return <DashboardFeed {...props} />;
+  }
+  return <div className="flex h-full flex-col items-center justify-center bg-ink text-cream-50">
+    {props.showLabel !== false && <span className="max-w-full truncate px-2 text-xs">{name}</span>}
+    {props.showLabel !== false && !props.compact && elevation && (
+      <div className="font-mono text-[9.5px] font-bold uppercase tracking-[0.12em] text-cream-50/75 truncate">{elevation}</div>
+    )}
+    {source && cam.embed_type !== "link"
+      ? <button type="button" className={button} aria-label={`Load camera: ${name}`} onClick={() => setRequested(source)}>
+          <Camera size={15} aria-hidden /> Load camera
+        </button>
+      : external ? <a className={button} href={external} target="_blank" rel="noopener noreferrer">Open camera ↗</a>
+        : <span>Camera unavailable</span>}
+  </div>;
+}
+
+export function DashboardFeed({
   cam,
   resortName,
   active,
@@ -123,18 +151,10 @@ function AutoCamFeed({
     return () => window.clearInterval(id);
   }, [active, isLiveSnapshot, imgFailed]);
 
-  const shouldMountYoutube =
-    cam.embed_type === "youtube" && Boolean(cam.youtube_id) && inView;
-  const shouldMountGenericIframe =
-    cam.embed_type === "iframe" &&
-    Boolean(cam.embed_url) &&
-    (!preview || imgFailed) &&
-    inView;
-
-  const iframeSrc =
-    cam.embed_type === "youtube" && cam.youtube_id
-      ? `https://www.youtube.com/embed/${cam.youtube_id}?autoplay=1&mute=1&controls=0&modestbranding=1&playsinline=1&rel=0`
-      : cam.embed_url ?? null;
+  const iframeSrc = cam.embed_type === "youtube" || cam.embed_type === "iframe"
+    ? camEmbedSrc(cam) : null;
+  const shouldMountYoutube = cam.embed_type === "youtube" && !!iframeSrc && inView;
+  const shouldMountGenericIframe = cam.embed_type === "iframe" && !!iframeSrc && (!preview || imgFailed) && inView;
 
   const showStill = Boolean(preview) && !imgFailed;
   // "Live" and its pulsing dot need a passed health check and a still that did not fail (audit #9).
@@ -156,6 +176,7 @@ function AutoCamFeed({
       {showStill && stillSrc && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
+          referrerPolicy="no-referrer"
           src={stillSrc}
           alt={`${camName}${resortName ? ` at ${resortName}` : ""}`}
           className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
@@ -176,15 +197,12 @@ function AutoCamFeed({
       )}
 
       {(shouldMountYoutube || shouldMountGenericIframe) && iframeSrc && (
-        <iframe
+        <CameraFrame
           src={iframeSrc}
           title={`${camName}${resortName ? ` — ${resortName}` : ""}`}
           className={`absolute inset-0 w-full h-full border-0 pointer-events-none transition-opacity duration-300 ${
             iframeLoaded || !showStill ? "opacity-100" : "opacity-0"
           }`}
-          allow="autoplay; encrypted-media; picture-in-picture"
-          loading="lazy"
-          referrerPolicy="strict-origin-when-cross-origin"
           onLoad={() => setLoadedIframeCamId(cam.id)}
         />
       )}
@@ -394,7 +412,7 @@ function ResortBody({
           </div>
         </div>
 
-        {/* Auto-loading middle viewport: Multi-Cam Bento, Single Live Cam + Switcher, or Telemetry Fallback */}
+        {/* Click-to-load middle viewport: Multi-Cam Bento, Single Live Cam + Switcher, or Telemetry Fallback */}
         <div className="flex-1 min-h-[76px] my-2.5 relative overflow-hidden rounded-xl">
           {isBentoMultiCam ? (
             <div
@@ -411,7 +429,7 @@ function ResortBody({
                   key={cam.id}
                   className="relative w-full h-full min-h-0 rounded-lg overflow-hidden border border-ink/20"
                 >
-                  <AutoCamFeed
+                  <DashboardCamera
                     cam={cam}
                     resortName={resort.name}
                     active={active}
@@ -424,7 +442,7 @@ function ResortBody({
             </div>
           ) : primaryCam ? (
             <div className="relative w-full h-full rounded-xl overflow-hidden border border-ink/20">
-              <AutoCamFeed
+              <DashboardCamera
                 key={primaryCam.id}
                 cam={primaryCam}
                 resortName={resort.name}
@@ -554,14 +572,14 @@ function CamBody({ resolved }: { resolved: Extract<ResolvedWidget, { kind: "cam"
 
   const inner = (
     <div ref={ref} className="relative w-full h-full min-w-0 overflow-hidden bg-ink">
-      <AutoCamFeed
+      <DashboardCamera
         cam={cam}
         resortName={resort?.name}
         active={active}
         inView={inView}
         showLabel={false}
       />
-      <div className="absolute inset-x-0 bottom-0 z-10 min-w-0 bg-gradient-to-t from-ink/85 via-ink/40 to-transparent px-3 pb-2 pt-6">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 min-w-0 bg-gradient-to-t from-ink/85 via-ink/40 to-transparent px-3 pb-2 pt-6">
         <div className="font-display font-black text-cream-50 truncate">{camName}</div>
         {resort && (
           <div className="font-mono font-bold text-[10px] uppercase tracking-[0.14em] text-cream-50/80 truncate">
@@ -572,15 +590,11 @@ function CamBody({ resolved }: { resolved: Extract<ResolvedWidget, { kind: "cam"
     </div>
   );
 
-  const className = "w-full h-full min-w-0 overflow-hidden block";
-  if (resort) {
-    return (
-      <Link href={`/resorts/${resort.slug}`} className={className}>
-        {inner}
-      </Link>
-    );
-  }
-  return <div className={className}>{inner}</div>;
+  // The load button and the resort link must be separate interactive controls.
+  return <div className="relative w-full h-full min-w-0 overflow-hidden">
+    {inner}
+    {resort && <Link href={`/resorts/${resort.slug}`} aria-label={`Open ${resort.name}`} className="absolute inset-0 z-10" />}
+  </div>;
 }
 
 export function DashboardWidget({

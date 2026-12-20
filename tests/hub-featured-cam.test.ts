@@ -36,7 +36,8 @@ test("a featured cam that failed its last check, or has never been checked, is o
     assert.match(html, />Load feed<\/span>/, JSON.stringify(over));
     assert.doesNotMatch(html, /live/i, JSON.stringify(over));
     // Degraded, not hidden: the poster and the button are still there.
-    assert.match(html, /<img[^>]+src="https:\/\/i\.ytimg\.com\/vi\/abcdefghijk\/hqdefault\.jpg"/);
+    assert.match(html, /src="\/images\/cam-placeholder.jpg"/);
+    assert.doesNotMatch(html, /ytimg|<iframe/);
   }
 });
 

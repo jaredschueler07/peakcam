@@ -24,9 +24,14 @@ test("an email account that linked Google lists both providers", () => {
   assert.equal(signedInWithGoogle(profile), true);
 });
 
-test("avatars are only accepted from googleusercontent over https (matches next.config remotePatterns)", () => {
+test("only canonical Google profile avatars are accepted", () => {
   assert.equal(isAllowedAvatarUrl("https://lh3.googleusercontent.com/a/x"), true);
-  assert.equal(isAllowedAvatarUrl("https://lh5.googleusercontent.com/a/x"), true);
+  assert.equal(isAllowedAvatarUrl("https://lh5.googleusercontent.com/a/x"), false);
+  assert.equal(isAllowedAvatarUrl("https://lh3.googleusercontent.com/a-/abc=s96-c"), true);
+  for (const rejected of ["https://lh3.googleusercontent.com/b/x", "https://lh3.googleusercontent.com/a/x?q=1",
+    "https://lh3.googleusercontent.com:8443/a/x", "https://user@lh3.googleusercontent.com/a/x"]) {
+    assert.equal(isAllowedAvatarUrl(rejected), false);
+  }
   assert.equal(isAllowedAvatarUrl("http://lh3.googleusercontent.com/a/x"), false);
   assert.equal(isAllowedAvatarUrl("https://evil.googleusercontent.com.attacker.tld/a"), false);
   assert.equal(isAllowedAvatarUrl("https://attacker.tld/lh3.googleusercontent.com"), false);
@@ -34,7 +39,7 @@ test("avatars are only accepted from googleusercontent over https (matches next.
   assert.equal(isAllowedAvatarUrl(42), false);
   assert.equal(accountProfile({ user_metadata: { avatar_url: "https://attacker.tld/a.png" } }).avatarUrl, null);
   // Falls back to `picture` when `avatar_url` is unusable.
-  assert.equal(accountProfile({ user_metadata: { avatar_url: "http://x", picture: "https://lh3.googleusercontent.com/p" } }).avatarUrl, "https://lh3.googleusercontent.com/p");
+  assert.equal(accountProfile({ user_metadata: { avatar_url: "http://x", picture: "https://lh3.googleusercontent.com/a/p" } }).avatarUrl, "https://lh3.googleusercontent.com/a/p");
 });
 
 test("display names are trimmed and capped", () => {

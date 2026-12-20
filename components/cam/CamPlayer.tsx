@@ -7,7 +7,6 @@ import { CamReportButton } from "@/components/cam/CamReportButton";
 import { CamEmbed } from "@/components/cam/CamEmbed";
 import { camDisplayName, camElevationFt } from "@/lib/cam-name";
 import { camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
-import { cameraPreview } from "@/lib/cam-preview";
 import { camLive, camPlayPrompt } from "@/lib/cam-health";
 import { trackCamClick } from "@/lib/posthog";
 import { FavoriteButton } from "@/components/ui/FavoriteButton";
@@ -53,24 +52,16 @@ export function CamPlayer({
   index?: number;
   onExpand?: () => void;
 }) {
-  // Start only the first two still images. Video players load on demand so
-  // opening a resort does not start several third-party players on a phone.
-  const [loaded, setLoaded] = useState(cam.embed_type === "image" && index < 2);
+  // Clicking authorizes only this exact camera source. The placeholder is
+  // local even for the first two tiles, including operator image feeds.
+  const embedSrc = camEmbedSrc(cam);
+  const [requested, setRequested] = useState<string | null>(null);
+  const loaded = !!embedSrc && requested === embedSrc;
   const label = camDisplayName(cam);
   const elevation = camElevationFt(cam.elevation);
-  // A still of the view sits behind every click-to-play placeholder. It is in
-  // the server-rendered HTML (this component hydrates, it does not mount
-  // blind), so the page carries one descriptive <img> per cam for crawlers
-  // and image search, and a visitor sees the mountain before deciding to
-  // start a third-party player. Nothing plays until they tap.
-  const still = cameraPreview(cam);
   const [stillFailed, setStillFailed] = useState(false);
-  const onStill = still !== null && !stillFailed;
-  // What the click-to-play pill may claim (lib/cam-health.ts): "live" needs a
-  // passed health check and a still that loaded. The tile stays in the grid
-  // either way; only the words and the pulsing dot change.
-  const { text: pillText, claimLive } = camPlayPrompt(camLive(cam), still !== null && stillFailed);
-  const stillAlt = `${label} webcam at ${resortName}${elevation ? `, ${elevation}` : ""}`;
+  const onStill = !stillFailed;
+  const { text: pillText, claimLive } = camPlayPrompt(camLive(cam), false);
   const titleClass = onStill ? "text-cream-50 drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]" : "text-ink";
   const subClass = onStill ? "text-cream-50/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]" : "text-bark";
   const pillClass = onStill ? "border-cream-50/80 bg-ink/50 text-cream-50" : "border-forest text-forest";
@@ -82,8 +73,8 @@ export function CamPlayer({
         // React hydrates and is never replayed: check the settled element too.
         // A lazy image that has not started loading is not `complete`.
         ref={(img) => { if (img && img.complete && img.naturalWidth === 0) setStillFailed(true); }}
-        src={still.src}
-        alt={stillAlt}
+        src="/images/cam-placeholder.jpg"
+        alt=""
         loading={index < 2 ? "eager" : "lazy"}
         decoding="async"
         className="absolute inset-0 h-full w-full object-cover"
@@ -94,7 +85,6 @@ export function CamPlayer({
   ) : null;
 
   const externalUrl = safeCamUrl(cam.embed_url);
-  const embedSrc = camEmbedSrc(cam);
 
   // Link-out cams — or iframe/image/youtube cams lacking a safe embeddable URL
   if (cam.embed_type === "link" || !embedSrc) {
@@ -159,7 +149,7 @@ export function CamPlayer({
           <>
             {stillLayer}
             <button
-              onClick={() => { setLoaded(true); trackCamClick(resortSlug, cam.name, cam.embed_type); }}
+              onClick={() => { setRequested(embedSrc); trackCamClick(resortSlug, cam.name, cam.embed_type); }}
               className="absolute inset-0 w-full h-full flex flex-col items-center justify-center gap-3
                          hover:bg-ink/5 transition-colors"
             >
@@ -220,7 +210,7 @@ export function CamPlayer({
         <>
           {stillLayer}
           <button
-            onClick={() => { setLoaded(true); trackCamClick(resortSlug, cam.name, cam.embed_type); }}
+            onClick={() => { setRequested(embedSrc); trackCamClick(resortSlug, cam.name, cam.embed_type); }}
             className="absolute inset-0 w-full h-full flex flex-col items-center justify-center gap-3
                        hover:bg-ink/5 transition-colors"
           >
