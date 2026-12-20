@@ -164,7 +164,7 @@ run_muse() { # <model> <effort> <steps> <prompt-file> <out-prefix> <timeout>
   mkdir "$workspace" || exit 1
   ( cd "$workspace" && with_timeout "$to" env -i PATH="$PATH" HOME="$HOME" "$MUSE_BIN" exec \
       --model "$model" --effort "$effort" --max-model-steps "$steps" \
-      --workspace "$workspace" --disable-write --disable-web-tools \
+      --workspace "$workspace" --disable-write --disable-web-tools --disable-shell --no-foreign-personal-context \
       --disable-request-user-input --disable-reminders \
       --output-schema "$SCRIPT_DIR/cam-check/tier.schema.json" \
       --prompt-file "$prompt" ) > "$out-raw.txt" 2> "$out.err"

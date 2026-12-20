@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { dbFacts, evaluate, modelMetrics, overallStatus, parseMini, toMarkdown, type Facts } from "./cam-check";
@@ -144,4 +145,9 @@ test("model metrics contain no camera logs, errors, labels, URLs or arbitrary va
   assert.equal(metrics.coverage, null);
   assert.equal(metrics.failedStillChecks, 1);
   assert.ok(metrics.alerts.some(a => a.code === "still_url"));
+});
+
+test("camera diagnosis runs without shell, web or write tools in an empty workspace", () => {
+  const script = readFileSync("scripts/cam-check.sh", "utf8");
+  assert.match(script, /--workspace "\$workspace" --disable-write --disable-web-tools --disable-shell --no-foreign-personal-context/);
 });

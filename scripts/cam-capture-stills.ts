@@ -43,6 +43,8 @@
  * SUPABASE_SERVICE_ROLE_KEY. Scheduled via com.peakcam.cam-stills.plist every
  * 15 min (StartInterval 900, see docs/cams/still-archive-policy.md).
  */
+import cameraOrigins from "../lib/cam-frame-origins.json";
+import mediaOrigins from "./data/camera-previews/media-origins.json";
 import { publicHttps } from "../lib/public-https.js";
 import { agencyImage, ROAD_CAM_AGENCIES } from "../lib/stations/road-cams.js";
 import { mediaCommand } from "./media-sandbox.js";
@@ -163,9 +165,20 @@ type CamRow = Cam & { resorts?: { slug: string } | null };
 type Capture = { file: string; source: string } | { error: string; source: string };
 
 // ─── network + deadline helpers ──────────────────────────────────────────
+// The media origin list is reviewed in source control, never built from
+// the live feed. Apply it again to embedded posters, playlists and segments.
+const reviewedOrigins = new Set([...cameraOrigins, ...mediaOrigins]);
+export function approvedMedia(target: URL): boolean {
+  if (target.protocol !== "https:" || target.username || target.password) return false;
+  if (reviewedOrigins.has(target.origin)) return true;
+  if (target.origin === "https://storage.googleapis.com") return /^\/prism-cam-\d+\/[\w-]+\.jpg$/.test(target.pathname);
+  if (target.origin === "https://s3-us-west-2.amazonaws.com") return /^\/skisilverstar\.webcams\/webcams\/[\w-]+\.jpg$/.test(target.pathname);
+  return agencyImage("caltrans", target.href);
+}
 export async function get(url: string, opts: { referer?: string; redirect?: "manual"; maxBytes?: number } = {}) {
   const target = new URL(url);
   if (target.port && !["skicooper.com:8443", "tv.streamcasthd.com:3895"].includes(target.host)) throw new Error("Unsupported media port");
+  if (!approvedMedia(target)) throw new Error("Unapproved media source");
   const { status, type, data, location } = await publicHttps.bytes(target, {
     headers: { "User-Agent": UA, ...(opts.referer ? { Referer: new URL(opts.referer).origin + "/" } : {}) },
     signal: AbortSignal.timeout(20_000), maxBytes: opts.maxBytes ?? MAX_HTML_BYTES,

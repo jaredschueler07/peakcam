@@ -243,3 +243,11 @@ rollout, especially on providers that require redirects.
    and rows along with the archived frames under section 6. Check again after
    any in-progress jobs finish. New requests to the route recheck rights even
    when an old page still displays the link.
+
+The capture job accepts exact HTTPS origins from `lib/cam-frame-origins.json`
+and `scripts/data/camera-previews/media-origins.json`. Shared cloud storage
+and Caltrans have additional path restrictions in `approvedMedia`. Before
+onboarding a new provider, review its feed, poster and segment origins individually.
+A provider changing CDN hosts can stop captures until review. Keep DNS checks
+in place even for listed origins. Camera diagnostics require a Muse CLI supporting
+`--disable-shell` and `--no-foreign-personal-context`.

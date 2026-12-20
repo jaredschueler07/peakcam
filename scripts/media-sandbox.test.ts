@@ -28,13 +28,17 @@ test("media sandbox requires immutable local image and a local input", () => {
 test("camera pages, posters and HLS children use bounded HTTPS without redirects", async t => {
   const request = t.mock.method(publicHttps, "bytes", async (url: URL, opts: { maxBytes: number }) => {
     assert.ok(opts.maxBytes <= 15 * 1024 * 1024);
+    if (url.pathname === "/other") return { status: 200, data: Buffer.from("#EXTM3U\n#EXTINF:1\nhttps://example.org/segment.ts") };
     if (url.pathname === "/index") return { status: 200, data: Buffer.from("#EXTM3U\n#EXTINF:1\nsegment.ts") };
     return { status: 302, location: "https://example.com/other", data: Buffer.alloc(0) };
   });
   await assert.rejects(get("https://example.org:3999/"), /port/);
-  await assert.rejects(streamFrame("https://example.org/index", "/tmp/unwritten.jpg"), /redirect/);
+  await assert.rejects(streamFrame("https://api.wetmet.net/index", "/tmp/unwritten.jpg"), /redirect/);
   assert.equal(request.mock.callCount(), 2);
   assert.equal(request.mock.calls[1].arguments[0].pathname, "/segment.ts");
+  await assert.rejects(streamFrame("https://api.wetmet.net/other", "/tmp/unwritten.jpg"), /Unapproved/);
+  await assert.rejects(get("https://storage.googleapis.com/unrelated/snapshot.jpg"), /Unapproved/);
+  assert.equal(request.mock.callCount(), 3);
 });
 
 test("offline isolated image converts and probes a repository fixture", { skip: !process.env.PEAKCAM_MEDIA_IMAGE }, async () => {
