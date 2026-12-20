@@ -5,8 +5,8 @@ import { Camera, Play } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Cam } from "@/lib/types";
 import { camDisplayName, camElevationFt } from "@/lib/cam-name";
+import { CameraFrame } from "@/components/cam/CameraFrame";
 import { camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
-import { cameraPreview } from "@/lib/cam-preview";
 import { openedCamBadge } from "@/lib/cam-health";
 import { trackCamPlayed } from "@/lib/posthog";
 
@@ -98,8 +98,7 @@ function WebcamTile({
   // without JS.
   const reducedMotion = useReducedMotion();
 
-  const preview = cameraPreview(cam);
-  const showPoster = Boolean(preview && !posterFailed);
+  const showPoster = !posterFailed;
 
   const embedSrc = camEmbedSrc(cam);
   const externalLink = safeCamUrl(cam.embed_url);
@@ -141,11 +140,9 @@ function WebcamTile({
             onError={() => setImageFailed(true)}
           />
         ) : cam.embed_type !== "link" && !imageFailed && embedSrc ? (
-          <iframe
+          <CameraFrame
             src={embedSrc}
             className="w-full h-full border-0"
-            allow="autoplay; encrypted-media"
-            allowFullScreen
             title={name}
             onLoad={handlePlayed}
           />
@@ -176,13 +173,13 @@ function WebcamTile({
           initial={{ opacity: 1 }}
           exit={{ opacity: 0 }}
         >
-          {showPoster && preview && (
+          {showPoster && (
             <>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 // Server-rendered: an error that fired before hydration is never replayed, so check the settled element too.
                 ref={(img) => { if (img && img.complete && img.naturalWidth === 0) setPosterFailed(true); }}
-                src={preview.src}
+                src="/images/cam-placeholder.jpg"
                 alt=""
                 loading="lazy"
                 decoding="async"

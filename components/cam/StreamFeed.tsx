@@ -1,4 +1,6 @@
 "use client";
+import { CameraFrame } from "./CameraFrame";
+import { safeCamUrl } from "@/lib/cam-url";
 import { useEffect, useState } from "react";
 import { brownriceCamera, type FeedState } from "@/lib/cam-status/brownrice";
 import { recordBugAction } from "@/lib/bug-reports/client";
@@ -13,7 +15,7 @@ export function StreamFeed({ id, url, name, resortUrl, onLoad }: { id: string; u
   const [trouble, setTrouble] = useState(false);
   const [manualRetry, setManualRetry] = useState(false);
   const isBrownrice = Boolean(brownriceCamera(url));
-  const safeResort = resortUrl?.startsWith("https://") ? resortUrl : null;
+  const safeResort = safeCamUrl(resortUrl, ["https:"]) ?? safeCamUrl(url, ["https:"]);
   useEffect(() => {
     if (!isBrownrice) return;
     const controller = new AbortController();
@@ -33,13 +35,13 @@ export function StreamFeed({ id, url, name, resortUrl, onLoad }: { id: string; u
   // An explicit retry may try playback even while an earlier cached probe says down.
   const failed = trouble || (state === "unavailable" && !manualRetry);
   return <>
-    {!failed && <iframe key={attempt} src={url} title={name} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen onLoad={onLoad} onError={() => setTrouble(true)} className="absolute inset-0 w-full h-full border-0" />}
+    {!failed && <CameraFrame key={attempt} src={url} title={name} onLoad={onLoad} onError={() => setTrouble(true)} className="absolute inset-0 w-full h-full border-0" />}
     {failed ? <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-ink px-4 py-8 text-center text-cream-50" role="status">
       <p className="text-base font-bold">{state === "unavailable" ? "Camera unavailable" : "Camera not playing?"}</p>
       <p className="text-xs">{state === "unavailable" ? "The camera operator’s stream is unavailable." : "Try reloading the player or checking the resort’s cameras."}</p>
       <div className="flex flex-wrap justify-center gap-2">
         <button type="button" onClick={retry} className="min-h-11 rounded-full border border-cream-50 px-4 text-sm font-bold">Retry camera</button>
-        {safeResort && <a href={safeResort} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center rounded-full bg-cream-50 px-4 text-sm font-bold text-ink">Resort cameras ↗</a>}
+        {safeResort && <a href={safeResort} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center rounded-full bg-cream-50 px-4 text-sm font-bold text-ink">Open provider ↗</a>}
       </div>
       {checkedAt && <p className="text-[10px]">Stream checked {new Date(checkedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · Not a capture time</p>}
     </div> : <div className="absolute bottom-2 left-2 z-10 max-w-[calc(100%-4rem)]">

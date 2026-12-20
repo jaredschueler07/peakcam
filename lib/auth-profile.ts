@@ -16,14 +16,7 @@ type UserLike = {
   app_metadata?: Record<string, unknown> | null;
 };
 
-/**
- * Hosts the avatar may be served from. Must stay in step with
- * `images.remotePatterns` in next.config.ts: next/image throws at render time
- * for a host it does not know, which would take the whole account page down,
- * so an avatar on any other host is dropped rather than rendered.
- */
-export const AVATAR_HOST_PATTERN = /^[a-z0-9-]+\.googleusercontent\.com$/i;
-
+/** Google profile pictures only. Never send these URLs to the image optimizer. */
 export function isAllowedAvatarUrl(raw: unknown): raw is string {
   if (typeof raw !== "string") return false;
   let url: URL;
@@ -32,7 +25,9 @@ export function isAllowedAvatarUrl(raw: unknown): raw is string {
   } catch {
     return false;
   }
-  return url.protocol === "https:" && AVATAR_HOST_PATTERN.test(url.hostname);
+  return url.origin === "https://lh3.googleusercontent.com" &&
+    !url.username && !url.password && !url.search && !url.hash &&
+    /^\/a-?\/[A-Za-z0-9_=-]{1,512}$/.test(url.pathname);
 }
 
 function text(value: unknown): string | null {

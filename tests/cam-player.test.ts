@@ -55,7 +55,7 @@ test("a cam that failed its last health check says so and makes no live claim", 
     assert.doesNotMatch(html, PULSE);
     // Degraded, not hidden: the tile, its button and its still are all there.
     assert.match(html, /<button class="absolute inset-0/);
-    assert.match(html, /<img[^>]+src="https:\/\/g1\.ipcamlive\.com\/player\/snapshot\.php\?alias=conejo"/);
+    assert.doesNotMatch(html, /ipcamlive|<iframe/);
   }
 });
 
@@ -66,9 +66,21 @@ test("a cam the health check has not reached yet is not called live either", () 
   assert.doesNotMatch(html, PULSE);
 });
 
-test("the server-rendered still stays in the HTML for crawlers; only the first two are eager", () => {
-  assert.match(render(cam(), 0), /<img[^>]+src="https:\/\/i\.ytimg\.com\/vi\/abcdefghijk\/hqdefault\.jpg"[^>]+loading="eager"/);
-  assert.match(render(cam(), 2), /<img[^>]+src="https:\/\/i\.ytimg\.com\/vi\/abcdefghijk\/hqdefault\.jpg"[^>]+loading="lazy"/);
+test("unclicked tiles load only local artwork, including the first two images", () => {
+  for (const index of [0, 1, 3]) {
+    for (const c of [cam(), cam({ embed_type: "image", embed_url: "https://operator.test/live.jpg" }),
+      cam({ embed_type: "iframe", embed_url: IPCAMLIVE, still_url: "https://other.test/still.jpg" })]) {
+      const html = render(c, index);
+      assert.match(html, /src="\/images\/cam-placeholder.jpg"/);
+      assert.doesNotMatch(html, /<iframe|<img[^>]+src="https?:|ytimg|operator\.test|ipcamlive|other\.test/);
+    }
+  }
+});
+
+test("an unapproved frame provider is offered as a link", () => {
+  const html = render(cam({ embed_type: "iframe", embed_url: "https://new.test/feed" }));
+  assert.match(html, /href="https:\/\/new.test\/feed" target="_blank" rel="noopener noreferrer"/);
+  assert.doesNotMatch(html, /<iframe/);
 });
 
 test("image and link-out tiles are untouched: their prompts never said live", () => {
