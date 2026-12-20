@@ -99,7 +99,8 @@ export async function loadResortAccuracy(
     scoredPoint: scores.length ? scoredPointFor(resort, meta?.elevationFt ?? null) : null,
   };
 }
-import { getSeasonAggregates, getSnowpackDailySince, getStationCumulativeNormals, getStationMonthlyNormals } from "@/lib/supabase";
+import { getSeasonAggregates } from "./season-aggregates-server";
+import { getSnowpackDailySince, getStationCumulativeNormals, getStationMonthlyNormals } from "@/lib/supabase";
 import { keyedSingleFlight } from "@/lib/keyed-single-flight";
 import { deriveNewSnow, normalizeRows, type CumulativeNormalRow, type DailyRow, type MonthlyNormalRow } from "@/lib/snow-history";
 import type { SeasonAggregateRow } from "@/lib/leaderboards";

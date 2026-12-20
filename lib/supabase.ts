@@ -12,7 +12,6 @@ import { CAPTURE_INTERVAL_S, clampHours, filterRetained, KEEPER_RETENTION_DAYS, 
 import { shapeTimelapses, type CamTimelapseRow, type CamTimelapses } from "./cam-timelapse";
 import { assembleStoredRuns, latestRunsPerModel, type ForecastDailyRow, type ForecastRunRow, type ForecastScoreRow, type StoredForecast } from "./forecast/store";
 import type { CumulativeNormalRow, DailyRow, MonthlyNormalRow, NormalWindow } from "./snow-history";
-import type { SeasonAggregateRow } from "./leaderboards";
 import { buildHubLiftsIndex, type HubLifts, type HubLiftsResort } from "./hub-lifts";
 
 // ─────────────────────────────────────────────────────────────
@@ -1190,9 +1189,8 @@ export async function getResortTimelapses(resortId: string, camOrder: readonly s
 // ── Season history (P5, migration 030) ───────────────────────
 
 
-/** Error codes for a column or function that a migration has not created yet. */
+/** Error codes for a column that a migration has not created yet. */
 const MISSING_COLUMN_CODES = new Set(["42703", "PGRST204"]);
-const MISSING_FUNCTION_CODES = new Set(["PGRST202", "42883"]);
 
 const HISTORY_PAGE_SIZE = 1000;
 
@@ -1375,35 +1373,5 @@ export async function getStationMonthlyNormals(stationId: string): Promise<Month
     maxStormStart: r.max_storm_start ?? null,
     maxStormEnd: r.max_storm_end ?? null,
     yearsTracked: r.years_tracked ?? 0,
-  }));
-}
-
-/**
- * Per-resort season aggregates from the `season_stats` SQL function
- * (migration 030). `powderIn` is lib/season-stats.ts POWDER_DAY_IN, passed
- * in so the threshold lives in one place. Null when the function does not
- * exist yet, so the leaderboards can say "not available" instead of 500.
- */
-export async function getSeasonAggregates(powderIn: number, seasonStart: string, weekStart: string): Promise<SeasonAggregateRow[] | null> {
-  const { data, error } = await supabase.rpc("season_stats", { powder_in: powderIn, season_start: seasonStart, week_start: weekStart });
-  if (error) {
-    if (MISSING_FUNCTION_CODES.has(error.code)) {
-      console.warn("[PeakCam] season_stats() missing — apply migration 030; leaderboards unavailable");
-      return null;
-    }
-    throw error;
-  }
-  return ((data ?? []) as Array<Record<string, unknown>>).map((r) => ({
-    resortId: String(r.resort_id),
-    stationId: (r.station_id as string | null) ?? null,
-    seasonTotalIn: Number(r.season_total_in ?? 0),
-    snowDays: Number(r.snow_days ?? 0),
-    powderDays: Number(r.powder_days ?? 0),
-    daysMeasured: Number(r.days_measured ?? 0),
-    deepestBaseIn: r.deepest_base_in == null ? null : Number(r.deepest_base_in),
-    deepestBaseDate: (r.deepest_base_date as string | null) ?? null,
-    weekTotalIn: Number(r.week_total_in ?? 0),
-    lastDate: (r.last_date as string | null) ?? null,
-    latestDepthIn: r.latest_depth_in == null ? null : Number(r.latest_depth_in),
   }));
 }
