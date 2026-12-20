@@ -11,8 +11,8 @@ import type { Cam } from "./types";
  * last probe failed (any consecutive failure) or the cam was auto-disabled.
  * True means "passed the last daily probe", never proof of a live broadcast.
  */
-export function camLive(cam: Pick<Cam, "auto_disabled" | "consecutive_failures" | "last_checked_at">): boolean | null {
-  if (cam.auto_disabled) return false;
+export function camLive(cam: Pick<Cam, "auto_disabled" | "consecutive_failures" | "last_checked_at" | "last_probe_ok">): boolean | null {
+  if (cam.auto_disabled || cam.last_probe_ok === false) return false;
   if (!cam.last_checked_at) return null;
   return (cam.consecutive_failures ?? 0) === 0;
 }
@@ -59,7 +59,7 @@ export function camPlayPrompt(health: boolean | null, stillDown: boolean): CamPl
  * "Load live feed" button.
  */
 export function openedCamBadge(
-  cam: Pick<Cam, "embed_type" | "auto_disabled" | "consecutive_failures" | "last_checked_at">,
+  cam: Pick<Cam, "embed_type" | "auto_disabled" | "consecutive_failures" | "last_checked_at" | "last_probe_ok">,
   stillDown = false,
 ): "live" | "still" | null {
   if (cam.embed_type === "image") return "still";

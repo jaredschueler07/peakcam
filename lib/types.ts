@@ -63,6 +63,7 @@ export interface Cam {
   youtube_id: string | null;     // YouTube video/stream ID
   is_active: boolean;
   consecutive_failures: number;
+  last_probe_ok?: boolean | null; // migration 043; independent of the disable counter
   auto_disabled: boolean;
   last_checked_at: string | null;
   created_at: string;

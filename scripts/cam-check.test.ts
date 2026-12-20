@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dbFacts, evaluate, overallStatus, parseMini, toMarkdown, type Facts } from "./cam-check";
+import { dbFacts, evaluate, modelMetrics, overallStatus, parseMini, toMarkdown, type Facts } from "./cam-check";
 
 const MINI_OUT = `@@NOW 1760565000
 @@GIT 0837a84
@@ -129,4 +129,19 @@ test("inactive auto-disabled cameras count toward outages but never toward activ
   assert.equal(facts.autoDisabled, 1);
   assert.equal(facts.stills, 0);
   assert.equal(facts.failing3plus, 1);
+});
+
+test("model metrics contain no camera logs, errors, labels, URLs or arbitrary values", () => {
+  const f = facts();
+  f.mini.stillsFailed = ["untrusted log"];
+  f.mini.healthLast = ["untrusted status"];
+  f.site.stills = [{ url: "untrusted url", status: 500 }];
+  f.db.error = "untrusted error";
+  f.db.ok = false;
+  f.db.coverage = "untrusted count" as unknown as number;
+  const metrics = modelMetrics(f);
+  assert.doesNotMatch(JSON.stringify(metrics), /untrusted/);
+  assert.equal(metrics.coverage, null);
+  assert.equal(metrics.failedStillChecks, 1);
+  assert.ok(metrics.alerts.some(a => a.code === "still_url"));
 });

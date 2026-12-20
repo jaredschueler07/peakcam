@@ -118,6 +118,7 @@ export function ageHoursOf(observedAt: string | null | undefined, now: Date): nu
 
 export function freshnessFor(source: FieldSource, observedAt: string | null | undefined, now: Date, hasValue = true): Freshness {
   if (!hasValue || source === "none") return { tier: "unknown", ageHours: ageHoursOf(observedAt, now) };
+  if (source === "operator" && observedAt && Date.parse(observedAt) > now.getTime()) return { tier: "unknown", ageHours: null };
   if (source === "profile") return { tier: "recent", ageHours: null };
   const ageHours = ageHoursOf(observedAt, now);
   if (ageHours == null) return { tier: "unknown", ageHours: null };

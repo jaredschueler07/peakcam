@@ -144,7 +144,7 @@ test("vendored files carry their version, commit and licence", () => {
   assert.match(version.integrity, /^sha512-/);
   assert.equal(version.license, "BSD-3-Clause");
   assert.match(fs.readFileSync(path.join(VENDOR, "License.md"), "utf8"), /Damian Krzeminski/);
-  assert.match(fs.readFileSync(path.join(VENDOR, "lib", "tools", "vail.js"), "utf8").split("\n")[0], new RegExp(`^// Vendored from liftie@${version.version.replace(/\./g, "\\.")} `));
+  assert.match(fs.readFileSync(path.join(VENDOR, "lib", "tools", "vail.js"), "utf8").split("\n")[0], new RegExp(`^// PeakCam JSON-only replacement for liftie@${version.version.replace(/\./g, "\\.")}[.]`));
 });
 
 test("every mapped Liftie id has a vendored parser", () => {
@@ -176,4 +176,13 @@ test("independent (Loveland): table headings \"Name - STATUS\" → states", { sk
 test("a page with no lifts parses to an empty map; a feed that is not JSON rejects with a SyntaxError", { skip }, async () => {
   assert.deepEqual(cleanLifts(await parseOperatorBody(liftie, "loveland", "html", "<html><body><p>Closed for the season</p></body></html>")), {});
   await assert.rejects(() => parseOperatorBody(liftie, "winter-park", "json", "<html>maintenance</html>"), SyntaxError);
+});
+
+test("operator assignments accept JSON data only and ignore surrounding statements", { skip }, async () => {
+  const alta = '<script>window.Alta = {"liftStatus":{"lifts":[{"name":"A } ;","open":true},{"name":"B","open":false}]}}; other();</script>';
+  assert.deepEqual(await parseOperatorBody(liftie, "alta", "html", alta), { "A } ;": "open", B: "closed" });
+  for (const [id, assignment] of [["alta", "window.Alta"], ["keystone", "FR.TerrainStatusFeed"]]) {
+    const invalid = '<script>' + assignment + ' = {lifts: []};</script>';
+    assert.deepEqual(await parseOperatorBody(liftie, id, "html", invalid), {});
+  }
 });

@@ -157,3 +157,11 @@ test("parseLiftieResort: rows that are not lifts are left out of the counts", ()
   assert.deepEqual(report.stats, { open: 0, hold: 0, scheduled: 0, closed: 3, total: 3 });
   assert.deepEqual(Object.keys(report.lifts).sort(), ["Coach Chairlift", "Deer Point Express", "Easy Rider Carpet"]);
 });
+
+test("provider clock skew is bounded before storage", () => {
+  const doc = (lifts: number) => ({ id: "alta", lifts: {}, timestamp: { lifts } });
+  assert.equal(parseLiftieResort(doc(FETCHED.getTime() + 60_000), FETCHED)?.observedAt, FETCHED.toISOString());
+  for (const future of [FETCHED.getTime() + 300_001, Number.MAX_VALUE]) {
+    assert.equal(parseLiftieResort(doc(future), FETCHED), null);
+  }
+});

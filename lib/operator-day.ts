@@ -116,7 +116,7 @@ export function summarizeOperatorDay(readings: readonly OperatorReading[] | null
   const nowMs = now.getTime();
   const todays = (readings ?? [])
     .map((r) => ({ r, at: new Date(r.observedAt) }))
-    .filter(({ at }) => Number.isFinite(at.getTime()) && at.getTime() <= nowMs + 5 * 60_000 && localDay(at, timeZone) === today)
+    .filter(({ at }) => Number.isFinite(at.getTime()) && at.getTime() <= nowMs && localDay(at, timeZone) === today)
     .sort((a, b) => a.at.getTime() - b.at.getTime());
   if (!todays.length) return carriedFromYesterday(readings ?? [], timeZone, now, today);
 
@@ -179,6 +179,7 @@ function previousDay(day: string): string {
 
 /** Today has no reading: the previous local day's latest open count, or null. */
 function carriedFromYesterday(readings: readonly OperatorReading[], timeZone: string, now: Date, today: string): OperatorDay | null {
+  if (localHour(now, timeZone) >= FIRST_CHAIR_HOUR) return null;
   const yesterday = previousDay(today);
   const rows = readings
     .map((r) => ({ r, at: new Date(r.observedAt) }))

@@ -2,12 +2,12 @@
 /**
  * cam-check — collect facts about the camera-preview pipeline and apply
  * deterministic health rules. Prints JSON (facts + alerts) and, optionally,
- * a Markdown facts block for a model to triage.
+ * a local Markdown report and a separate numeric summary for models.
  *
  * It is tier 0 of the ladder in scripts/cam-check.sh:
  *   tier 0  this script           facts + rules (always, no model)
  *   tier 1  Muse Glimmer (local)  cheap triage of the facts
- *   tier 2  Muse Code             investigates in the repo when 0/1 flag an issue
+ *   tier 2  Muse Code             reviews metrics on deterministic alerts
  *   tier 3  Muse Wonder           when tier 2 asks for it
  *
  * Facts come from three places:
@@ -41,6 +41,7 @@ const args = process.argv.slice(2);
 const opt = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 const JSON_OUT = opt("--json");
 const MD_OUT = opt("--md");
+const MODEL_OUT = opt("--metrics");
 const BASELINE = Number(opt("--baseline") ?? 0) || 0;
 const NO_MINI = args.includes("--no-mini");
 const NO_SITE = args.includes("--no-site");
@@ -282,6 +283,21 @@ export function overallStatus(alerts: Alert[]): "OK" | "WARN" | "CRITICAL" {
   return "OK";
 }
 
+// The ONLY model input. Never include log lines, model replies, alert
+// messages, camera names, URLs or other free text, even on failure.
+export function modelMetrics(f: Facts) {
+  const metric = (n: unknown) => typeof n === "number" && Number.isFinite(n) ? n : null;
+  const run = f.mini.stillsLastRun;
+  return {
+    alerts: evaluate(f).map(({ code, severity }) => ({ code, severity })),
+    baseline: metric(f.baseline), coverage: metric(f.db.coverage), resorts: metric(f.db.resorts),
+    newestStillAgeH: metric(f.db.newestStillAgeH), captureLogAgeH: metric(f.mini.stillsLogAgeH),
+    healthLogAgeH: metric(f.mini.healthLogAgeH), stored: metric(run?.stored), archived: metric(run?.archived),
+    blank: metric(run?.blank), failed: metric(run?.failed), homeStatus: metric(f.site.home?.status),
+    resortStatus: metric(f.site.resortPage?.status), failedStillChecks: f.site.stills.filter(s => s.status !== 200).length,
+  };
+}
+
 // ─── markdown ────────────────────────────────────────────────────────────
 export function toMarkdown(f: Facts, alerts: Alert[]): string {
   const L: string[] = [];
@@ -327,6 +343,7 @@ async function main() {
   const alerts = evaluate(facts);
   const out = { status: overallStatus(alerts), alerts, facts };
   const md = toMarkdown(facts, alerts);
+  if (MODEL_OUT) fs.writeFileSync(MODEL_OUT, JSON.stringify(modelMetrics(facts)));
   if (JSON_OUT) fs.writeFileSync(JSON_OUT, JSON.stringify(out, null, 2));
   if (MD_OUT) fs.writeFileSync(MD_OUT, md);
   if (!JSON_OUT && !MD_OUT) process.stdout.write(md);

@@ -662,6 +662,7 @@ async function fetchRecentOperatorReadings(): Promise<Record<string, OperatorRec
       .from("operator_status")
       .select("resort_id, observed_at, lifts_open, lifts_scheduled, lifts_total")
       .gte("observed_at", since)
+      .lte("observed_at", new Date().toISOString())
       .order("observed_at", { ascending: false })
       .order("resort_id", { ascending: true })
       .range(from, from + OPERATOR_RECENT_PAGE - 1);

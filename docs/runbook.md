@@ -225,7 +225,7 @@ back on its first healthy check; a manually disabled row (`is_active=false`,
 
 `cams.consecutive_failures` reads: `0` no counted failure since the last healthy probe; `1`, `2`,
 `3` that many counted failures in a row (the third disables the row). The job never writes a
-value below zero. The site and the API call a checked row `live` at `0` (`lib/cam-health.ts`
+value below zero. The site and the API call a checked row `live` at `0` unless `last_probe_ok=false` (`lib/cam-health.ts`
 `camLive`); "failing now" is `consecutive_failures > 0`.
 
 | Cam | Healthy when | Fails with |
@@ -249,19 +249,10 @@ value below zero. The site and the API call a checked row `live` at `0` (`lib/ca
 - **Off-season.** At a resort that is out of season (`isOffSeasonAt`, the same months as
   `lib/map-utils` `isOffSeason`), "no stream", "invalid webcam name" and "frame N days old" are
   recorded but not counted: operators switch cameras off for the summer. The run writes
-  `last_checked_at` for such a row and nothing else, so its counter and both switches stay as
-  they were. A dead YouTube id counts in any season, because the id never returns; a restarted
-  stream gets a new one.
-- **Not done / proposal: an off-season dark stream still reads live.** A row at `0` that goes
-  dark off-season keeps `0`, and `camLive()` reads a checked row at `0` as live (Portillo on
-  2026-12-09: six of six "live" with five dark streams). Nothing changes for these rows until the
-  owner decides: the counter stays a count of counted failures and the job's transition function
-  is the one it has always run (a test holds it to the `origin/main` text). Proposed design: an
-  additive nullable column `cams.last_probe_ok boolean` (needs a migration, applied by hand)
-  written on every probe of a row the job may touch, with `consecutive_failures` left as it is
-  and `camLive()` returning false when the column is `false`; plus a decision on how
-  `/api/v1/status` (`checks.cams.liveRatio`, 90 % line) treats expected off-season darkness,
-  which would otherwise read `degraded` from May to October.
+  `last_checked_at` and `last_probe_ok` (migration 043), preserving the counter and switches.
+  A dead YouTube id counts in any season because the id never returns. A restarted stream gets a new one.
+  The site and `/api/v1/status` count a failed seasonal probe as offline until a successful
+  probe. The 90% live-ratio threshold may therefore report degraded coverage in summer.
 - **Why (2026-11-20).** oEmbed answers 200 for any video that still exists, so 92 of 264 active
   YouTube rows were ended streams shown as live; 21 active image rows had a frame between 10
   days and 11 months old; three returned an HTML page with status 200.
@@ -287,7 +278,7 @@ Since 2026-11-21 `forecast-sync` and `model-sync` print one line per failed Open
 |---|---|---|---|
 | `com.peakcam.cam-check` | Camera-preview health check with an escalation ladder (`scripts/cam-check.sh`) | every 3 h | running (scheduled) |
 
-`cam-check.sh` runs four tiers: `scripts/cam-check.ts` collects facts (Supabase stills + card coverage via `lib/cam-preview.ts`, the mini's launchd jobs and log tails over ssh, www.peakcam.io + stored-still HEADs) and applies fixed rules; Muse Glimmer (local Ollama on the Studio) triages the facts; when either flags an issue, Muse Code (`muse exec --model muse-spark-1.3`) investigates read-only in the repo; it can hand off to Muse Wonder (`muse-wonder-full-1.0`). Nothing is modified by the ladder. Reports: `~/Library/Application Support/peakcam-cam-check/runs/<stamp>/report.md` (`latest.md` is the newest); log `~/Library/Logs/peakcam-cam-check.log`. WhatsApp (via `hermes send`; Slack `#village-agents` as fallback when the WhatsApp bridge is down) gets a message on status change, after any escalation, and once a day after 07:00. The same alert set is not re-investigated within 24 h. Manual: `bash scripts/cam-check.sh --dry-run` (tier 0 only), `--force-escalate --no-notify` to exercise the ladder. Install: `cp com.peakcam.cam-check.plist ~/Library/LaunchAgents/ && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.peakcam.cam-check.plist`.
+`cam-check.sh` runs four tiers: `scripts/cam-check.ts` collects facts (Supabase stills + card coverage via `lib/cam-preview.ts`, the mini's launchd jobs and log tails over ssh, www.peakcam.io + stored-still HEADs) and applies fixed rules; Muse Glimmer reviews only numeric metrics and fixed rule codes. Deterministic alerts or manual escalation can start Muse Code and then Muse Wonder in empty workspaces with the same structured metrics. Raw diagnostics and model replies never enter escalation prompts. Run the scheduled agent under a dedicated account without repository secrets where possible. An empty workspace is not an OS sandbox. Reports: `~/Library/Application Support/peakcam-cam-check/runs/<stamp>/report.md` (`latest.md` is the newest); log `~/Library/Logs/peakcam-cam-check.log`. WhatsApp (via `hermes send`; Slack `#village-agents` as fallback when the WhatsApp bridge is down) gets a message on status change, after any escalation, and once a day after 07:00. The same alert set is not re-investigated within 24 h. Manual: `bash scripts/cam-check.sh --dry-run` (tier 0 only), `--force-escalate --no-notify` to exercise the ladder. Install: `cp com.peakcam.cam-check.plist ~/Library/LaunchAgents/ && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.peakcam.cam-check.plist`.
 
 ## Incident Scenarios
 

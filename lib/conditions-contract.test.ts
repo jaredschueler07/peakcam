@@ -711,3 +711,7 @@ test("deriveSeasonState without a feed is the old date-only mapping, case by cas
     assert.equal(s.season, expected[openingStatus(r, base.localDate)], JSON.stringify(r));
   }
 });
+
+test("a future operator reading cannot be live", () => {
+  assert.deepEqual(freshnessFor("operator", "2099-12-20T12:00:00Z", NOW), { tier: "unknown", ageHours: null });
+});

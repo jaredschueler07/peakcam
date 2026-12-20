@@ -92,7 +92,7 @@ async function supabaseUpsert(table, records, onConflict) {
 async function fetchExistingCams() {
   return fetchPagedRest(
     SUPABASE_URL,
-    "cams?select=resort_id,name,embed_url,youtube_id&order=id",
+    "cams?select=id,resort_id,name,embed_url,youtube_id,is_active,auto_disabled&order=id",
     supabaseHeaders(SERVICE_KEY),
   );
 }
@@ -247,7 +247,7 @@ export function toResortRecord(row, warn = console.warn) {
 /**
  * One data/cams.csv row → the `cams` upsert body. `kind`, `credit` and
  * `source_terms_url` (migration 025) are sent only when their header is
- * present. is_active / last_checked_at are never sent (see importCams).
+ * present. Explicit false is a manual disable. True must never undo health checks.
  */
 export function toCamRecord(resortId, row, warn = console.warn) {
   const record = {
@@ -258,6 +258,10 @@ export function toCamRecord(resortId, row, warn = console.warn) {
     embed_url:  blankToNull(row.embed_url ?? ""),
     youtube_id: blankToNull(row.youtube_id ?? ""),
   };
+  if (String(row.is_active).trim().toLowerCase() === "false") {
+    record.is_active = false;
+    record.auto_disabled = false;
+  }
   if ("kind" in row) record.kind = parseEnum(row.kind, CAM_KINDS, "cam kind", warn);
   if ("credit" in row) record.credit = blankToNull(row.credit);
   if ("source_terms_url" in row) record.source_terms_url = blankToNull(row.source_terms_url);
@@ -292,7 +296,8 @@ export function groupByKeys(records) {
 }
 
 export function camIdentity(cam) {
-  return `${cam.resort_id}|${cam.name}|${cam.embed_url ?? ""}|${cam.youtube_id ?? ""}`;
+  // Escape separators so a URL or camera name cannot collide with another row.
+  return [cam.resort_id, cam.name, cam.embed_url ?? "", cam.youtube_id ?? ""].map(encodeURIComponent).join("|");
 }
 
 /**
@@ -302,18 +307,22 @@ export function camIdentity(cam) {
  * skip is reported through `log` so a run shows what it left alone.
  */
 export function partitionCamRecords(records, existing, log = console.log) {
-  const present = new Set(existing.map(camIdentity));
+  const present = new Map(existing.map(cam => [camIdentity(cam), cam]));
+  const toDisable = [];
   const toUpsert = [];
   const skipped = [];
   for (const record of records) {
-    if (present.has(camIdentity(record))) {
+    const stored = present.get(camIdentity(record));
+    if (stored && record.is_active === false && (stored.is_active || stored.auto_disabled)) {
+      toDisable.push(stored.id);
+    } else if (stored) {
       skipped.push(record);
       log(`  · already present, skipped: ${record.name} (${record.embed_url ?? record.youtube_id ?? "no url"})`);
     } else {
       toUpsert.push(record);
     }
   }
-  return { toUpsert, skipped };
+  return { toUpsert, skipped, toDisable };
 }
 
 function dedupeBy(arr, key) {
@@ -399,16 +408,6 @@ async function importCams(slugToId) {
       return true;
     })
     .map((r) => toCamRecord(slugToId.get(r.resort_slug), r));
-    // toCamRecord deliberately does NOT send is_active or last_checked_at:
-      // cam-health-check.mjs owns a cam's active state (auto-disable
-      // after 3 consecutive failures, auto-recovery on success) and its
-      // check timestamps. Sending is_active from the CSV re-enabled all
-      // 47 auto-disabled dead cams on a full-CSV re-import (observed
-      // live, 2026-07-13). New rows get the schema defaults
-      // (is_active=true, last_checked_at=null); existing rows keep the
-      // health checker's authoritative state. Every cams.csv row is
-      // is_active=true anyway — nothing depended on CSV-driven
-      // deactivation.
 
   if (skipped.length > 0) {
     const unique = [...new Set(skipped)];
@@ -426,7 +425,16 @@ async function importCams(slugToId) {
   // that exist only under (resort_id, embed_url, name) still merge below;
   // genuinely new rows insert.
   const existing = await fetchExistingCams();
-  const { toUpsert, skipped: present } = partitionCamRecords(records, existing);
+  const { toUpsert, skipped: present, toDisable } = partitionCamRecords(records, existing);
+  for (const id of toDisable) {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/cams?id=eq.${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      headers: { ...supabaseHeaders(SERVICE_KEY, { json: true }), Prefer: "return=representation" },
+      body: JSON.stringify({ is_active: false, auto_disabled: false }),
+    });
+    if (!res.ok || (await res.json()).length !== 1) throw new Error(`Manual disable failed for cam ${id} (${res.status})`);
+  }
+  if (toDisable.length) console.log(`  Manually disabled ${toDisable.length} existing cams`);
   console.log(`  ${existing.length} cams already in the table; ${present.length} CSV rows already present, ${toUpsert.length} to upsert`);
   if (toUpsert.length === 0) {
     console.log("✅  Cams done. Nothing to upsert.");
