@@ -22,6 +22,7 @@
  * cam-stills) straight from the agency.
  */
 
+import { publicHttps } from "../lib/public-https.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,6 +41,16 @@ import {
   type RoadCam,
 } from "../lib/stations/road-cams.js";
 import { chunkArray, fetchPagedRest, loadEnv, supabaseHeaders } from "./rest-helpers.mjs";
+
+// The agency API URLs are fixed constants. Do not forward keys through redirects.
+const feedOptions = {
+  fetchImpl: async (input: string | URL | Request) => {
+    const { status, text } = await publicHttps.request(new URL(String(input)), {
+      signal: AbortSignal.timeout(30_000), headers: { Accept: "application/json" }, maxBytes: 16 * 1024 * 1024,
+    });
+    return new Response(text, { status });
+  },
+};
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -133,8 +144,8 @@ async function main(): Promise<void> {
   const wantCA = resorts.some((r) => r.country === "CA");
   const wantUS = resorts.some((r) => r.country === "US");
   const feeds: Array<[string, () => Promise<RoadCam[]>]> = [];
-  if (wantUS) feeds.push(["caltrans", () => fetchCaltransCams()], ["udot", () => fetchUdotCams()], ["wsdot", () => fetchWsdotCams()], ["cotrip", () => fetchCotripCams()]);
-  if (wantCA) feeds.push(["drivebc", () => fetchDriveBcCams()]);
+  if (wantUS) feeds.push(["caltrans", () => fetchCaltransCams(feedOptions)], ["udot", () => fetchUdotCams(feedOptions)], ["wsdot", () => fetchWsdotCams(feedOptions)], ["cotrip", () => fetchCotripCams(feedOptions)]);
+  if (wantCA) feeds.push(["drivebc", () => fetchDriveBcCams(feedOptions)]);
 
   const cams: RoadCam[] = [];
   for (const [name, run] of feeds) {

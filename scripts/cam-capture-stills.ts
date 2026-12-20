@@ -39,10 +39,13 @@
  *
  * Usage: npx tsx scripts/cam-capture-stills.ts [--dry-run] [--only <slug|cam-id>] [--concurrency 4]
  *        [--no-archive] [--force-latest] [--prune-lookback-days N] [--prune-only]
- * Needs: ffmpeg + ffprobe on PATH, .env.local with NEXT_PUBLIC_SUPABASE_URL and
+ * Needs: Docker and a pinned PEAKCAM_MEDIA_IMAGE, .env.local with NEXT_PUBLIC_SUPABASE_URL and
  * SUPABASE_SERVICE_ROLE_KEY. Scheduled via com.peakcam.cam-stills.plist every
  * 15 min (StartInterval 900, see docs/cams/still-archive-policy.md).
  */
+import { publicHttps } from "../lib/public-https.js";
+import { agencyImage, ROAD_CAM_AGENCIES } from "../lib/stations/road-cams.js";
+import { mediaCommand } from "./media-sandbox.js";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -87,8 +90,8 @@ const LATEST_INTERVAL_MS = 6 * 3_600_000 - 5 * 60_000;
 /** Latest-frame objects (<camId>/ prefix) kept per cam. The archive/ prefix has its own retention in lib/cam-timeline.ts. */
 const RETENTION_DAYS = 7;
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36";
-const FFMPEG = process.env.FFMPEG ?? "ffmpeg";
-const FFPROBE = process.env.FFPROBE ?? "ffprobe";
+const FFMPEG = "ffmpeg";
+const FFPROBE = "ffprobe";
 const MAX_WIDTH = 1280;
 const SB_REST_TIMEOUT_MS = 30_000;
 const SB_UPLOAD_TIMEOUT_MS = 60_000;
@@ -125,7 +128,8 @@ function execTracked(
   options: ExecFileOptionsWithBufferEncoding | ExecFileOptionsWithStringEncoding | Record<string, unknown>,
 ): Promise<{ stdout: string | Buffer; stderr: string | Buffer }> {
   return new Promise((resolve, reject) => {
-    const child = execFile(file, args, options as ExecFileOptionsWithStringEncoding, (err, stdout, stderr) => {
+    const cmd = mediaCommand(file, args);
+    const child = execFile("docker", cmd.args, { ...options, env: cmd.env } as ExecFileOptionsWithStringEncoding, (err, stdout, stderr) => {
       activeChildren.delete(child);
       if (err) {
         const enriched = err as Error & { stdout?: string | Buffer; stderr?: string | Buffer };
@@ -139,29 +143,6 @@ function execTracked(
   });
 }
 
-async function readBufferCapped(res: Response, maxBytes = MAX_IMAGE_BYTES): Promise<Buffer> {
-  if (!res.body) {
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.byteLength > maxBytes) throw new Error(`image exceeded ${maxBytes} byte cap`);
-    return buf;
-  }
-  const reader = res.body.getReader();
-  const chunks: Buffer[] = [];
-  let total = 0;
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value || value.byteLength === 0) continue;
-      total += value.byteLength;
-      if (total > maxBytes) throw new Error(`image exceeded ${maxBytes} byte cap`);
-      chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
-  }
-  return Buffer.concat(chunks, total);
-}
 /**
  * Hard wall-clock deadline for one run. launchd triggers every 900 s (15 min)
  * and never starts a second instance while one is alive; a healthy run over
@@ -182,12 +163,22 @@ type CamRow = Cam & { resorts?: { slug: string } | null };
 type Capture = { file: string; source: string } | { error: string; source: string };
 
 // ─── network + deadline helpers ──────────────────────────────────────────
-async function get(url: string, opts: { referer?: string; redirect?: RequestRedirect; timeout?: number } = {}) {
-  return fetch(url, { headers: { "User-Agent": UA, ...(opts.referer ? { Referer: opts.referer } : {}) }, redirect: opts.redirect ?? "follow", signal: AbortSignal.timeout(opts.timeout ?? 20_000) });
+export async function get(url: string, opts: { referer?: string; redirect?: "manual"; maxBytes?: number } = {}) {
+  const target = new URL(url);
+  if (target.port && !["skicooper.com:8443", "tv.streamcasthd.com:3895"].includes(target.host)) throw new Error("Unsupported media port");
+  const { status, type, data, location } = await publicHttps.bytes(target, {
+    headers: { "User-Agent": UA, ...(opts.referer ? { Referer: new URL(opts.referer).origin + "/" } : {}) },
+    signal: AbortSignal.timeout(20_000), maxBytes: opts.maxBytes ?? MAX_HTML_BYTES,
+  });
+  // Only two providers use Location as metadata. Never follow it.
+  if (status >= 300 && status < 400 && !opts.redirect) throw new Error("Media redirect blocked");
+  return new Response(status === 204 || status === 304 || status === 205 ? null : new Uint8Array(data), {
+    status, headers: { "content-type": type, ...(location ? { location } : {}) },
+  });
 }
 function sbFetch(url: string, init: RequestInit = {}, timeoutMs = SB_REST_TIMEOUT_MS) {
   return fetch(url, {
-    ...init,
+    ...init, redirect: "error",
     headers: { ...sb, ...(init.headers as Record<string, string> | undefined) },
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -208,36 +199,57 @@ export const ogImage = (html: string) =>
   ?? html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image|twitter:image)["']/i)?.[1] ?? null;
 
 // ─── frame capture ───────────────────────────────────────────────────────
-export function ffmpegFrameArgs(input: string, out: string, referer?: string): string[] {
-  // The HTTP options only exist for network inputs; ffmpeg rejects them on a local file.
-  const net = /^https?:/i.test(input) ? ["-user_agent", UA, ...(referer ? ["-referer", referer] : []), "-rw_timeout", "20000000"] : [];
-  // hls demuxer options (ffmpeg 9 `-h demuxer=hls`): give up on a live playlist
-  // that stops yielding segments after 2 reloads instead of the defaults
-  // (100 / 1000). Only for .m3u8 URLs: ffmpeg exits 8 "Option not found" when
-  // the input opens with another demuxer (checked against a plain JPEG URL).
-  const hls = /^https?:\/\/[^?#]*\.m3u8(?:[?#]|$)/i.test(input) ? ["-max_reload", "2", "-m3u8_hold_counters", "2"] : [];
-  return ["-y", "-loglevel", "error", "-nostdin", ...net, ...hls, "-i", input, "-frames:v", "1", "-vf", `scale='min(${MAX_WIDTH},iw)':-2`, "-q:v", "4", out];
+export function ffmpegFrameArgs(input: string, out: string, format: "jpeg_pipe" | "png_pipe" | "mpegts"): string[] {
+  if (!path.isAbsolute(input) || !path.isAbsolute(out)) throw new Error("Local media required");
+  return ["-y", "-loglevel", "error", "-nostdin", "-f", format, "-i", input, "-frames:v", "1", "-vf", `scale='min(${MAX_WIDTH},iw)':-2`, "-q:v", "4", out];
 }
-async function ffmpegFrame(input: string, out: string, referer?: string) {
-  await execTracked(FFMPEG, ffmpegFrameArgs(input, out, referer), { timeout: 60_000, killSignal: "SIGKILL" });
+
+async function decode(data: Buffer, out: string, format: Parameters<typeof ffmpegFrameArgs>[2]) {
+  const raw = out + ".raw";
+  fs.writeFileSync(raw, data, { flag: "wx" });
+  try {
+    await execTracked(FFMPEG, ffmpegFrameArgs(raw, out, format), { timeout: 60_000, killSignal: "SIGKILL" });
+  } finally { fs.rmSync(raw, { force: true }); }
 }
+
 async function downloadImage(url: string, out: string, referer?: string) {
-  const res = await get(url, { referer });
-  if (!res.ok) {
-    await res.body?.cancel().catch(() => {});
-    throw new Error(`HTTP ${res.status}`);
+  const res = await get(url, { referer, maxBytes: MAX_IMAGE_BYTES });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const buf = Buffer.from(await res.arrayBuffer()); // Already bounded by publicHttps.bytes.
+  if (buf.length < 2_000) throw new Error("Short image");
+  if (buf.subarray(0, 3).equals(Buffer.from([255, 216, 255]))) return decode(buf, out, "jpeg_pipe");
+  if (buf.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))) return decode(buf, out, "png_pipe");
+  throw new Error("Unsupported image format");
+}
+
+// Fetch a single MPEG-TS segment ourselves. FFmpeg never parses a manifest,
+// resolves nested URLs or obtains network access. Skip encrypted/fMP4 feeds.
+export async function streamFrame(url: string, out: string, referer?: string) {
+  let playlist = new URL(url);
+  for (let depth = 0; depth < 2; depth++) {
+    const res = await get(playlist.href, { referer });
+    if (!res.ok) throw new Error("Playlist unavailable");
+    const text = (await res.text()).trim();
+    if (!text.startsWith("#EXTM3U") || /^#EXT-X-(KEY|MAP|BYTERANGE):/m.test(text)) throw new Error("Unsupported playlist");
+    const items = text.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith("#"));
+    if (!items.length) break;
+    if (/^#EXT-X-STREAM-INF:/m.test(text)) {
+      playlist = new URL(items[0], playlist);
+      continue;
+    }
+    const segment = await get(new URL(items.at(-1)!, playlist).href, { referer, maxBytes: MAX_IMAGE_BYTES });
+    if (!segment.ok) throw new Error("Segment unavailable");
+    const data = Buffer.from(await segment.arrayBuffer());
+    if (data[0] !== 0x47 || data[188] !== 0x47 || data[376] !== 0x47) throw new Error("Expected MPEG-TS");
+    return decode(data, out, "mpegts");
   }
-  const buf = await readBufferCapped(res, MAX_IMAGE_BYTES);
-  const jpeg = buf[0] === 0xff && buf[1] === 0xd8, png = buf[0] === 0x89 && buf[1] === 0x50;
-  if (buf.length < 2_000 || !(jpeg || png || (res.headers.get("content-type") ?? "").startsWith("image/"))) throw new Error(`not an image: ${res.status} ${res.headers.get("content-type")} ${buf.length}B`);
-  const raw = `${out}.raw`; fs.writeFileSync(raw, buf);
-  try { await ffmpegFrame(raw, out); } finally { fs.rmSync(raw, { force: true }); }
+  throw new Error("Unsupported playlist depth");
 }
 
 /** Resolve a stream or poster for a player we know, then grab a frame. */
 async function capture(cam: CamRow, out: string): Promise<Capture> {
   const url = cam.embed_url ?? ""; let host = ""; try { host = new URL(url).hostname; } catch { return { error: "bad url", source: "none" }; }
-  const viaStream = async (src: string, source: string, referer?: string): Promise<Capture> => { await ffmpegFrame(src, out, referer); return { file: out, source }; };
+  const viaStream = async (src: string, source: string, referer?: string): Promise<Capture> => { await streamFrame(src, out, referer); return { file: out, source }; };
   try {
     if (host === "api.wetmet.net") {
       const res = await get(url);
@@ -418,6 +430,7 @@ export async function pruneArchive(now = new Date(), lookbackDays = PRUNE_LOOKBA
 const lookbackLabel = () => PRUNE_LOOKBACK_DAYS_ARG >= ARCHIVE_RETENTION_DAYS ? "full pass" : `${PRUNE_LOOKBACK_DAYS_ARG} d lookback`;
 async function main() {
   if (!SUPABASE_URL || !SERVICE_KEY) { console.error("Missing NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY"); process.exit(1); }
+  if (!PRUNE_ONLY) await execTracked(FFMPEG, ["-version"], { timeout: 15_000 });
   const inFlight = new Set<string>();
   const watchdog = setTimeout(() => {
     killActiveChildren();
@@ -455,6 +468,11 @@ async function main() {
     const summary = { stored: 0, archived: 0, keepers: 0, blank: 0, failed: 0 };
     let i = 0;
     async function processCam(cam: CamRow, tag: string) {
+      if (cam.kind === "approach" && (cam.credit !== ROAD_CAM_AGENCIES.caltrans.credit ||
+        cam.embed_type !== "image" || !agencyImage("caltrans", cam.embed_url))) {
+        summary.failed++;
+        return;
+      }
       const latest = wantsLatest(cam), archive = wantsArchive(cam);
       const out = path.join(tmp!, `${cam.id}.jpg`);
       // Archive-only cams have a provider still by definition; fetch that

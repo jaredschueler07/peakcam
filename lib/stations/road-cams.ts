@@ -63,6 +63,18 @@ export const ROAD_CAM_AGENCIES: Record<RoadCamAgency, RoadCamAgencyInfo> = {
 };
 
 export const CALTRANS_DISTRICTS = [2, 3, 9, 10] as const;
+const AGENCY_IMAGES: Record<RoadCamAgency, RegExp> = {
+  caltrans: /^https:\/\/cwwp2\.dot\.ca\.gov\/data\/d\d{1,2}\/cctv\/image\/[\w-]+\/[\w-]+\.jpe?g$/i,
+  drivebc: /^https:\/\/www\.drivebc\.ca\/images\/\d+\.jpg$/i,
+  udot: /^https:\/\/(?:www\.)?udottraffic\.utah\.gov\/\d+_devices\/[\w-]+\.jpe?g$/i,
+  wsdot: /^https:\/\/images\.wsdot\.wa\.gov\/[\w-]+\/[\w-]+\.jpe?g$/i,
+  cotrip: /^https:\/\/i\.cotrip\.org\/dimages\/camera\/[\w-]+\.jpe?g$/i,
+};
+
+export function agencyImage(agency: RoadCamAgency, value: unknown): value is string {
+  return typeof value === "string" && AGENCY_IMAGES[agency].test(value);
+}
+
 export function caltransDistrictUrl(district: number): string {
   return `https://cwwp2.dot.ca.gov/data/d${district}/cctv/cctvStatusD${String(district).padStart(2, "0")}.json`;
 }
@@ -110,7 +122,7 @@ export function parseCaltrans(json: { data?: CaltransRecord[] }): RoadCam[] {
     const lat = num(loc?.latitude);
     const lng = num(loc?.longitude);
     const imageUrl = c?.imageData?.static?.currentImageURL;
-    if (!c || !loc || lat == null || lng == null || !imageUrl) continue;
+    if (!c || !loc || lat == null || lng == null || !agencyImage("caltrans", imageUrl)) continue;
     const district = loc.district ?? "";
     out.push({
       agency: "caltrans",
@@ -147,7 +159,7 @@ export function parseDriveBc(json: DriveBcRecord[]): RoadCam[] {
   const out: RoadCam[] = [];
   for (const r of Array.isArray(json) ? json : []) {
     const coords = r.location?.coordinates;
-    if (!coords || coords.length < 2 || r.should_appear === false) continue;
+    if (!coords || coords.length < 2 || r.should_appear === false || !/^\d+$/.test(String(r.id))) continue;
     const [lng, lat] = coords;
     const elevM = num(r.elevation);
     out.push({
@@ -182,7 +194,7 @@ export function parseUdot(json: UdotRecord[]): RoadCam[] {
   for (const r of Array.isArray(json) ? json : []) {
     const lat = num(r.Latitude);
     const lng = num(r.Longitude);
-    const view = (r.Views ?? []).find((v) => v.Url) ?? null;
+    const view = (r.Views ?? []).find((v) => agencyImage("udot", v.Url)) ?? null;
     if (lat == null || lng == null || !view?.Url) continue;
     out.push({
       agency: "udot",
@@ -217,7 +229,7 @@ export function parseWsdot(json: WsdotRecord[]): RoadCam[] {
   for (const r of Array.isArray(json) ? json : []) {
     const lat = num(r.CameraLocation?.Latitude);
     const lng = num(r.CameraLocation?.Longitude);
-    if (lat == null || lng == null || !r.ImageURL || r.CameraID == null) continue;
+    if (lat == null || lng == null || !agencyImage("wsdot", r.ImageURL) || r.CameraID == null) continue;
     out.push({
       agency: "wsdot",
       sourceId: String(r.CameraID),
@@ -256,7 +268,7 @@ export function parseCotrip(json: { features?: CotripFeature[] }): RoadCam[] {
     if (!coords || coords.length < 2) continue;
     const view = (p.views ?? []).find((v) => (v.url ?? v.imageUrl) && (!v.category || /image|still/i.test(v.category)));
     const imageUrl = view?.url ?? view?.imageUrl ?? p.imageUrl;
-    if (!imageUrl) continue;
+    if (!agencyImage("cotrip", imageUrl)) continue;
     out.push({
       agency: "cotrip",
       sourceId: String(p.id ?? imageUrl),
@@ -407,7 +419,7 @@ export function matchApproachCams(resorts: readonly ResortForMatching[], cams: r
     const routes = accessRoutes[resort.slug];
     const hits: ApproachMatch[] = [];
     for (const cam of cams) {
-      if (!cam.inService) continue;
+      if (!cam.inService || !agencyImage(cam.agency, cam.imageUrl)) continue;
       const distanceKm = haversineKm(resort, cam);
       if (!Number.isFinite(distanceKm) || distanceKm > maxKm) continue;
       const info = ROAD_CAM_AGENCIES[cam.agency];
@@ -447,7 +459,7 @@ export interface RoadCamFetchOptions {
 
 async function getJson<T>(url: string, options: RoadCamFetchOptions): Promise<T> {
   const f = options.fetchImpl ?? fetch;
-  const res = await f(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(options.timeoutMs ?? 30_000) });
+  const res = await f(url, { redirect: "error", headers: { Accept: "application/json" }, signal: AbortSignal.timeout(options.timeoutMs ?? 30_000) });
   if (!res.ok) throw new Error(`${res.status} for ${url.split("?")[0]}`);
   return (await res.json()) as T;
 }

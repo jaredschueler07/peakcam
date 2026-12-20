@@ -47,7 +47,7 @@ export const publicLookup: LookupFunction = (hostname, options, callback) => {
   }, () => callback(new Error("Destination lookup failed"), ""));
 };
 
-export async function boundedText(response: IncomingMessage, maxBytes: number): Promise<string> {
+async function boundedBytes(response: IncomingMessage, maxBytes: number): Promise<Buffer> {
   if (Number(response.headers["content-length"]) > maxBytes) {
     response.destroy();
     throw new Error("Response too large");
@@ -59,7 +59,11 @@ export async function boundedText(response: IncomingMessage, maxBytes: number): 
     if (length > maxBytes) throw new Error("Response too large");
     chunks.push(chunk);
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks);
+}
+
+export async function boundedText(response: IncomingMessage, maxBytes: number): Promise<string> {
+  return (await boundedBytes(response, maxBytes)).toString("utf8");
 }
 
 interface RequestOptions {
@@ -71,7 +75,7 @@ interface RequestOptions {
 }
 
 export const publicHttps = {
-  async request(url: URL, options: RequestOptions) {
+  async bytes(url: URL, options: RequestOptions) {
     // Node skips lookup for literal IPs, so check those at admission too.
     if (url.protocol !== "https:" || url.username || url.password || !isPublicHostname(url.hostname)) {
       throw new Error("Invalid HTTPS destination");
@@ -93,12 +97,16 @@ export const publicHttps = {
     const type = res.headers["content-type"] ?? "";
     if (!options.maxBytes || status < 200 || status >= 300) {
       res.destroy();
-      return { status, type, text: "" };
+      return { status, type, data: Buffer.alloc(0), location: res.headers.location };
     }
     if (res.headers["content-encoding"] && res.headers["content-encoding"] !== "identity") {
       res.destroy();
       throw new Error("Unexpected encoding");
     }
-    return { status, type, text: await boundedText(res, options.maxBytes) };
+    return { status, type, data: await boundedBytes(res, options.maxBytes), location: undefined };
+  },
+  async request(url: URL, options: RequestOptions) {
+    const { status, type, data } = await publicHttps.bytes(url, options);
+    return { status, type, text: data.toString("utf8") };
   },
 };

@@ -156,9 +156,9 @@ test("frameFileName matches the f%05d.jpg pattern, one-based", () => {
 test("clipPaths and publicTimelapseUrl", () => {
   assert.deepEqual(clipPaths("alta", "cam-1", "24h"), { video: "alta/cam-1/24h.mp4", poster: "alta/cam-1/24h.jpg" });
   assert.deepEqual(clipPaths("alta", "cam-1", "storm", "2026-12-20"), { video: "alta/cam-1/storm-2026-12-20.mp4", poster: "alta/cam-1/storm-2026-12-20.jpg" });
-  assert.equal(publicTimelapseUrl("https://x.supabase.co/", "alta/cam-1/24h.mp4"), "https://x.supabase.co/storage/v1/object/public/cam-timelapses/alta/cam-1/24h.mp4");
-  assert.equal(publicTimelapseUrl("https://x.supabase.co", "alta/cam-1/24h.mp4", NOW), `https://x.supabase.co/storage/v1/object/public/cam-timelapses/alta/cam-1/24h.mp4?v=${NOW.getTime() / 1000}`);
-  assert.equal(publicTimelapseUrl("https://x.supabase.co", "p", "junk"), "https://x.supabase.co/storage/v1/object/public/cam-timelapses/p");
+  assert.equal(publicTimelapseUrl("alta/cam-1/24h.mp4"), "https://www.peakcam.io/media/timelapses/alta/cam-1/24h.mp4");
+  assert.equal(publicTimelapseUrl("alta/cam-1/24h.mp4", NOW), `https://www.peakcam.io/media/timelapses/alta/cam-1/24h.mp4?v=${NOW.getTime() / 1000}`);
+  assert.equal(publicTimelapseUrl("p", "junk"), "https://www.peakcam.io/media/timelapses/p");
   assert.equal(clipDurationSeconds(96), 13.7);
   assert.equal(clipDurationSeconds(null), null);
 });
