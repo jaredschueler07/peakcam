@@ -10,8 +10,8 @@
  * reads the newest row per resort through `latest_operator_status`;
  * `snow_reports` is never touched.
  *
- * The fetching and parsing run in a child process (scripts/liftie-worker/)
- * that is given no secrets; this script only starts it and writes the rows.
+ * A permission-limited downloader passes response data to an offline parser
+ * container. Only this parent process receives the database credentials.
  * liftie.info itself is no longer called: its API has refused scripts since
  * 2026-10-20. `--liftie-api` still takes that path, for the day it reopens.
  *
@@ -22,8 +22,8 @@
  *   npx tsx scripts/operator-sync.ts --state CO         # one state or province
  *   npx tsx scripts/operator-sync.ts --only vail,keystone,breckenridge
  *
- * First use on a machine: `npm ci --prefix scripts/liftie-worker` (20 small
- * packages, about 3 MB, no install scripts).
+ * Install the worker dependencies and build the isolated parser image as
+ * described in docs/runbook.md. Set PEAKCAM_PARSER_IMAGE to its content ID.
  *
  * Polite by construction: one request at a time with a pause between them,
  * a User-Agent that names PeakCam (override with OPERATOR_SYNC_USER_AGENT),

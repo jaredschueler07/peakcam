@@ -325,6 +325,9 @@ test("a confirmation link in a new tab leaves the lineup pending until explicit 
   const tab = await context.newPage();
   await tab.goto("/auth/callback?token_hash=fresh-confirm&type=signup&next=%2Fski-cams%2Fcolorado");
 
+  // Let the one-time signup marker finish its router.replace before typing.
+  // A second navigation during hydration can reload the development bundle.
+  await expect(tab).toHaveURL((url) => url.pathname === "/auth" && url.searchParams.get("confirmed") === "1" && !url.searchParams.has("welcome"));
   await expect(tab.getByText("Email confirmed. Sign in to continue.")).toBeVisible();
   expect(await tab.evaluate((key) => localStorage.getItem(key), STORAGE_KEY)).not.toBeNull();
   await tab.getByLabel("Email address", { exact: true }).fill("fixture@example.invalid");
@@ -739,4 +742,22 @@ test("the header still frees up space on a search-bearing page at 1024px", async
   await page.goto("/");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await expect(page.getByRole("link", { name: "Create free account", exact: true })).toBeVisible();
+});
+
+test("resort placeholders contact no camera provider until the visitor opens a camera", async ({ page }) => {
+  const providers: string[] = [];
+  await page.route(/^https:\/\/(?:www\.youtube\.com|i\.ytimg\.com|example\.invalid)\//, (route) => {
+    providers.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: "text/html", body: "<p>Fixture stream</p>" });
+  });
+  await page.goto("/resorts/breckenridge");
+  const player = page.getByRole("button", { name: /Peak 8 Summit.*Tap to load/i }).first();
+  await expect(player).toBeVisible();
+  await page.getByText("Tap to load snapshot").first().scrollIntoViewIfNeeded();
+  await expect(page.locator("iframe[src*='youtube.com']")).toHaveCount(0);
+  expect(providers).toEqual([]);
+  await player.click();
+  await expect(page.locator("iframe[src*='youtube.com']")).toHaveAttribute("sandbox", "allow-scripts allow-same-origin");
+  await expect.poll(() => providers.some((url) => url.startsWith("https://www.youtube.com/embed/"))).toBe(true);
+  expect(providers.every((url) => url.startsWith("https://www.youtube.com/embed/"))).toBe(true);
 });
