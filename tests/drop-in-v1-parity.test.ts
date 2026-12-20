@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { goldenOptions } from "./drop-in-golden-options";
 
 import {
   captureResortFixture,
@@ -16,7 +17,7 @@ const fixtureDirectory = path.join(
 );
 
 for (const resortSlug of V1_RESORT_SLUGS) {
-  test(`v1 terrain and physics parity remains byte-identical for ${resortSlug}`, () => {
+  test(`v1 terrain and physics parity remains byte-identical for ${resortSlug}`, goldenOptions, () => {
     const expected = readFileSync(
       path.join(fixtureDirectory, `${resortSlug}.json`),
       "utf8",

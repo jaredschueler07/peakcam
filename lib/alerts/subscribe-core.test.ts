@@ -128,6 +128,7 @@ test("the response is byte-identical for a new and an existing address", async (
 
   assert.strictEqual(forNew.status, forExisting.status);
   assert.deepStrictEqual(forNew.body, forExisting.body);
+  assert.equal(JSON.stringify(forNew.body), JSON.stringify(forExisting.body));
   // and it discloses nothing about the stored subscription
   assert.deepStrictEqual(Object.keys(forNew.body).sort(), ["message", "ok"]);
 });
@@ -174,6 +175,7 @@ test("unknown resort ids fail identically for new and existing addresses", async
   const forExisting = await handleSubscribe(body, existingDeps);
   assert.strictEqual(forNew.status, forExisting.status);
   assert.deepStrictEqual(forNew.body, forExisting.body);
+  assert.equal(JSON.stringify(forNew.body), JSON.stringify(forExisting.body));
 });
 
 test("thresholds are clamped to 1-48", async () => {

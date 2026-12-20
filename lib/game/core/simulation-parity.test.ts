@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { goldenOptions } from "../../../tests/drop-in-golden-options";
 
 import { DROP_IN_GAME_PROFILES } from "../config/profiles";
 import type { DropInResortSlug } from "../config/schema";
@@ -51,7 +52,7 @@ function stateHash(state: SimulationState): string {
 }
 
 for (const slug of slugs) {
-  test(`new TypeScript core replays all v1 traces bit-identically for ${slug}`, () => {
+  test(`new TypeScript core replays all v1 traces bit-identically for ${slug}`, goldenOptions, () => {
     const fixture = JSON.parse(readFileSync(path.join(
       process.cwd(), "tests", "fixtures", "drop-in-v1", `${slug}.json`,
     ), "utf8"));

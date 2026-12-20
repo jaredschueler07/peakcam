@@ -18,6 +18,7 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { test } from "node:test";
+import { goldenOptions } from "../../../tests/drop-in-golden-options";
 import { fileURLToPath } from "node:url";
 
 import type { ResortGameProfile, ResortTrail } from "../config/schema";
@@ -232,7 +233,7 @@ test("the golden fixture covers every model × surface × scenario", () => {
 });
 
 for (const name of Object.keys(computed)) {
-  test(`${name} reproduces the golden trajectory bit-for-bit`, () => {
+  test(`${name} reproduces the golden trajectory bit-for-bit`, goldenOptions, () => {
     const expected = golden[name];
     const actual = computed[name];
     assert.ok(expected, `no golden trace for ${name}`);

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { goldenOptions } from "../../../tests/drop-in-golden-options";
 import { brotliDecompressSync } from "node:zlib";
 
 import { DROP_IN_GAME_PROFILES } from "../config/profiles";
@@ -513,7 +514,7 @@ test("nearest-run reports the real centreline geometry", () => {
 
 // ─── Noise gradients ─────────────────────────────────────────
 
-test("fbmWithGradient reproduces noise.fbm bit-for-bit", () => {
+test("fbmWithGradient reproduces noise.fbm bit-for-bit", goldenOptions, () => {
   const out = { value: 0, dx: 0, dz: 0 };
   for (let i = 0; i < 500; i += 1) {
     const x = -30 + (i * 0.617) % 60;

@@ -51,10 +51,6 @@ jobs:
 
       # No build step on purpose: the build renders resort pages, which call Open-Meteo.
       - name: Unit tests
-        # The Drop In physics tests replay recorded traces and compare every
-        # float bit for bit. The recordings were made on Apple Silicon and the
-        # Linux x64 runner rounds differently (159 failures on the first run,
-        # all of this kind, 2026-11-20), so CI skips them by name. They still
-        # run in `npm test` on the Macs.
-        # Same globs as `npm test`; the flag has to come before them.
-        run: node --import tsx --test --test-skip-pattern="/bit-for-bit|byte-identical|bit-identically/" 'lib/**/*.test.ts' 'scripts/**/*.test.ts' 'scripts/**/*.test.mjs' 'tests/**/*.test.ts'
+        # Only the platform-dependent Drop In fixtures opt out on Linux x64.
+        # Keep security tests in the same suite as local development.
+        run: npm test
