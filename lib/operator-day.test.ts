@@ -90,3 +90,11 @@ test("readings may arrive newest first (the read orders them that way)", () => {
   assert.equal(got?.state, "operated");
   assert.equal(got?.liftsOpen, 2);
 });
+
+test("carry-over ends at first chair even when today's feed never decides", () => {
+  for (const rows of [VAIL, [...VAIL, at("2026-11-21 06:05", 0, 0, 34)]]) {
+    assert.equal(summarizeOperatorDay(rows, MT, when("2026-11-21 07:59"))?.carried, true);
+    assert.equal(summarizeOperatorDay(rows, MT, when("2026-11-21 08:00")), null);
+    assert.equal(summarizeOperatorDay(rows, MT, when("2026-11-21 17:00")), null);
+  }
+});

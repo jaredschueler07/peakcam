@@ -133,9 +133,8 @@ export function localResultToReport(result: LocalSuccess, fetchedAt: Date): Lift
 }
 
 /**
- * The child's environment: a search path and a temp dir, nothing else. Some
- * Liftie parsers evaluate script text from the operator's page, so the
- * Supabase keys and every other variable stay in the parent.
+ * The child's environment: a search path and a temp dir, nothing else. Keep
+ * the Supabase keys and every other variable stay in the parent.
  */
 export function workerEnv(parent: Record<string, string | undefined>): Record<string, string> {
   const env: Record<string, string> = {};
@@ -175,10 +174,23 @@ export function defaultRobotsCachePath(): string {
 
 /** Start the worker for these Liftie ids and collect one result per id. */
 export async function runLiftieWorker(ids: readonly string[], options: RunWorkerOptions): Promise<RunWorkerOutcome> {
-  const workerPath = path.join(options.root, "scripts", "liftie-worker", "worker.mjs");
+  const workerDir = path.resolve(options.root, "scripts", "liftie-worker");
+  const cache = path.resolve(options.robotsCachePath ?? defaultRobotsCachePath());
+  // Restrict file access to the parser bundle and the single robots cache.
+  // No subprocesses, addons or threads. The fetcher still needs network
+  // access. Node permissions are defense in depth, not an OS sandbox.
+  const args = [
+    process.allowedNodeEnvironmentFlags.has("--permission") ? "--permission" : "--experimental-permission",
+    "--disallow-code-generation-from-strings",
+    `--allow-fs-read=${workerDir}`,
+    `--allow-fs-read=${cache}`,
+    `--allow-fs-write=${cache}`,
+    ...(process.allowedNodeEnvironmentFlags.has("--allow-net") ? ["--allow-net"] : []),
+    path.join(workerDir, "worker.mjs"),
+  ];
   // Next's typings make NODE_ENV a required key of ProcessEnv; the child gets none on purpose.
   const env = workerEnv(process.env) as unknown as NodeJS.ProcessEnv;
-  const child = spawn(process.execPath, [workerPath], { cwd: options.root, env, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(process.execPath, args, { cwd: workerDir, env, stdio: ["pipe", "pipe", "pipe"] });
 
   let stderr = "";
   child.stderr.setEncoding("utf8");
@@ -190,7 +202,7 @@ export async function runLiftieWorker(ids: readonly string[], options: RunWorker
     userAgent: options.userAgent ?? OPERATOR_USER_AGENT,
     pauseMs: options.pauseMs ?? 500,
     timeoutMs: options.timeoutMs ?? 15_000,
-    robotsCachePath: options.robotsCachePath ?? defaultRobotsCachePath(),
+    robotsCachePath: cache,
     now: (options.now ?? new Date()).getTime(),
     targets: [...ids],
   };

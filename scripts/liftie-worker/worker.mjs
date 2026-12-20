@@ -2,15 +2,13 @@
 // ─────────────────────────────────────────────────────────────
 // Liftie worker — fetches each operator's own lift-status page or feed and
 // runs Liftie's open-source parser for it (github.com/pirxpilot/liftie,
-// BSD-3-Clause). The parser files are vendored unmodified under
+// BSD-3-Clause). The parser files are vendored with JSON-only replacements under
 // ./vendor/liftie at the version in ./vendor/liftie/VERSION.json; see
 // ./NOTICE.md.
 //
 // scripts/operator-sync.ts starts this as a child process with an
-// environment that holds no secrets, because some Liftie parsers evaluate a
-// script block taken from the operator's page (node:vm, which is not a
-// security boundary). The worker therefore never sees the Supabase keys and
-// writes nothing except the robots.txt cache file it is told about.
+// environment that holds no secrets, as defense in depth. Operator scripts are data only.
+// The worker writes nothing except the robots.txt cache file it is told about.
 //
 // Protocol: one JSON job on stdin
 //   { userAgent, pauseMs, timeoutMs, robotsCachePath, now, targets: [id, …] }
@@ -54,7 +52,7 @@ function loadRobotsCache(file) {
 function saveRobotsCache(file, cache) {
   if (!file) return;
   try {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
+    // The parent supplies an existing directory. Only this file is writable.
     fs.writeFileSync(file, JSON.stringify(cache));
   } catch {
     // A cache that cannot be written only costs one robots.txt read per host next run.

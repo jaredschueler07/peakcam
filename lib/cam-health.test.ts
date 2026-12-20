@@ -10,6 +10,8 @@ const CHECKED = "2026-12-08T12:00:00Z";
 test("camLive: null until checked, false on any failure or auto-disable, true on a clean probe", () => {
   assert.equal(camLive({ auto_disabled: false, consecutive_failures: 0, last_checked_at: null }), null);
   assert.equal(camLive({ auto_disabled: false, consecutive_failures: 0, last_checked_at: CHECKED }), true);
+  assert.equal(camLive({ auto_disabled: false, consecutive_failures: 0, last_checked_at: CHECKED, last_probe_ok: false }), false);
+  assert.equal(camLive({ auto_disabled: false, consecutive_failures: 0, last_checked_at: CHECKED, last_probe_ok: true }), true);
   assert.equal(camLive({ auto_disabled: false, consecutive_failures: 1, last_checked_at: CHECKED }), false);
   assert.equal(camLive({ auto_disabled: false, consecutive_failures: 2, last_checked_at: CHECKED }), false);
   assert.equal(camLive({ auto_disabled: true, consecutive_failures: 0, last_checked_at: null }), false);

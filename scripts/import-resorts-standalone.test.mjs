@@ -221,9 +221,9 @@ test("toCamRecord: kind/credit/source_terms_url are sent only when their header 
 const cam = (over = {}) => ({ resort_id: "r1", name: "Snow Stake", embed_url: null, youtube_id: "abc12345678", ...over });
 
 test("camIdentity coalesces null embed_url and youtube_id to empty strings like the prod constraint", () => {
-  assert.strictEqual(camIdentity(cam()), "r1|Snow Stake||abc12345678");
-  assert.strictEqual(camIdentity(cam({ embed_url: "https://x/y", youtube_id: null })), "r1|Snow Stake|https://x/y|");
-  assert.strictEqual(camIdentity(cam({ embed_url: undefined, youtube_id: undefined })), "r1|Snow Stake||");
+  assert.strictEqual(camIdentity(cam()), "r1|Snow%20Stake||abc12345678");
+  assert.strictEqual(camIdentity(cam({ embed_url: "https://x/y", youtube_id: null })), "r1|Snow%20Stake|https%3A%2F%2Fx%2Fy|");
+  assert.strictEqual(camIdentity(cam({ embed_url: undefined, youtube_id: undefined })), "r1|Snow%20Stake||");
   assert.strictEqual(camIdentity(cam()), camIdentity({ ...cam(), elevation: "9000", kind: "snow-stake" }));
 });
 
@@ -286,4 +286,18 @@ test("import-resorts-standalone: supports semicolon-separated passes, strict int
   const parsed = parseCsvString('slug,notes\nalta,"He said ""powder""\nis good"\n');
   assert.strictEqual(parsed.length, 1);
   assert.strictEqual(parsed[0].notes, 'He said "powder"\nis good');
+});
+
+test("false disables new and existing cameras without reviving manually or automatically disabled cameras", () => {
+  const off = toCamRecord("r1", camRow({ is_active: "false" }), quiet);
+  const on = toCamRecord("r1", camRow(), quiet);
+  assert.equal(off.is_active, false);
+  assert.equal(off.auto_disabled, false);
+  assert.equal("is_active" in on, false);
+  assert.deepEqual(partitionCamRecords([off], [], quiet).toUpsert, [off]);
+  for (const [is_active, auto_disabled] of [[true, false], [false, true], [false, false]]) {
+    const rows = [{ ...on, id: "c1", is_active, auto_disabled }];
+    assert.deepEqual(partitionCamRecords([off], rows, quiet).toDisable, is_active || auto_disabled ? ["c1"] : []);
+    assert.deepEqual(partitionCamRecords([on], rows, quiet).toDisable, []);
+  }
 });

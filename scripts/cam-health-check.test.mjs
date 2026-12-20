@@ -4,6 +4,7 @@ import {
   CAMS_PAGE_SIZE,
   fetchAllPaged,
   computeCamUpdate,
+  computeProbePatch,
   DISABLE_THRESHOLD,
   classifyFetchError,
   TLS_ERROR_CODES,
@@ -752,4 +753,11 @@ test("fetchAllPaged stops after one short page and rejects a non-array page", as
   assert.strictEqual(n, 1);
   await assert.rejects(fetchAllPaged(async () => ({ message: "error" })), /not an array/);
   await assert.rejects(fetchAllPaged(async (o, l) => Array.from({ length: l }, () => ({})), 5, 2), /more than 2 pages/);
+});
+
+test("seasonal probe failure clears live status without changing the count or switches", () => {
+  const dark = computeProbePatch(cam(), false, { countFailure: false });
+  assert.deepStrictEqual(withoutTimestamp(dark.body), { last_probe_ok: false });
+  assert.strictEqual(computeProbePatch(cam(), true).body.last_probe_ok, true);
+  assert.deepStrictEqual(withoutTimestamp(computeProbePatch(cam({ is_active: false }), false).body), {});
 });

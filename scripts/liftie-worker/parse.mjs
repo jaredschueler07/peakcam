@@ -1,9 +1,6 @@
 // ─────────────────────────────────────────────────────────────
 // Loads the vendored Liftie parse helpers and runs one resort's parser over
-// a response body. No network here: the body is handed in. (The one
-// exception is upstream's own: Liftie's Vail parser follows a waiting-room
-// redirect itself; the worker classifies that page as `blocked` before the
-// parser ever sees it.)
+// a response body. No network here: the body is handed in.
 // ─────────────────────────────────────────────────────────────
 
 import fs from "node:fs";

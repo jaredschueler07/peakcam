@@ -9,7 +9,7 @@
  *   node scripts/cam-health-check.mjs
  *
  * Reads:  .env.local (NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
- * Writes: Supabase cams table (last_checked_at, consecutive_failures,
+ * Writes: Supabase cams table (last_checked_at, last_probe_ok, consecutive_failures,
  *         is_active / auto_disabled on the third failure and on recovery)
  *
  * What each cam type is judged on (docs/runbook.md "Cam health check"):
@@ -774,13 +774,22 @@ async function probeYoutubeLiveness(videoId, timeout) {
 
 // ─── Step 3: Update last_checked_at ─────────────────────────────────────
 
+// Keep the actual probe result independent from the disable counter. A
+// seasonal outage is offline even when it does not count towards disabling.
+export function computeProbePatch(cam, isAlive, options) {
+  const result = computeCamUpdate(cam, isAlive, options);
+  if (cam.is_active || cam.auto_disabled) result.body.last_probe_ok = isAlive;
+  return result;
+}
+
 async function updateCamStatus(cam, isAlive, options) {
   // Auto-disable a cam after DISABLE_THRESHOLD consecutive failures; auto-recover
   // it once it comes back alive. Manually disabled cams are never touched.
-  const { body, transition } = computeCamUpdate(cam, isAlive, options);
+  const { body, transition } = computeProbePatch(cam, isAlive, options);
 
+  // A manual disable during a probe must win over automatic recovery.
   const resp = await fetch(
-    `${SUPABASE_URL}/rest/v1/cams?id=eq.${cam.id}`,
+    `${SUPABASE_URL}/rest/v1/cams?id=eq.${cam.id}&is_active=eq.${cam.is_active}&auto_disabled=eq.${cam.auto_disabled}`,
     {
       method: "PATCH",
       headers: {

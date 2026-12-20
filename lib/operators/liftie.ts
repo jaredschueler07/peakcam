@@ -124,7 +124,11 @@ export function parseLiftieResort(doc: unknown, fetchedAt: Date): LiftieReport |
 
   const timestamp = d.timestamp && typeof d.timestamp === "object" ? (d.timestamp as Record<string, unknown>) : null;
   const liftsMs = timestamp && typeof timestamp.lifts === "number" && Number.isFinite(timestamp.lifts) && timestamp.lifts > 0 ? timestamp.lifts : null;
-  const observedAt = liftsMs ? new Date(liftsMs).toISOString() : fetchedAt.toISOString();
+  // A source clock may be slightly ahead. Never store a future observation,
+  // and reject implausible timestamps before constructing an invalid Date.
+  const fetchMs = fetchedAt.getTime();
+  if (liftsMs != null && liftsMs > fetchMs + 5 * 60_000) return null;
+  const observedAt = new Date(Math.min(liftsMs ?? fetchMs, fetchMs)).toISOString();
 
   const opening = typeof d.opening === "string" && ISO_DAY_RE.test(d.opening) ? d.opening : null;
 
@@ -180,7 +184,7 @@ export async function fetchLiftieResort(id: string, options: LiftieFetchOptions 
     return { ok: false, reason: "invalid", status: res.status, detail: "response is not JSON" };
   }
   const report = parseLiftieResort(doc, (options.now ?? (() => new Date()))());
-  if (!report) return { ok: false, reason: "invalid", status: res.status, detail: "response carries no lifts block" };
+  if (!report) return { ok: false, reason: "invalid", status: res.status, detail: "invalid lifts block or timestamp" };
   return { ok: true, report };
 }
 
@@ -213,6 +217,7 @@ export interface OperatorStatusInsert {
  * `via` names how the report was obtained (for example `liftie-parsers@4.4.2`) and is kept in the payload.
  */
 export function operatorStatusRow(resortId: string, report: LiftieReport, fetchedAt: Date, via?: string): OperatorStatusInsert {
+  if (!(Date.parse(report.observedAt) <= fetchedAt.getTime())) throw new Error("Invalid operator observation time");
   const hasLifts = report.stats.total > 0;
   return {
     resort_id: resortId,

@@ -212,7 +212,7 @@ async function fetchRecentReadings(resortIds: string[], now: Date): Promise<Map<
     for (let offset = 0; ; offset += PAGE) {
       const url =
         `${SUPABASE_URL}/rest/v1/operator_status?select=resort_id,observed_at,lifts_open,lifts_scheduled,lifts_total,source_url` +
-        `&resort_id=in.(${inList})&observed_at=gte.${encodeURIComponent(since)}&order=resort_id,observed_at&limit=${PAGE}&offset=${offset}`;
+        `&resort_id=in.(${inList})&observed_at=gte.${encodeURIComponent(since)}&observed_at=lte.${encodeURIComponent(now.toISOString())}&order=resort_id,observed_at&limit=${PAGE}&offset=${offset}`;
       const res = await fetch(url, { headers: readHeaders() });
       if (!res.ok) throw new Error(`operator_status read failed (${res.status})`);
       const rows = (await res.json()) as StoredReading[];
@@ -379,8 +379,8 @@ async function main(): Promise<void> {
   if (USE_LIFTIE_API) {
     for (const { slug, liftieId } of targets) {
       const resort = bySlug.get(slug)!;
-      const result = await fetchLiftieResort(liftieId, { now: () => now });
-      if (result.ok) await store(resort, liftieId, result.report, now, "liftie.info", tally);
+      const result = await fetchLiftieResort(liftieId);
+      if (result.ok) await store(resort, liftieId, result.report, new Date(), "liftie.info", tally);
       else fail(resort, liftieId, slug, result.reason, result.status, result.detail, tally);
       await sleep(PAUSE_MS);
     }
