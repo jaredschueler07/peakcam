@@ -192,6 +192,7 @@ export async function runLiftieWorker(ids: readonly string[], options: RunWorker
   // Next's typings make NODE_ENV a required key of ProcessEnv; the child gets none on purpose.
   const env = workerEnv(process.env) as unknown as NodeJS.ProcessEnv;
   const child = spawn(process.execPath, args, { cwd: workerDir, env, stdio: ["pipe", "pipe", "pipe", "ipc"] });
+  if (!child.stdin || !child.stdout || !child.stderr) throw new Error("Operator worker pipes unavailable");
   // Parsing is sequential. The fetcher never receives Docker access.
   let pending = false;
   child.on("message", async (input: unknown) => {

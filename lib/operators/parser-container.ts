@@ -23,7 +23,7 @@ export async function isolatedParse(message: unknown, ids: readonly string[]): P
   const args = parserArgs();
   return new Promise((resolve) => {
     const child = execFile("docker", args, {
-      env: { PATH: process.env.PATH, HOME: os.homedir() },
+      env: { PATH: process.env.PATH, HOME: os.homedir(), NODE_ENV: "production" },
       timeout: 25_000, maxBuffer: 128 * 1024, encoding: "utf8",
     }, (error, stdout) => {
       if (error) return resolve(null);
