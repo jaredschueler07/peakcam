@@ -906,18 +906,27 @@ script with a Cloudflare challenge since 2026-10-20, so `operator_status` never 
 row from it. Liftie's parsers are open source (github.com/pirxpilot/liftie, BSD-3-Clause),
 so the sync now runs them itself:
 
-- `scripts/liftie-worker/vendor/liftie/` holds the parser files, copied unmodified from the
-  npm package at the version, commit and tarball hash in `VERSION.json` (4.4.2 today).
-  Only the parse helpers, the shared parser families and the resort definitions that
-  `data/operator-sources.json` maps are copied; Liftie's server and build tooling are not.
-  `scripts/liftie-worker/NOTICE.md` carries the licence notice.
-- `scripts/liftie-worker/worker.mjs` fetches and parses. `scripts/operator-sync.ts` starts
-  it as a child process whose environment holds no secrets (`workerEnv` in
-  `lib/operators/liftie-local.ts`), because some parsers evaluate a script block from the
-  operator's page with `node:vm`. Only the parent holds the Supabase keys and writes rows.
-- The worker needs five small parsing libraries of its own:
-  `npm ci --prefix scripts/liftie-worker` (20 packages, about 3 MB, no install scripts). The
-  web app's `package.json` is untouched.
+- `scripts/liftie-worker/NOTICE.md` records the upstream parser version, licence and
+  PeakCam's JSON-only readers for Alta and the Vail family. Changes to the vendored
+  definitions or parsers require rebuilding the image.
+- The downloader runs in a Node process with restricted file access and no database
+  credentials. Each accepted operator response is limited to 4 MiB. Redirects fail
+  closed. Review the canonical URL for a provider if it stops returning data.
+- Build the parser on the operations host before restarting the job. Use a Docker
+  engine accessible to the scheduled user. Check the image ID and set
+  `PEAKCAM_PARSER_IMAGE` in the job environment to the resulting `sha256:…` value.
+  The job never pulls images. Each parser runs as a non-root user with a read-only
+  filesystem, no host mounts and no network. Missing images or failed parses must
+  never produce a status observation.
+
+```bash
+npm ci --prefix scripts/liftie-worker --ignore-scripts --no-audit --no-fund
+parser_id_file=$(mktemp)
+docker build --iidfile "$parser_id_file" scripts/liftie-worker
+export PEAKCAM_PARSER_IMAGE=$(cat "$parser_id_file")
+node --import tsx --test lib/operators/parser-container.test.ts lib/operators/liftie-local.test.ts
+```
+
 - One request at a time, 500 ms apart, with a User-Agent that names PeakCam
   (`OPERATOR_SYNC_USER_AGENT` overrides it). Each operator's `robots.txt` is read once per
   host per day (cache in the system temp dir) and honoured for the path fetched.

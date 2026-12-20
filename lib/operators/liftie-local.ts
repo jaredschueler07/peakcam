@@ -5,7 +5,7 @@
 // challenge), so `operator_status` never received a row from it. Liftie's
 // parsers are open source (github.com/pirxpilot/liftie, BSD-3-Clause), so the
 // sync runs them itself against each operator's own lift-status page or feed:
-// scripts/liftie-worker/worker.mjs does the fetching and parsing in a child
+// scripts/liftie-worker/worker.mjs downloads feeds in a permission-limited child
 // process that holds no secrets, and this module starts it, reads its JSON
 // lines and turns each into the same `LiftieReport` the API path produced.
 // Everything downstream (`operatorStatusRow`, `latest_operator_status`, the
@@ -16,6 +16,7 @@
 // not import this file.
 // ─────────────────────────────────────────────────────────────
 
+import { isolatedParse } from "./parser-container";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -190,7 +191,16 @@ export async function runLiftieWorker(ids: readonly string[], options: RunWorker
   ];
   // Next's typings make NODE_ENV a required key of ProcessEnv; the child gets none on purpose.
   const env = workerEnv(process.env) as unknown as NodeJS.ProcessEnv;
-  const child = spawn(process.execPath, args, { cwd: workerDir, env, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(process.execPath, args, { cwd: workerDir, env, stdio: ["pipe", "pipe", "pipe", "ipc"] });
+  // Parsing is sequential. The fetcher never receives Docker access.
+  let pending = false;
+  child.on("message", async (input: unknown) => {
+    if (pending) return;
+    pending = true;
+    const lifts = await isolatedParse(input, ids).catch(() => null);
+    pending = false;
+    if (child.connected) child.send({ lifts }, () => {});
+  });
 
   let stderr = "";
   child.stderr.setEncoding("utf8");

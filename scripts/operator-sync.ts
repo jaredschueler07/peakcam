@@ -62,6 +62,7 @@ import { fileURLToPath } from "node:url";
 import { parse as parseCsv } from "csv-parse/sync";
 
 import { fetchLiftieResort, liftiePairs, operatorStatusRow, type LiftieReport, type OperatorSourceMap } from "../lib/operators/liftie.js";
+import { parserArgs } from "../lib/operators/parser-container.js";
 import { OPERATOR_USER_AGENT, WORKER_NOT_INSTALLED, localResultToReport, runLiftieWorker, type LocalResult } from "../lib/operators/liftie-local.js";
 import { detectFeedOpening, feedOpeningEvidence, type FeedOpeningOpening } from "../lib/feed-opening.js";
 import type { OperatorReading } from "../lib/operator-day.js";
@@ -388,6 +389,7 @@ async function main(): Promise<void> {
     // Several PeakCam slugs never share a Liftie id, so the id names the resort.
     const byLiftieId = new Map(targets.map((t) => [t.liftieId, t.slug]));
     let via = "liftie-parsers";
+    parserArgs(); // Refuse to fetch operator content without an isolated parser.
     const outcome = await runLiftieWorker(
       targets.map((t) => t.liftieId),
       {

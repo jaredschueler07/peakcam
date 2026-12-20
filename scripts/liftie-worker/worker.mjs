@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // ─────────────────────────────────────────────────────────────
 // Liftie worker — fetches each operator's own lift-status page or feed and
-// runs Liftie's open-source parser for it (github.com/pirxpilot/liftie,
+// passes its body to an isolated Liftie parser (github.com/pirxpilot/liftie,
 // BSD-3-Clause). The parser files are vendored with JSON-only replacements under
 // ./vendor/liftie at the version in ./vendor/liftie/VERSION.json; see
 // ./NOTICE.md.
@@ -25,7 +25,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { classifyResponse, cleanLifts, futureOpening, isSafeResortId, requestPlan, robotsDecision } from "./core.mjs";
-import { loadLiftie, parseOperatorBody } from "./parse.mjs";
+import { loadLiftie } from "./parse.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROBOTS_TTL_MS = 24 * 60 * 60 * 1000;
@@ -60,8 +60,15 @@ function saveRobotsCache(file, cache) {
 }
 
 async function fetchText(url, init, timeoutMs) {
-  const res = await fetch(url, { ...init, redirect: "follow", signal: AbortSignal.timeout(timeoutMs) });
-  return { status: res.status, headers: res.headers, text: await res.text() };
+  const res = await fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of res.body ?? []) {
+    bytes += chunk.length;
+    if (bytes > 4 * 1024 * 1024) throw new Error("Operator response too large");
+    chunks.push(chunk);
+  }
+  return { status: res.status, headers: res.headers, text: Buffer.concat(chunks).toString("utf8") };
 }
 
 /** robots.txt for the origin, from the 24 h cache or one GET. */
@@ -134,7 +141,12 @@ async function handle(id, job, liftie, cache) {
 
   let raw;
   try {
-    raw = await parseOperatorBody(liftie, id, plan.kind, res.text, job.timeoutMs);
+    raw = await new Promise((resolve, reject) => {
+      if (!process.send) return reject(new Error("Parser IPC unavailable"));
+      process.once("message", (reply) => resolve(reply?.lifts));
+      process.send({ id, kind: plan.kind, text: res.text }, (error) => { if (error) reject(error); });
+    });
+    if (!raw) throw new Error("Isolated parser failed");
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
     return { id, ok: false, reason: err instanceof SyntaxError ? "invalid" : "parse_empty", status: res.status, detail: `parser failed: ${detail}`.slice(0, 300) };
@@ -187,6 +199,7 @@ async function main() {
     emit(line);
   }
   saveRobotsCache(cachePath, cache);
+  if (process.connected) process.disconnect();
 }
 
 main().catch((err) => {
