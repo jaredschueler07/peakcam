@@ -35,7 +35,17 @@ const exec = promisify(execFile);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 // ─── env ─────────────────────────────────────────────────────────────────
-loadEnv(path.join(ROOT, ".env.local")); loadEnv(path.join(ROOT, ".env"));
+// Only expose public read credentials to the monitor and its child processes.
+function loadMonitorEnv() {
+  const fileEnv: Record<string, string | undefined> = {};
+  loadEnv(path.join(ROOT, ".env.local"), fileEnv);
+  loadEnv(path.join(ROOT, ".env"), fileEnv);
+  for (const key of ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    "CAM_CHECK_SITE", "CAM_CHECK_MINI_HOST", "CAM_CHECK_MINI_REPO"]) {
+    if (fileEnv[key] !== undefined) process.env[key] ??= fileEnv[key];
+  }
+}
+loadMonitorEnv();
 
 const args = process.argv.slice(2);
 const opt = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
@@ -86,8 +96,8 @@ export interface Facts { ts: string; baseline: number; db: DbFacts; mini: MiniFa
 export async function dbFacts(): Promise<DbFacts> {
   const empty: DbFacts = { ok: false, resorts: 0, camsActive: 0, autoDisabled: 0, failing3plus: 0, stills: 0, newestStillAt: null, newestStillAgeH: null, stillsOlder48h: 0, coverage: 0, noPreview: [], capturedFronted: [], sampleStillUrls: [] };
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return { ...empty, error: "missing NEXT_PUBLIC_SUPABASE_URL / key in .env.local" };
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url || !key) return { ...empty, error: "missing NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY" };
   const H = supabaseHeaders(key);
   try {
     const resorts = await fetchPagedRest<{ id: string; slug: string }>(
@@ -197,7 +207,7 @@ export function parseMini(out: string, nowFallback = Date.now() / 1000): MiniFac
 async function miniFacts(): Promise<MiniFacts> {
   const script = MINI_SCRIPT.replaceAll("MINI_REPO", MINI_REPO);
   try {
-    const { stdout } = await exec("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", MINI_HOST, script], { timeout: 60_000, maxBuffer: 4 << 20 });
+    const { stdout } = await exec("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", MINI_HOST, script], { env: { NODE_ENV: process.env.NODE_ENV, HOME: process.env.HOME, PATH: process.env.PATH, SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK }, timeout: 60_000, maxBuffer: 4 << 20 });
     const f = parseMini(stdout);
     if (!stdout.includes("@@END")) { f.ok = false; f.error = "mini script did not finish"; }
     return f;

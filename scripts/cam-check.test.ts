@@ -113,8 +113,11 @@ test("parseMini reads archive-enabled stills summary and archived-only runs are 
 test("inactive auto-disabled cameras count toward outages but never toward active stills", async (t) => {
   const env = process.env;
   t.after(() => { process.env = env; });
-  process.env = { ...env, NEXT_PUBLIC_SUPABASE_URL: "https://db.test", NEXT_PUBLIC_SUPABASE_ANON_KEY: "fixture" };
-  t.mock.method(globalThis, "fetch", async (input: string) => {
+  process.env = { ...env, NEXT_PUBLIC_SUPABASE_URL: "https://db.test", NEXT_PUBLIC_SUPABASE_ANON_KEY: "fixture", SUPABASE_SERVICE_ROLE_KEY: "privileged" };
+  t.mock.method(globalThis, "fetch", async (input: string, options: RequestInit) => {
+    const headers = new Headers(options.headers);
+    assert.equal(headers.get("apikey"), "fixture");
+    assert.equal(headers.get("Authorization"), "Bearer fixture");
     const url = new URL(input);
     if (url.pathname.endsWith("/resorts")) return Response.json([]);
     assert.equal(url.pathname, "/rest/v1/cams");
@@ -130,6 +133,15 @@ test("inactive auto-disabled cameras count toward outages but never toward activ
   assert.equal(facts.autoDisabled, 1);
   assert.equal(facts.stills, 0);
   assert.equal(facts.failing3plus, 1);
+});
+
+test("monitor refuses to use the service role when no anonymous key is configured", async (t) => {
+  const env = process.env;
+  t.after(() => { process.env = env; });
+  process.env = { NODE_ENV: "test", NEXT_PUBLIC_SUPABASE_URL: "https://db.test", SUPABASE_SERVICE_ROLE_KEY: "privileged" };
+  const request = t.mock.method(globalThis, "fetch", async () => Response.json([]));
+  assert.equal((await dbFacts()).ok, false);
+  assert.equal(request.mock.callCount(), 0);
 });
 
 test("model metrics contain no camera logs, errors, labels, URLs or arbitrary values", () => {
