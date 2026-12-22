@@ -95,14 +95,18 @@ export function seasonStatusNotes(season: SeasonPublic, formatDay: (day: string)
   const basis =
     season.status !== "open"
       ? null
-      : season.statusBasis === "feed_open" && season.openedOn
+      : season.statusBasis === "verified_open" && season.openedOn
+        ? `public skiing verified ${formatDay(season.openedOn)}`
+        : season.statusBasis === "verified_open" && season.openedBy
+        ? `open since at least ${formatDay(season.openedBy)}, first day not confirmed`
+        : season.statusBasis === "feed_open" && season.openedOn
         ? `lift feed first showed lifts running ${formatDay(season.openedOn)}`
         : season.statusBasis === "operator_feed"
           ? "per the operator lift feed"
           : null;
   return {
     basis,
-    passed: season.projectionPassed ? " has passed without confirmation" : "",
+    passed: season.openingUnverified ? " has passed; public skiing not verified" : season.projectionPassed ? " has passed without confirmation" : "",
     today: season.operatingStatus === "CLOSED_TODAY" ? "closed today per the operator lift feed" : null,
   };
 }

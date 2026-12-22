@@ -365,11 +365,14 @@ test("data/resort-openings.csv only names real resorts and well-formed, sourced 
   const openings = readCsv("../data/resort-openings.csv");
   const bySlug = new Map(resorts.map((r) => [r.slug, r]));
 
+  // An eighth column, verified_open (migration 038), is optional.
+  const columns = Object.keys(openings[0]);
   assert.deepEqual(
-    Object.keys(openings[0]),
+    columns.slice(0, 7),
     ["slug", "season", "projected_open", "confirmed_open", "closing_date", "source_url", "notes"],
     "column order matters to scripts/seed-resort-openings.mjs"
   );
+  assert.ok(columns.length === 7 || (columns.length === 8 && columns[7] === "verified_open"), `unexpected columns ${columns.join(",")}`);
   assert.ok(openings.length > 0);
 
   const seen = new Set<string>();

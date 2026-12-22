@@ -55,9 +55,11 @@ export function stateSummaryLine(state: StateGroup): string {
     const date = formatOpeningDate(next.opening?.confirmed_open ?? next.opening?.projected_open, "weekday");
     parts.push(`next up is ${next.resort.name} on ${date}${next.status === "projected" ? " (projected)" : ""}`);
   }
-  const announced = summary.confirmed - summary.open;
+  const announced = summary.confirmed - summary.open - summary.confirmedUnverified;
   const firmness: string[] = [];
   if (announced > 0) firmness.push(`${announced} confirmed ${announced === 1 ? "date" : "dates"}`);
+  const unverified = summary.confirmedUnverified;
+  if (unverified > 0) firmness.push(`${unverified} past ${unverified === 1 ? "its" : "their"} confirmed date, opening not verified`);
   if (summary.projected > 0) {
     const passed = summary.projectedPassed;
     firmness.push(`${summary.projected} projected${passed > 0 ? ` (${passed} past ${passed === 1 ? "its" : "their"} date, unconfirmed)` : ""}`);
@@ -93,7 +95,7 @@ function StateRow({ row }: { row: OpeningRow<OpeningTableResort> }) {
         ) : (
           <span className="font-mono text-[13px] text-bark" aria-label="No date yet">—</span>
         )}
-        <OpeningStatusPill status={status} label={row.projectionPassed ? "Unconfirmed" : undefined} />
+        <OpeningStatusPill status={status} label={row.projectionPassed ? "Unconfirmed" : row.dateUnverified ? "Not verified" : undefined} />
       </div>
     </li>
   );

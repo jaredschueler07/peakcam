@@ -59,7 +59,7 @@ function CamsLink({ resort }: { resort: OpeningTableResort }) {
 function Row({ row, mode }: { row: OpeningRow<OpeningTableResort>; mode: GroupSpec["mode"] }) {
   const { resort, opening, status } = row;
   const pillLabel =
-    mode === "closing" && status === "tba" ? "Closing TBA" : row.projectionPassed ? "Unconfirmed" : undefined;
+    mode === "closing" && status === "tba" ? "Closing TBA" : row.projectionPassed ? "Unconfirmed" : row.dateUnverified ? "Not verified" : undefined;
 
   return (
     <li className={`px-4 py-3 md:grid md:items-center md:gap-x-4 ${mode === "closing" ? closingCols : openingCols}`}>
