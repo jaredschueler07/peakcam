@@ -238,9 +238,10 @@ async function fetchAllResorts(): Promise<ResortWithData[]> {
 // single-flight above also avoids duplicate PostgREST work when several cold
 // renders overlap in one runtime.
 const fetchAllResortsSingleFlight = singleFlight(fetchAllResorts);
+// Older entries predate migration 045 and the filter for modeled zero depths.
 const getAllResortsCached = unstable_cache(
   () => fetchAllResortsSingleFlight(),
-  ["peakcam:get-all-resorts:v1", supabaseUrl],
+  ["peakcam:get-all-resorts:v2", supabaseUrl],
   { revalidate: RESORT_CATALOG_REVALIDATE_SECONDS, tags: ["peakcam-resort-catalog"] },
 );
 
