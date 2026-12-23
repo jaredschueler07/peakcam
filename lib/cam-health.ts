@@ -92,3 +92,62 @@ export function dashboardCamBadge(state: {
   if (!state.stillShown) return null;
   return state.refreshingStill ? "still" : "preview";
 }
+
+/**
+ * Truthful status label for a cam's last health check. Healthy snapshots say
+ * snapshot instead of live, healthy external pages say link working, and
+ * failures stay tied to the last check instead of claiming a current outage.
+ */
+export function camHealthText(embedType: Cam["embed_type"], live: boolean | null): string {
+  if (embedType === "link") {
+    if (live === true) return "Link working";
+    if (live === false) return "Link failed last check";
+    return "Not yet checked";
+  }
+  if (embedType === "image") {
+    if (live === true) return "Snapshot passed last check";
+    if (live === false) return "Snapshot failed last check";
+    return "Not yet checked";
+  }
+  if (live === true) return "Live";
+  if (live === false) return "Failed last check";
+  return "Not yet checked";
+}
+
+/**
+ * One summary sentence shared by the webcams HTML page and its markdown twin.
+ * Counts passed checks, failed checks, and unchecked cams without calling
+ * snapshots live or failed checks definite current outages.
+ */
+export function camHealthSummary(
+  resortName: string,
+  cams: ReadonlyArray<{ live: boolean | null; lastCheckedAt: string | null }>,
+  formatTime: (iso: string) => string,
+): string {
+  if (cams.length === 0) return `PeakCam lists no active webcams for ${resortName}.`;
+  let passed = 0;
+  let failed = 0;
+  let latestCheck: string | null = null;
+  let latestMs = -Infinity;
+  for (const cam of cams) {
+    if (cam.live === true) passed += 1;
+    else if (cam.live === false) failed += 1;
+    if (cam.lastCheckedAt) {
+      const ms = Date.parse(cam.lastCheckedAt);
+      if (!Number.isNaN(ms) && ms > latestMs) {
+        latestMs = ms;
+        latestCheck = cam.lastCheckedAt;
+      }
+    }
+  }
+  const unchecked = cams.length - passed - failed;
+  const noun = cams.length === 1 ? "webcam" : "webcams";
+  const parts: string[] = [];
+  if (passed > 0) parts.push(`${passed} passed ${passed === 1 ? "its" : "their"} last check`);
+  if (failed > 0) parts.push(passed > 0 ? `${failed} failed` : `${failed} failed ${failed === 1 ? "its" : "their"} last check`);
+  if (unchecked > 0) parts.push(`${unchecked} ${unchecked === 1 ? "is" : "are"} awaiting a check`);
+  const counts = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+  const formatted = latestCheck ? formatTime(latestCheck) : "";
+  const when = formatted ? ` Latest check was ${formatted}.` : "";
+  return `${cams.length} ${noun} at ${resortName}. ${counts}.${when}`;
+}

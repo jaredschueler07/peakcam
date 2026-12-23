@@ -6,7 +6,7 @@ import type { CamTimeline } from "@/lib/cam-timeline";
 import { CamCaption, CamPlayer } from "@/components/cam/CamPlayer";
 import { CamLightbox } from "@/components/cam/CamLightbox";
 import { CamTimelineStrip } from "@/components/resort/CamTimelineStrip";
-import { camLive } from "@/lib/public-api/serialize";
+import { camHealthText, camLive } from "@/lib/cam-health";
 import { formatUtcDateTime } from "@/lib/format-date";
 import { useHydrated } from "@/lib/use-hydrated";
 
@@ -62,17 +62,14 @@ export function WebcamGrid({ cams, resortSlug, resortName, resortUrl, timelines 
 }
 
 /**
- * "Live · checked Oct 18, 6:02 AM UTC" — the same health rule as the public API's `cams[].live`.
- * A link-out is only ever probed as a web page (HTTP status), so it says what
- * was checked, the link, and never "Live".
+ * Health line under each cam tile using the same check rule as the public
+ * API's `cams[].live`. Snapshots say snapshot and link-outs say link working,
+ * while failed checks stay tied to the last check instead of claiming an outage.
  */
 function CamHealth({ cam }: { cam: Cam }) {
   const hydrated = useHydrated();
   const live = camLive(cam);
-  const word =
-    cam.embed_type === "link"
-      ? live === true ? "Link working" : live === false ? "Link failing at last check" : "Not yet health-checked"
-      : live === true ? "Live" : live === false ? "Offline at last check" : "Not yet health-checked";
+  const word = camHealthText(cam.embed_type, live);
   // alpen-dk, not bright alpen: at 11px the word needs 4.5:1 on the paper (4.99:1 on cream; alpen is 3.23:1).
   const tone = live === true ? "text-forest" : live === false ? "text-alpen-dk" : "text-bark";
   const checked = cam.last_checked_at ? new Date(cam.last_checked_at) : null;
@@ -87,7 +84,7 @@ function CamHealth({ cam }: { cam: Cam }) {
       <span className={`font-bold ${tone}`}>{word}</span>
       {when && cam.last_checked_at && (
         <>
-          {" · checked "}
+          {live === true && cam.embed_type !== "image" ? " · checked " : " · "}
           <time dateTime={cam.last_checked_at}>{when}</time>
         </>
       )}

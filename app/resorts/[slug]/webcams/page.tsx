@@ -4,7 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAllResortSlugs, getResortBySlug, getResortCamTimelines, getResortTimelapses } from "@/lib/supabase";
 import { clipDurationSeconds, pickResortTimelapse } from "@/lib/cam-timelapse";
-import { camLive } from "@/lib/public-api/serialize";
+import { camHealthSummary, camLive } from "@/lib/cam-health";
 import { formatMountainTime } from "@/lib/quotable";
 import { stateLabel } from "@/lib/resort-copy";
 import { breadcrumbListLd, resortBreadcrumb, resortTabMarkdownPath, resortTabUrl, webcamsTitle } from "@/lib/resort-pages";
@@ -70,9 +70,6 @@ export default async function ResortWebcamsPage({ params }: { params: Promise<{ 
   const breadcrumb = resortBreadcrumb(resort, "webcams");
   const title = webcamsTitle(resort.name, cams.length);
 
-  const live = cams.filter((c) => camLive(c) === true).length;
-  const offline = cams.filter((c) => camLive(c) === false).length;
-  const unchecked = cams.length - live - offline;
   // dateModified: the newest health check or capture across the cams — the
   // moment this page's data last changed — never render time.
   let newestMs = 0;
@@ -124,11 +121,6 @@ export default async function ResortWebcamsPage({ params }: { params: Promise<{ 
     about: { "@id": resortTabUrl(resort.slug, "overview") },
     ...(dateModified ? { dateModified } : {}),
   };
-  const latestCheck = cams
-    .map((c) => c.last_checked_at)
-    .filter((v): v is string => Boolean(v))
-    .sort()
-    .at(-1);
 
   return (
     <>
@@ -148,9 +140,11 @@ export default async function ResortWebcamsPage({ params }: { params: Promise<{ 
             {resort.name} webcams
           </h1>
           <p className="mt-3 max-w-2xl text-balance text-lg leading-snug text-bark-dk" data-testid="webcams-summary">
-            {cams.length === 0
-              ? `PeakCam lists no active webcams for ${resort.name} yet.`
-              : `${cams.length} webcam${cams.length === 1 ? "" : "s"} at ${resort.name}: ${live} live, ${offline} offline, ${unchecked} not yet checked${latestCheck ? ` as of the last health check at ${formatMountainTime(latestCheck)}` : ""}.`}
+            {camHealthSummary(
+              resort.name,
+              cams.map((c) => ({ live: camLive(c), lastCheckedAt: c.last_checked_at })),
+              formatMountainTime,
+            )}
           </p>
           <p className="mt-1.5 text-sm text-bark">
             {resort.region} · {stateLabel(resort)}
@@ -202,12 +196,13 @@ export default async function ResortWebcamsPage({ params }: { params: Promise<{ 
             About these cams
           </h2>
           <p className="mt-3 text-[15.5px] leading-relaxed text-ink">
-            Every feed belongs to its operator and plays only when you tap it. &ldquo;Live&rdquo; is the result of PeakCam&rsquo;s last
-            health check, not proof of a live broadcast. A still carries a capture time only when PeakCam captured the frame
-            itself; operator stills are shown as published and their age is not known. Frames on tape are PeakCam&rsquo;s own captures, every 15 minutes, of cams
-            whose operators allow archiving; a frame taken while the resort&rsquo;s 24-hour number was 6&Prime; or more is kept as the
-            &ldquo;last storm on tape&rdquo;. Timelapse clips are rendered from those frames every six hours (the last 24 hours, and a
-            storm reel once the resort&rsquo;s measured 24-hour snowfall reaches 8&Prime;); rights stay with the operator.{" "}
+            Every feed belongs to its operator and plays only when you tap it. Each status reflects the last check. A camera
+            can go online or offline between checks. A still carries a capture time only when PeakCam captured the frame
+            itself. Operator stills are shown as published, and their age is not known. Frames on tape are PeakCam&rsquo;s
+            own captures, every 15 minutes, of cams whose operators allow archiving. A frame taken while the resort&rsquo;s
+            24-hour number was 6&Prime; or more is kept as the &ldquo;last storm on tape&rdquo;. Timelapse clips are rendered
+            from those frames every six hours (the last 24 hours, and a storm reel once the resort&rsquo;s measured 24-hour
+            snowfall reaches 8&Prime;). Rights stay with the operator.{" "}
             <Link href="/methodology#freshness" className="font-bold text-ink underline-offset-2 hover:underline">
               How freshness is measured
             </Link>

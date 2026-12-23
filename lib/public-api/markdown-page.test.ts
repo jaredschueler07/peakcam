@@ -251,9 +251,9 @@ test("resortMarkdown carries the table, season, cams with capture provenance, li
   );
 
   assert.ok(md.includes("## Webcams (3)"));
-  assert.ok(md.includes("- Summit (11,000 ft): live, provider still, capture time unknown; watch at https://www.peakcam.io/resorts/breckenridge"));
-  assert.ok(md.includes("- Peak 8 Base: offline (last health check failed), captured 2026-12-20T11:30:00.000Z; watch at"));
-  assert.ok(md.includes("- Village: unchecked, no still image; watch at"));
+  assert.ok(md.includes("- Summit (11,000 ft): snapshot passed last check, provider still, capture time unknown, watch at https://www.peakcam.io/resorts/breckenridge"));
+  assert.ok(md.includes("- Peak 8 Base: failed last check, captured 2026-12-20T11:30:00.000Z, watch at"));
+  assert.ok(md.includes("- Village: not yet checked, no still image, watch at"));
 
   assert.ok(md.includes("- Page: https://www.peakcam.io/resorts/breckenridge\n- API: https://www.peakcam.io/api/v1/resorts/breckenridge\n- Cams API: https://www.peakcam.io/api/v1/resorts/breckenridge/cams\n- Timelapses API: https://www.peakcam.io/api/v1/resorts/breckenridge/timelapses\n- Powder feed (Atom): https://www.peakcam.io/resorts/breckenridge/powder.xml\n- Resort website: https://www.breckenridge.com"));
   assert.ok(md.includes("Canonical: https://www.peakcam.io/resorts/breckenridge"));
@@ -265,8 +265,8 @@ test("a cam's raw elevation column prints as feet in the overview and the webcam
   // Production holds bare digit strings; both lines used to print "(11068)".
   const cams = [cam({ elevation: "11068" }), cam({ id: "cam-2", name: "Lodge", elevation: "summit" })];
   for (const md of [resortMarkdown(resort({ cams })), webcamsMarkdown(resort({ cams }), { timelines: {} })]) {
-    assert.match(md, /^- Summit \(11,068 ft\): live, /m);
-    assert.match(md, /^- Lodge: live, /m);
+    assert.match(md, /^- Summit \(11,068 ft\): snapshot passed last check, /m);
+    assert.match(md, /^- Lodge: snapshot passed last check, /m);
     assert.doesNotMatch(md, /11068|\(summit\)/);
   }
 });
@@ -439,8 +439,8 @@ test("webcamsMarkdown: counts by health, one line per cam, frames on tape only w
     },
   });
   assert.match(md, /^# Breckenridge webcams: 3 cams$/m);
-  assert.match(md, /^3 webcams at Breckenridge: 1 live, 1 offline, 1 not yet checked as of the last health check at 4:00 AM MT on Dec 20, 2026\.$/m);
-  assert.match(md, /^- Summit \(11,000 ft\): live, provider still, capture time unknown; watch at https:\/\/www\.peakcam\.io\/resorts\/breckenridge$/m);
+  assert.match(md, /^3 webcams at Breckenridge\. 1 passed its last check, 1 failed and 1 is awaiting a check\. Latest check was 4:00 AM MT on Dec 20, 2026\.$/m);
+  assert.match(md, /^- Summit \(11,000 ft\): snapshot passed last check, provider still, capture time unknown, watch at https:\/\/www\.peakcam\.io\/resorts\/breckenridge$/m);
   assert.match(md, /^  - Last 24 h on tape \(1 frame\):$/m);
   assert.match(md, /^    - 2026-12-20T06:00:00\.000Z, 6 in new in 24 h at capture: https:\/\/x\.supabase\.co/m);
   assert.match(md, /^  - Last storm on tape: 2026-12-20T06:00:00\.000Z \(6 in in 24 h\)/m);
@@ -462,9 +462,67 @@ test("webcamsMarkdown: the heading counts listed cams and never calls the count 
   const heading = md.split("\n")[0];
   assert.equal(heading, "# Breckenridge webcams: 2 cams");
   assert.doesNotMatch(heading, /live/i);
-  assert.match(md, /^2 webcams at Breckenridge: 0 live, 2 offline, 0 not yet checked/m);
+  assert.match(md, /^2 webcams at Breckenridge\. 2 failed their last check\. Latest check was 4:00 AM MT on Dec 20, 2026\.$/m);
   const one = webcamsMarkdown(resort({ cams: [cam({ live: false })] }), { now: new Date(AT), timelines: {} });
   assert.equal(one.split("\n")[0], "# Breckenridge webcams: 1 cam");
+});
+
+test("webcamsMarkdown and resortMarkdown distinguish snapshots, links, live players, and failed checks", () => {
+  const bigWhiteCams = Array.from({ length: 12 }, (_, i) => cam({ id: `bw-${i}`, name: `Cam ${i + 1}`, elevation: null, embedType: "image", live: true }));
+  const bwMd = webcamsMarkdown(resort({ name: "Big White", cams: bigWhiteCams }), { now: new Date(AT), timelines: {} });
+  assert.match(bwMd, /^12 webcams at Big White\. 12 passed their last check\. Latest check was 4:00 AM MT on Dec 20, 2026\.$/m);
+  assert.equal((bwMd.match(/snapshot passed last check/g) ?? []).length, 12);
+  assert.doesNotMatch(bwMd.replace("A camera can go online or offline between checks.", ""), /\boffline\b/i);
+  assert.doesNotMatch(bwMd, /^- Cam \d+: live,/m);
+
+  const mixed = [
+    cam({ id: "img-ok", name: "Snap OK", elevation: null, embedType: "image", live: true }),
+    cam({ id: "img-bad", name: "Snap Fail", elevation: null, embedType: "image", live: false }),
+    cam({ id: "lnk-ok", name: "Link OK", elevation: null, embedType: "link", live: true, stillUrl: null }),
+    cam({ id: "lnk-bad", name: "Link Fail", elevation: null, embedType: "link", live: false, stillUrl: null }),
+    cam({ id: "yt-ok", name: "Stream OK", elevation: null, embedType: "youtube", live: true, stillUrl: null }),
+    cam({ id: "yt-bad", name: "Stream Fail", elevation: null, embedType: "youtube", live: false, stillUrl: null }),
+    cam({ id: "unk", name: "Unchecked", elevation: null, embedType: "iframe", live: null, lastCheckedAt: null, stillUrl: null }),
+  ];
+  const timelapses = [
+    {
+      camId: "img-ok",
+      current: {
+        id: "tl-1",
+        window: "24h",
+        url: "https://x.supabase.co/storage/v1/object/public/cam-timelapses/img-ok.mp4",
+        posterUrl: null,
+        frames: 96,
+        startsAt: "2026-12-19T12:00:00.000Z",
+        endsAt: "2026-12-20T12:00:00.000Z",
+        bytes: 500_000,
+        renderedAt: "2026-12-20T12:05:00.000Z",
+        stormDate: null,
+      },
+      storms: [],
+    },
+  ];
+  for (const md of [
+    resortMarkdown(resort({ cams: mixed }), { timelapses }),
+    webcamsMarkdown(resort({ cams: mixed }), { timelines: {}, timelapses }),
+  ]) {
+    assert.match(md, /^- Snap OK: snapshot passed last check, /m);
+    assert.match(md, /^- Snap Fail: snapshot failed last check, /m);
+    assert.match(md, /^- Link OK: link working, /m);
+    assert.match(md, /^- Link Fail: link failed last check, /m);
+    assert.match(md, /^- Stream OK: live, /m);
+    assert.match(md, /^- Stream Fail: failed last check, /m);
+    assert.match(md, /^- Unchecked: not yet checked, /m);
+    const footnote = md.match(/^Each status reflects the last check\..*$/m)?.[0];
+    assert.ok(footnote, "expected concise status footnote");
+    assert.match(footnote, /^Each status reflects the last check\. A camera can go online or offline between checks\./);
+    assert.match(footnote, /provider snapshots are served as published/i);
+    assert.match(footnote, /age is unknown/i);
+    assert.match(footnote, /Timelapse clips/);
+    assert.doesNotMatch(md, /^- .*: .*offline/im);
+  }
+  const webcamsNote = webcamsMarkdown(resort({ cams: mixed }), { timelines: {} }).match(/^Each status reflects the last check\..*$/m)?.[0];
+  assert.ok(webcamsNote && webcamsNote.includes("Frames on tape"));
 });
 
 test("resortMarkdown and snowReportMarkdown render officialDepth separately with honest timestamps and n/a telemetry", () => {

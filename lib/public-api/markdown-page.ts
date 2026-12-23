@@ -37,6 +37,7 @@ import type {
   SeasonPublic,
 } from "./schema";
 import type { ForecastAccuracyPublic, ForecastPublic, MonthlyClimatologyPublic, ResortHistoryPublic, SeasonStatsPublic } from "./schema";
+import { camHealthSummary, camHealthText } from "@/lib/cam-health";
 import { modelLabel } from "@/lib/forecast/open-meteo-models";
 import { pctOfNormalNullText } from "@/lib/resort-copy";
 import { camElevationText } from "@/lib/cam-name";
@@ -176,12 +177,6 @@ function sourceWord(source: MeasurementSource | null): string {
   return source === "snotel" ? "measured" : source === "open_meteo" ? "estimated" : "reported";
 }
 
-function liveWord(live: boolean | null): string {
-  if (live === true) return "live";
-  if (live === false) return "offline (last health check failed)";
-  return "unchecked";
-}
-
 function camLine(cam: CamPublic): string {
   // The API field stays the operator's raw label ("11068"); text reads it as feet.
   const elevation = camElevationText(cam.elevation);
@@ -191,7 +186,8 @@ function camLine(cam: CamPublic): string {
     : cam.stillUrl
       ? "provider still, capture time unknown"
       : "no still image";
-  return `- ${name}: ${liveWord(cam.live)}, ${captured}; watch at ${cam.pageUrl}`;
+  const status = camHealthText(cam.embedType, cam.live).toLowerCase();
+  return `- ${name}: ${status}, ${captured}, watch at ${cam.pageUrl}`;
 }
 
 function seasonLine(season: SeasonPublic): string {
@@ -407,8 +403,8 @@ export function resortMarkdown(resort: ResortPublic, opts: MarkdownPageOptions =
   } else {
     lines.push(...resort.cams.flatMap((cam) => [camLine(cam), ...timelapseLines(opts.timelapses, cam.id)]), "");
     lines.push(
-      "`live` is the last health check, not proof of a live broadcast. A capture time is given only for frames PeakCam captured itself; provider snapshots are served as published and their age is unknown." +
-        (opts.timelapses?.some((t) => t.current || t.storms.length) ? " Timelapse clips are PeakCam renders of its own archived frames of operator-permitted cams (7 fps, 720p max); the 24 h clip is replaced every render, storm reels are kept a year." : ""),
+      "Each status reflects the last check. A camera can go online or offline between checks. A capture time is given only for frames PeakCam captured itself. Provider snapshots are served as published, and their age is unknown." +
+        (opts.timelapses?.some((t) => t.current || t.storms.length) ? " Timelapse clips are PeakCam renders of its own archived frames of operator-permitted cams (7 fps, 720p max). The 24 h clip is replaced every render, and storm reels are kept a year." : ""),
       "",
     );
   }
@@ -568,27 +564,16 @@ export function webcamsMarkdown(resort: ResortPublic, extras: WebcamsMarkdownExt
   const base = extras.baseUrl ?? SITE_URL;
   const canonical = `${base}${resortTabPath(resort.slug, "webcams")}`;
   const cams = resort.cams;
-  const live = cams.filter((c) => c.live === true).length;
-  const offline = cams.filter((c) => c.live === false).length;
-  const unchecked = cams.length - live - offline;
-  const checks = cams.map((c) => c.lastCheckedAt).filter((v): v is string => Boolean(v)).sort();
-  const latestCheck = checks.length ? checks[checks.length - 1] : null;
   const lines: string[] = [`# ${resort.name} webcams: ${cams.length} cam${cams.length === 1 ? "" : "s"}`, ""];
-  if (cams.length === 0) {
-    lines.push(`PeakCam lists no active webcams for ${resort.name}.`, "");
-  } else {
-    const when = latestCheck ? ` as of the last health check at ${formatMountainTime(latestCheck)}` : "";
-    lines.push(
-      `${cams.length} webcam${cams.length === 1 ? "" : "s"} at ${resort.name}: ${live} live, ${offline} offline, ${unchecked} not yet checked${when}.`,
-      "",
-    );
+  lines.push(camHealthSummary(resort.name, cams, formatMountainTime), "");
+  if (cams.length > 0) {
     for (const cam of cams) {
       lines.push(camLine(cam), ...timelapseLines(extras.timelapses, cam.id), ...timelineLines(extras.timelines[cam.id]));
     }
     lines.push(
       "",
-      "`live` is the last health check, not proof of a live broadcast. Frames on tape are PeakCam's own captures (every 15 minutes) of cams whose operators allow archiving; provider snapshots are served as published and their age is unknown." +
-        (extras.timelapses?.some((t) => t.current || t.storms.length) ? " Timelapse clips are rendered from those frames (H.264, 7 fps, 720p max, at most 3 MB); the 24 h clip is replaced every render, storm reels are kept a year." : ""),
+      "Each status reflects the last check. A camera can go online or offline between checks. Frames on tape are PeakCam's own captures (every 15 minutes) of cams whose operators allow archiving. Provider snapshots are served as published, and their age is unknown." +
+        (extras.timelapses?.some((t) => t.current || t.storms.length) ? " Timelapse clips are rendered from those frames (H.264, 7 fps, 720p max, at most 3 MB). The 24 h clip is replaced every render, and storm reels are kept a year." : ""),
       "",
     );
   }

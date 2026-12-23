@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CAM_PROMPT_LIVE, camLive, camPlayPrompt, dashboardCamBadge, openedCamBadge } from "./cam-health";
+import { CAM_PROMPT_LIVE, camHealthSummary, camHealthText, camLive, camPlayPrompt, dashboardCamBadge, openedCamBadge } from "./cam-health";
 import { camLive as camLiveFromSerializer } from "./public-api/serialize";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -128,4 +128,123 @@ test("openedCamBadge: a still that failed to load takes the live claim away; an 
   const snow = read("SnowCams.tsx");
   assert.match(snow, /const badge = isLoaded && !imageFailed && embedSrc \? openedCamBadge\(cam, posterFailed\) : null;/);
   for (const source of [live, snow]) assert.doesNotMatch(source, /openedCamBadge\(cam\)/, "no live claim that ignores a failed poster");
+});
+
+test("camHealthText distinguishes snapshots, links, live players, failed checks, and unchecked cams", () => {
+  assert.equal(camHealthText("image", true), "Snapshot passed last check");
+  assert.equal(camHealthText("image", false), "Snapshot failed last check");
+  assert.equal(camHealthText("image", null), "Not yet checked");
+  assert.equal(camHealthText("link", true), "Link working");
+  assert.equal(camHealthText("link", false), "Link failed last check");
+  assert.equal(camHealthText("link", null), "Not yet checked");
+  for (const type of ["youtube", "iframe"] as const) {
+    assert.equal(camHealthText(type, true), "Live");
+    assert.equal(camHealthText(type, false), "Failed last check");
+    assert.equal(camHealthText(type, null), "Not yet checked");
+  }
+});
+
+test("camHealthSummary uses natural grammar, omits zero counts, and preserves last-checked semantics", () => {
+  const fmt = (iso: string) => `TIME(${iso})`;
+  assert.equal(
+    camHealthSummary("Big White", [], fmt),
+    "PeakCam lists no active webcams for Big White.",
+  );
+  assert.equal(
+    camHealthSummary(
+      "Big White",
+      Array.from({ length: 12 }, () => ({ live: true, lastCheckedAt: "2026-12-23T12:00:00Z" })),
+      fmt,
+    ),
+    "12 webcams at Big White. 12 passed their last check. Latest check was TIME(2026-12-23T12:00:00Z).",
+  );
+  assert.equal(
+    camHealthSummary(
+      "Breckenridge",
+      [
+        { live: true, lastCheckedAt: "2026-12-20T10:00:00Z" },
+        { live: false, lastCheckedAt: "2026-12-20T11:00:00.000Z" },
+        { live: null, lastCheckedAt: null },
+      ],
+      fmt,
+    ),
+    "3 webcams at Breckenridge. 1 passed its last check, 1 failed and 1 is awaiting a check. Latest check was TIME(2026-12-20T11:00:00.000Z).",
+  );
+  assert.equal(
+    camHealthSummary(
+      "Breckenridge",
+      [
+        { live: false, lastCheckedAt: "2026-12-20T10:00:00Z" },
+        { live: false, lastCheckedAt: "2026-12-20T11:00:00.000Z" },
+      ],
+      fmt,
+    ),
+    "2 webcams at Breckenridge. 2 failed their last check. Latest check was TIME(2026-12-20T11:00:00.000Z).",
+  );
+  assert.equal(
+    camHealthSummary(
+      "Alta",
+      [
+        { live: true, lastCheckedAt: "2026-12-20T10:00:00Z" },
+        { live: true, lastCheckedAt: "2026-12-20T11:00:00Z" },
+        { live: false, lastCheckedAt: "2026-12-20T10:30:00Z" },
+      ],
+      fmt,
+    ),
+    "3 webcams at Alta. 2 passed their last check and 1 failed. Latest check was TIME(2026-12-20T11:00:00Z).",
+  );
+  assert.equal(
+    camHealthSummary(
+      "Alta",
+      [
+        { live: true, lastCheckedAt: "2026-12-20T10:00:00Z" },
+        { live: true, lastCheckedAt: "2026-12-20T11:00:00Z" },
+        { live: null, lastCheckedAt: null },
+      ],
+      fmt,
+    ),
+    "3 webcams at Alta. 2 passed their last check and 1 is awaiting a check. Latest check was TIME(2026-12-20T11:00:00Z).",
+  );
+  assert.equal(
+    camHealthSummary(
+      "Alta",
+      [
+        { live: false, lastCheckedAt: "2026-12-20T10:00:00Z" },
+        { live: null, lastCheckedAt: null },
+        { live: null, lastCheckedAt: null },
+      ],
+      fmt,
+    ),
+    "3 webcams at Alta. 1 failed its last check and 2 are awaiting a check. Latest check was TIME(2026-12-20T10:00:00Z).",
+  );
+  assert.equal(
+    camHealthSummary(
+      "Alta",
+      [
+        { live: true, lastCheckedAt: "2026-12-20T10:00:00Z" },
+        { live: true, lastCheckedAt: "2026-12-20T10:30:00Z" },
+        { live: false, lastCheckedAt: "2026-12-20T11:00:00Z" },
+        { live: null, lastCheckedAt: null },
+        { live: null, lastCheckedAt: null },
+      ],
+      fmt,
+    ),
+    "5 webcams at Alta. 2 passed their last check, 1 failed and 2 are awaiting a check. Latest check was TIME(2026-12-20T11:00:00Z).",
+  );
+  assert.equal(
+    camHealthSummary("Alta", [{ live: null, lastCheckedAt: null }], fmt),
+    "1 webcam at Alta. 1 is awaiting a check.",
+  );
+  assert.equal(
+    camHealthSummary("Alta", [{ live: false, lastCheckedAt: null }], fmt),
+    "1 webcam at Alta. 1 failed its last check.",
+  );
+  assert.equal(
+    camHealthSummary("Alta", [{ live: true, lastCheckedAt: "not-a-date" }], fmt),
+    "1 webcam at Alta. 1 passed its last check.",
+  );
+  assert.equal(
+    camHealthSummary("Alta", [{ live: true, lastCheckedAt: "2026-12-20T11:00:00Z" }], () => ""),
+    "1 webcam at Alta. 1 passed its last check.",
+  );
 });
