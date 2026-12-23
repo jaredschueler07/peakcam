@@ -65,6 +65,8 @@ import { fetchLiftieResort, liftiePairs, operatorStatusRow, type LiftieReport, t
 import { parserArgs } from "../lib/operators/parser-container.js";
 import { OPERATOR_USER_AGENT, WORKER_NOT_INSTALLED, localResultToReport, runLiftieWorker, type LocalResult } from "../lib/operators/liftie-local.js";
 import { detectFeedOpening, feedOpeningEvidence, type FeedOpeningOpening } from "../lib/feed-opening.js";
+import { depthSources } from "../lib/depth/sources.js";
+import { MissingDepthTableError, formatDepthSummary, shouldRunOfficialDepthSync, syncOfficialDepths } from "../lib/depth/sync.js";
 import type { OperatorReading } from "../lib/operator-day.js";
 import { localDay, resortTimeZone } from "../lib/resort-timezone.js";
 import { SITE_URL } from "../lib/site.js";
@@ -419,6 +421,30 @@ async function main(): Promise<void> {
   // A fresh clock: the rows just written carry the operators' own times, up to the run's length after `now`.
   const openingToday = await recordFeedOpenings(targets.map((t) => bySlug.get(t.slug)!), new Date());
   await requestOpeningEmails(openingToday);
+
+  if (shouldRunOfficialDepthSync({ dryRun: DRY_RUN, onlySlug: ONLY_SLUG, onlyState: ONLY_STATE, onlyList: ONLY_LIST })) {
+    if (!depthSources.length) {
+      console.log("[operator-sync] Official depths: no sources configured.");
+    } else if (SUPABASE_URL && SERVICE_KEY) {
+      try {
+        console.log(`[operator-sync] Official depths: checking ${depthSources.length} vetted sources.`);
+        const depthSummary = await syncOfficialDepths({
+          sources: depthSources,
+          activeResorts: resorts,
+          supabase: { url: SUPABASE_URL, serviceKey: SERVICE_KEY },
+          dryRun: false,
+          userAgent: USER_AGENT,
+        });
+        console.log(`[operator-sync] Official depths: ${formatDepthSummary(depthSummary, false)}`);
+      } catch (err) {
+        if (err instanceof MissingDepthTableError) {
+          console.log("[operator-sync] Official depths: public.resort_depths is missing (apply migration 045); skipped.");
+        } else {
+          console.error(`[operator-sync] Official depths failed (lift rows are stored): ${err instanceof Error ? err.message : err}`);
+        }
+      }
+    }
+  }
 
   const failed = [...tally.failures.entries()].map(([k, n]) => `${k} ${n}`).join(", ");
   const failedCount = [...tally.failures.values()].reduce((a, b) => a + b, 0);

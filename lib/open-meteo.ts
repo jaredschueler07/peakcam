@@ -1,7 +1,8 @@
 import type { WeatherPeriod, HourlyWeather } from "./types";
-import { windChill } from "./weather";
+import { parseLocalParts, windChill } from "./weather";
 import { hasCurrentSnowForecast } from "./snow-forecast";
 import { describeHttpFailure, describeThrownFailure, readFailureBody, type OpenMeteoFailureHandler } from "./open-meteo-failure";
+import { classifyProviderErrorReason } from "./open-meteo-retry";
 
 // ─────────────────────────────────────────────────────────────
 // Open-Meteo API helpers — free, keyless, global weather model.
@@ -15,7 +16,53 @@ const OPEN_METEO_BASE = "https://api.open-meteo.com/v1/forecast";
 // abort into the same `null` result as any other Open-Meteo failure.
 const OPEN_METEO_TIMEOUT_MS = 5_000;
 const PAST_DAYS = 2;
-const NOW_IDX = PAST_DAYS * 24; // hourly index representing "now" (local midnight of today)
+const NOW_IDX = PAST_DAYS * 24; // legacy fallback index when parseHourly is called without nowMs
+const HOUR_MS = 3600_000;
+// Documented real-world IANA UTC offset bounds (UTC-12:00 through UTC+14:00).
+const MIN_UTC_OFFSET_SECONDS = -12 * 3600;
+const MAX_UTC_OFFSET_SECONDS = 14 * 3600;
+
+export const EXPECTED_HOURLY_UNITS: Record<string, string> = {
+  time: "iso8601",
+  snowfall: "cm",
+  snow_depth: "m",
+  temperature_2m: "°C",
+  wind_gusts_10m: "km/h",
+  cloud_cover: "%",
+  freezing_level_height: "m",
+  precipitation_probability: "%",
+};
+
+const REQUIRED_HOURLY_ARRAYS = [
+  "time",
+  "snowfall",
+  "snow_depth",
+  "temperature_2m",
+  "wind_gusts_10m",
+  "cloud_cover",
+  "freezing_level_height",
+  "weathercode",
+  "precipitation_probability",
+] as const;
+
+const REQUIRED_FOR_HOURLY_ARRAYS = [
+  "time",
+  "snowfall",
+  "temperature_2m",
+  "wind_speed_10m",
+  "wind_direction_10m",
+  "weathercode",
+  "precipitation_probability",
+] as const;
+
+type OpenMeteoValidationMode = "forecast" | "hourly" | "snapshot";
+
+export interface OpenMeteoFetchOptions {
+  fetchImpl?: typeof fetch;
+  timeoutMs?: number;
+  nowMs?: number;
+  now?: () => Date;
+}
 
 // ── Unit conversions ──────────────────────────────────────────
 
@@ -97,16 +144,16 @@ const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 interface OpenMeteoHourlyBlock {
   time: string[];
-  snowfall: number[];
-  snow_depth: number[];
-  temperature_2m: number[];
-  wind_gusts_10m: number[];
-  wind_speed_10m: number[];
-  wind_direction_10m: number[];
-  cloud_cover: number[];
-  freezing_level_height: number[];
-  weathercode: number[];
-  precipitation_probability: number[];
+  snowfall: Array<number | null>;
+  snow_depth: Array<number | null>;
+  temperature_2m: Array<number | null>;
+  wind_gusts_10m: Array<number | null>;
+  wind_speed_10m: Array<number | null>;
+  wind_direction_10m: Array<number | null>;
+  cloud_cover: Array<number | null>;
+  freezing_level_height: Array<number | null>;
+  weathercode: Array<number | null>;
+  precipitation_probability: Array<number | null>;
 }
 
 interface OpenMeteoDailyBlock {
@@ -122,6 +169,7 @@ interface OpenMeteoDailyBlock {
 
 export interface OpenMeteoResponse {
   utc_offset_seconds?: number;
+  hourly_units?: Partial<Record<string, string>>;
   elevation: number;
   hourly: OpenMeteoHourlyBlock;
   daily: OpenMeteoDailyBlock;
@@ -129,12 +177,73 @@ export interface OpenMeteoResponse {
 
 // ── Fetch ──────────────────────────────────────────────────────
 
+function isValidUtcOffsetSeconds(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value % 60 === 0 &&
+    value >= MIN_UTC_OFFSET_SECONDS &&
+    value <= MAX_UTC_OFFSET_SECONDS
+  );
+}
+
+function hasInvalidUtcOffset(data: OpenMeteoResponse): boolean {
+  return data.utc_offset_seconds !== undefined && !isValidUtcOffsetSeconds(data.utc_offset_seconds);
+}
+
+function validatePayload(payload: unknown, mode: OpenMeteoValidationMode): { errorEnvelope: string | null; reason: string | null } {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return { errorEnvelope: null, reason: "malformed Open-Meteo response: expected JSON object" };
+  }
+  const obj = payload as Record<string, unknown>;
+  if (obj.error === true) {
+    return { errorEnvelope: JSON.stringify(payload), reason: null };
+  }
+  if (mode === "forecast") {
+    if (obj.utc_offset_seconds !== undefined && !isValidUtcOffsetSeconds(obj.utc_offset_seconds)) {
+      return { errorEnvelope: null, reason: "malformed Open-Meteo response: missing or invalid utc_offset_seconds" };
+    }
+    return { errorEnvelope: null, reason: null };
+  }
+  if (!isValidUtcOffsetSeconds(obj.utc_offset_seconds)) {
+    return { errorEnvelope: null, reason: "malformed Open-Meteo response: missing or invalid utc_offset_seconds" };
+  }
+  if (!obj.hourly || typeof obj.hourly !== "object" || Array.isArray(obj.hourly)) {
+    return { errorEnvelope: null, reason: "malformed Open-Meteo response: missing hourly block" };
+  }
+  const hourly = obj.hourly as Record<string, unknown>;
+  const requiredArrays = mode === "snapshot" ? REQUIRED_HOURLY_ARRAYS : REQUIRED_FOR_HOURLY_ARRAYS;
+  for (const key of requiredArrays) {
+    if (!Array.isArray(hourly[key])) {
+      return { errorEnvelope: null, reason: `malformed Open-Meteo response: hourly.${key} is not an array` };
+    }
+  }
+  if (!(hourly.time as unknown[]).every((entry) => typeof entry === "string")) {
+    return { errorEnvelope: null, reason: "malformed Open-Meteo response: hourly.time contains non-string entry" };
+  }
+  if (obj.hourly_units != null) {
+    if (typeof obj.hourly_units !== "object" || Array.isArray(obj.hourly_units)) {
+      return { errorEnvelope: null, reason: "malformed Open-Meteo response: hourly_units is not an object" };
+    }
+    const units = obj.hourly_units as Record<string, unknown>;
+    for (const [key, expected] of Object.entries(EXPECTED_HOURLY_UNITS)) {
+      const actual = units[key];
+      if (typeof actual === "string" && actual !== "" && actual !== "undefined" && actual !== expected) {
+        return { errorEnvelope: null, reason: `unexpected Open-Meteo unit for hourly.${key}: got ${actual}, expected ${expected}` };
+      }
+    }
+  }
+  return { errorEnvelope: null, reason: null };
+}
+
 async function fetchOpenMeteo(
   lat: number,
   lng: number,
   elevationFt?: number | null,
   // model-sync passes this to log why a resort failed; the result is unchanged.
   onFailure?: OpenMeteoFailureHandler,
+  options?: OpenMeteoFetchOptions,
+  mode: OpenMeteoValidationMode = "forecast",
 ): Promise<OpenMeteoResponse | null> {
   const params = new URLSearchParams({
     latitude: lat.toFixed(4),
@@ -151,50 +260,122 @@ async function fetchOpenMeteo(
     params.set("elevation", String(Math.round(feetToMeters(elevationFt))));
   }
 
+  const fetchImpl = options?.fetchImpl ?? fetch;
+  const timeoutMs = options?.timeoutMs ?? OPEN_METEO_TIMEOUT_MS;
+  const getNow = options?.now ?? (() => new Date());
+
   try {
-    const res = await fetch(`${OPEN_METEO_BASE}?${params}`, {
+    const res = await fetchImpl(`${OPEN_METEO_BASE}?${params}`, {
       next: { revalidate: 3600 },
-      signal: AbortSignal.timeout(OPEN_METEO_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) {
-      if (onFailure) onFailure(describeHttpFailure(res, await readFailureBody(res), new Date()));
+      if (onFailure) onFailure(describeHttpFailure(res, await readFailureBody(res), getNow()));
       return null;
     }
-    return await res.json();
+    const payload: unknown = await res.json();
+    const check = validatePayload(payload, mode);
+    if (check.errorEnvelope != null) {
+      if (onFailure) {
+        const failure = describeHttpFailure(res, check.errorEnvelope, getNow());
+        if (failure.kind === "other" && res.status === 200) {
+          failure.kind = classifyProviderErrorReason(failure.reason);
+        }
+        onFailure(failure);
+      }
+      return null;
+    }
+    if (check.reason != null) {
+      onFailure?.({
+        at: getNow().toISOString(),
+        kind: "other",
+        status: res.status,
+        retryAfter: null,
+        rateLimit: {},
+        reason: check.reason,
+        error: null,
+      });
+      return null;
+    }
+    return payload as OpenMeteoResponse;
   } catch (err) {
-    onFailure?.(describeThrownFailure(err, new Date()));
+    onFailure?.(describeThrownFailure(err, getNow()));
     return null;
   }
 }
 
 // ── Windowed aggregation helpers ───────────────────────────────
 
-function sumWindow(arr: number[], start: number, count: number): number {
-  let total = 0;
-  for (let i = Math.max(start, 0); i < start + count && i < arr.length; i++) {
-    total += arr[i] ?? 0;
-  }
-  return total;
+function round1(value: number): number {
+  return Math.round(value * 10) / 10;
 }
 
-function maxWindow(arr: number[], start: number, count: number): number {
+function finiteAt(arr: readonly (number | null | undefined)[] | undefined, idx: number): number | null {
+  if (!arr || idx < 0 || idx >= arr.length) return null;
+  const value = arr[idx];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function completeWindowValues(
+  data: OpenMeteoResponse,
+  arr: readonly (number | null | undefined)[] | undefined,
+  currentIdx: number,
+  anchorStartMs: number,
+  start: number,
+  count: number,
+): number[] | null {
+  if (!arr || count <= 0 || start < 0) return null;
+  if (start + count > arr.length || start + count > data.hourly.time.length) return null;
+  const values: number[] = [];
+  for (let i = start; i < start + count; i++) {
+    const expectedMs = anchorStartMs + (i - currentIdx) * HOUR_MS;
+    if (parseHourStartMs(data, data.hourly.time[i]) !== expectedMs) return null;
+    const value = arr[i];
+    if (typeof value !== "number" || !Number.isFinite(value)) return null;
+    values.push(value);
+  }
+  return values;
+}
+
+function sumWindow(
+  data: OpenMeteoResponse,
+  arr: readonly (number | null | undefined)[] | undefined,
+  currentIdx: number,
+  anchorStartMs: number,
+  start: number,
+  count: number,
+): number | null {
+  const values = completeWindowValues(data, arr, currentIdx, anchorStartMs, start, count);
+  if (!values) return null;
+  return values.reduce((total, value) => total + value, 0);
+}
+
+function maxWindow(
+  data: OpenMeteoResponse,
+  arr: readonly (number | null | undefined)[] | undefined,
+  currentIdx: number,
+  anchorStartMs: number,
+  start: number,
+  count: number,
+): number | null {
+  const values = completeWindowValues(data, arr, currentIdx, anchorStartMs, start, count);
+  if (!values) return null;
   let max = -Infinity;
-  for (let i = Math.max(start, 0); i < start + count && i < arr.length; i++) {
-    if (arr[i] != null) max = Math.max(max, arr[i]);
-  }
-  return max === -Infinity ? 0 : max;
+  for (const value of values) max = Math.max(max, value);
+  return max;
 }
 
-function avgWindow(arr: number[], start: number, count: number): number {
-  let total = 0;
-  let n = 0;
-  for (let i = Math.max(start, 0); i < start + count && i < arr.length; i++) {
-    if (arr[i] != null) {
-      total += arr[i];
-      n++;
-    }
-  }
-  return n > 0 ? total / n : 0;
+function avgWindow(
+  data: OpenMeteoResponse,
+  arr: readonly (number | null | undefined)[] | undefined,
+  currentIdx: number,
+  anchorStartMs: number,
+  start: number,
+  count: number,
+): number | null {
+  const values = completeWindowValues(data, arr, currentIdx, anchorStartMs, start, count);
+  if (!values) return null;
+  return values.reduce((total, value) => total + value, 0) / values.length;
 }
 
 /** "+HH:MM" / "-HH:MM" zone designator for a UTC offset in seconds (`utc_offset_seconds`). */
@@ -225,62 +406,109 @@ function hourlyTime(data: OpenMeteoResponse, time: string): string {
   return `${withSeconds}${formatUtcOffset(data.utc_offset_seconds ?? 0)}`;
 }
 
-/** Only the interval containing now qualifies; never pick a stale or future nearest hour. */
+function parseHourStartMs(data: OpenMeteoResponse, time: string): number {
+  if (typeof time !== "string") return NaN;
+  const stamped = hourlyTime(data, time);
+  // Reject rolled civil dates (e.g. Feb 30) that V8's Date.parse would silently normalize.
+  if (!parseLocalParts(stamped)) return NaN;
+  return Date.parse(stamped);
+}
+
+/** Only a unique interval containing now qualifies; never pick a stale, future, or duplicate hour. */
 function findCurrentHourIndex(data: OpenMeteoResponse, nowMs: number): number {
-  return data.hourly.time.findIndex((time) => {
-    const start = Date.parse(hourlyTime(data, time));
-    return start <= nowMs && nowMs < start + 3600_000;
-  });
+  if (!Number.isFinite(nowMs)) return -1;
+  let match = -1;
+  for (let i = 0; i < data.hourly.time.length; i++) {
+    const start = parseHourStartMs(data, data.hourly.time[i]);
+    if (start <= nowMs && nowMs < start + HOUR_MS) {
+      if (match >= 0) return -1;
+      match = i;
+    }
+  }
+  return match;
 }
 
 // ── Snapshot (current conditions, for the conditions engine) ──
 
 export interface OpenMeteoSnapshot {
   snowDepthIn: number | null;
-  newSnow24hIn: number;
-  newSnow48hIn: number;
-  forecastSnow48hIn: number;
-  maxHighTemp48hF: number;
-  skyCoverAvg: number;
-  windGustMaxMph: number;
-  freezingLevelFt: number;
+  newSnow24hIn: number | null;
+  newSnow48hIn: number | null;
+  forecastSnow48hIn: number | null;
+  maxHighTemp48hF: number | null;
+  skyCoverAvg: number | null;
+  windGustMaxMph: number | null;
+  freezingLevelFt: number | null;
   tempF: number | null;
   snowingNow: boolean;
+  /** Resort-local ISO timestamp (with UTC offset) that anchored this snapshot, or null if missing. */
+  currentHour: string | null;
+}
+
+function emptySnapshot(): OpenMeteoSnapshot {
+  return {
+    snowDepthIn: null,
+    newSnow24hIn: null,
+    newSnow48hIn: null,
+    forecastSnow48hIn: null,
+    maxHighTemp48hF: null,
+    skyCoverAvg: null,
+    windGustMaxMph: null,
+    freezingLevelFt: null,
+    tempF: null,
+    snowingNow: false,
+    currentHour: null,
+  };
 }
 
 export function parseSnapshot(data: OpenMeteoResponse, nowMs = Date.now()): OpenMeteoSnapshot {
+  if (!Number.isFinite(nowMs) || hasInvalidUtcOffset(data)) return emptySnapshot();
   const h = data.hourly;
-  const nowIdx = Math.min(NOW_IDX, h.time.length - 1);
-
-  const snowDepthM = h.snow_depth[nowIdx]; // snow_depth is in METERS (verified against the live API — see design doc)
-  const newSnow24hCm = sumWindow(h.snowfall, nowIdx - 24, 24);
-  const newSnow48hCm = sumWindow(h.snowfall, nowIdx - 48, 48);
-  const forecastSnowCm = sumWindow(h.snowfall, nowIdx, 48);
-  const maxHighC = maxWindow(h.temperature_2m, nowIdx, 48);
-  const skyCover = avgWindow(h.cloud_cover, nowIdx, 24);
-  const windGustKmh = maxWindow(h.wind_gusts_10m, nowIdx, 24);
-  const freezingLevelM = h.freezing_level_height[nowIdx];
-  const tempC = h.temperature_2m[nowIdx];
-
   const currentIdx = findCurrentHourIndex(data, nowMs);
-  const snowingNow = currentIdx >= 0 && (h.snowfall[currentIdx] ?? 0) > 0
+
+  // Never anchor depth or rolling windows on a fixed midnight index or last
+  // array entry when the provider's current local hour is missing.
+  if (currentIdx < 0) return emptySnapshot();
+
+  const anchorStartMs = parseHourStartMs(data, h.time[currentIdx]);
+  // Per https://open-meteo.com/en/docs hourly variable table: snow_depth is
+  // instantaneous meters while snowfall is the sum of the PRECEDING hour (cm).
+  // Complete prior 24h/48h settled windows therefore end at currentIdx inclusive
+  // (currentIdx - 23..currentIdx, currentIdx - 47..currentIdx), and the future
+  // 48h forecast starts at currentIdx + 1 with no overlap.
+  const snowDepthM = finiteAt(h.snow_depth, currentIdx);
+  const newSnow24hCm = sumWindow(data, h.snowfall, currentIdx, anchorStartMs, currentIdx - 23, 24);
+  const newSnow48hCm = sumWindow(data, h.snowfall, currentIdx, anchorStartMs, currentIdx - 47, 48);
+  const forecastSnowCm = sumWindow(data, h.snowfall, currentIdx, anchorStartMs, currentIdx + 1, 48);
+  const maxHighC = maxWindow(data, h.temperature_2m, currentIdx, anchorStartMs, currentIdx, 48);
+  const skyCover = avgWindow(data, h.cloud_cover, currentIdx, anchorStartMs, currentIdx, 24);
+  const windGustKmh = maxWindow(data, h.wind_gusts_10m, currentIdx, anchorStartMs, currentIdx, 24);
+  const freezingLevelM = finiteAt(h.freezing_level_height, currentIdx);
+  const tempC = finiteAt(h.temperature_2m, currentIdx);
+
+  const currentHour = hourlyTime(data, h.time[currentIdx]);
+  const currentSnowfall = finiteAt(h.snowfall, currentIdx);
+  const currentCode = finiteAt(h.weathercode, currentIdx);
+  const currentPrecipProb = finiteAt(h.precipitation_probability, currentIdx);
+  const snowingNow = currentSnowfall != null && currentSnowfall > 0 && currentCode != null
     && hasCurrentSnowForecast([{
-      time: hourlyTime(data, h.time[currentIdx]),
-      shortForecast: weatherCodeToLabel(h.weathercode[currentIdx]),
-      precipProbability: h.precipitation_probability[currentIdx] ?? 0,
+      time: currentHour,
+      shortForecast: weatherCodeToLabel(currentCode),
+      precipProbability: currentPrecipProb ?? 0,
     }], nowMs);
 
   return {
-    snowDepthIn: snowDepthM != null ? Math.round(metersToInches(snowDepthM) * 10) / 10 : null,
-    newSnow24hIn: Math.round(cmToInches(newSnow24hCm) * 10) / 10,
-    newSnow48hIn: Math.round(cmToInches(newSnow48hCm) * 10) / 10,
-    forecastSnow48hIn: Math.round(cmToInches(forecastSnowCm) * 10) / 10,
-    maxHighTemp48hF: Math.round(celsiusToFahrenheit(maxHighC)),
-    skyCoverAvg: Math.round(skyCover),
-    windGustMaxMph: Math.round(kmhToMph(windGustKmh)),
-    freezingLevelFt: Math.round(metersToFeet(freezingLevelM ?? 0)),
+    snowDepthIn: snowDepthM != null ? round1(metersToInches(snowDepthM)) : null,
+    newSnow24hIn: newSnow24hCm != null ? round1(cmToInches(newSnow24hCm)) : null,
+    newSnow48hIn: newSnow48hCm != null ? round1(cmToInches(newSnow48hCm)) : null,
+    forecastSnow48hIn: forecastSnowCm != null ? round1(cmToInches(forecastSnowCm)) : null,
+    maxHighTemp48hF: maxHighC != null ? Math.round(celsiusToFahrenheit(maxHighC)) : null,
+    skyCoverAvg: skyCover != null ? Math.round(skyCover) : null,
+    windGustMaxMph: windGustKmh != null ? Math.round(kmhToMph(windGustKmh)) : null,
+    freezingLevelFt: freezingLevelM != null ? Math.round(metersToFeet(freezingLevelM)) : null,
     tempF: tempC != null ? Math.round(celsiusToFahrenheit(tempC)) : null,
     snowingNow,
+    currentHour,
   };
 }
 
@@ -317,23 +545,36 @@ export function parseForecast(data: OpenMeteoResponse): WeatherPeriod[] {
 
 // ── Hourly (next 48h) ────────────────────────────────────────────
 
-export function parseHourly(data: OpenMeteoResponse): HourlyWeather[] {
+/**
+ * Next 48 hours starting at the resort-local hour containing `nowMs` when
+ * supplied (used by `getOpenMeteoHourly`); omitting `nowMs` keeps the legacy
+ * `NOW_IDX` midnight start for clock-less fixture tests.
+ */
+export function parseHourly(data: OpenMeteoResponse, nowMs?: number): HourlyWeather[] {
   const h = data.hourly;
-  const nowIdx = Math.min(NOW_IDX, h.time.length - 1);
+  if (hasInvalidUtcOffset(data) || !Array.isArray(h.time) || h.time.length === 0) return [];
+  let startIdx: number;
+  if (nowMs !== undefined) {
+    startIdx = findCurrentHourIndex(data, nowMs);
+    if (startIdx < 0) return [];
+  } else {
+    startIdx = Math.min(NOW_IDX, h.time.length - 1);
+  }
   const hourly: HourlyWeather[] = [];
 
-  for (let i = nowIdx; i < nowIdx + 48 && i < h.time.length; i++) {
-    const temp = Math.round(celsiusToFahrenheit(h.temperature_2m[i]));
-    const windSpeed = Math.round(kmhToMph(h.wind_speed_10m[i]));
+  for (let i = startIdx; i < startIdx + 48 && i < h.time.length; i++) {
+    const temp = Math.round(celsiusToFahrenheit(h.temperature_2m[i] ?? 0));
+    const windSpeed = Math.round(kmhToMph(h.wind_speed_10m[i] ?? 0));
+    const code = h.weathercode[i] ?? 0;
 
     hourly.push({
       time: hourlyTime(data, h.time[i]),
       temperature: temp,
       windSpeed,
-      windDirection: degreesToCompass(h.wind_direction_10m[i]),
-      shortForecast: weatherCodeToLabel(h.weathercode[i]),
-      condition: weatherCodeToCondition(h.weathercode[i]),
-      snowInches: Math.round(cmToInches(h.snowfall[i]) * 10) / 10,
+      windDirection: degreesToCompass(h.wind_direction_10m[i] ?? 0),
+      shortForecast: weatherCodeToLabel(code),
+      condition: weatherCodeToCondition(code),
+      snowInches: round1(cmToInches(h.snowfall[i] ?? 0)),
       precipProbability: h.precipitation_probability[i] ?? 0,
       feelsLike: windChill(temp, windSpeed),
     });
@@ -349,9 +590,11 @@ export async function getOpenMeteoSnapshot(
   lng: number,
   elevationFt?: number | null,
   onFailure?: OpenMeteoFailureHandler,
+  options?: OpenMeteoFetchOptions,
 ): Promise<OpenMeteoSnapshot | null> {
-  const data = await fetchOpenMeteo(lat, lng, elevationFt, onFailure);
-  return data ? parseSnapshot(data) : null;
+  const nowMs = options?.nowMs ?? options?.now?.().getTime() ?? Date.now();
+  const data = await fetchOpenMeteo(lat, lng, elevationFt, onFailure, options, "snapshot");
+  return data ? parseSnapshot(data, nowMs) : null;
 }
 
 export async function getOpenMeteoForecast(
@@ -359,7 +602,7 @@ export async function getOpenMeteoForecast(
   lng: number,
   elevationFt?: number | null,
 ): Promise<WeatherPeriod[] | null> {
-  const data = await fetchOpenMeteo(lat, lng, elevationFt);
+  const data = await fetchOpenMeteo(lat, lng, elevationFt, undefined, undefined, "forecast");
   if (!data) return null;
   const days = parseForecast(data);
   return days.length > 0 ? days : null;
@@ -369,9 +612,11 @@ export async function getOpenMeteoHourly(
   lat: number,
   lng: number,
   elevationFt?: number | null,
+  options?: OpenMeteoFetchOptions,
 ): Promise<HourlyWeather[] | null> {
-  const data = await fetchOpenMeteo(lat, lng, elevationFt);
+  const nowMs = options?.nowMs ?? options?.now?.().getTime() ?? Date.now();
+  const data = await fetchOpenMeteo(lat, lng, elevationFt, undefined, options, "hourly");
   if (!data) return null;
-  const hourly = parseHourly(data);
+  const hourly = parseHourly(data, nowMs);
   return hourly.length > 0 ? hourly : null;
 }

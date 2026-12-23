@@ -56,7 +56,7 @@ service-role key in that checkout's `.env.local`, and log to the path in the las
 | `com.peakcam.forecast-sync` | `npx tsx scripts/forecast-sync.ts` | 01:05, 09:05, 17:05 Central (`StartCalendarInterval` ×3, no `RunAtLoad`) | `forecast_runs`, `forecast_daily` (027); ~240 Open-Meteo calls a run; retention pass in the 01:05 Central run only (`isPruneRun`, starts before 12:00 UTC) | `scripts/forecast-sync.log` |
 | `com.peakcam.forecast-score` | `npx tsx scripts/forecast-score.ts` | daily 07:30 (`StartCalendarInterval`) | `forecast_scores` (027), graded against SNOTEL depth deltas over 90 days | `scripts/forecast-score.log` |
 | `com.peakcam.score-sync` | `npx tsx scripts/score-sync.ts` | 07:45 and 19:45 (`StartCalendarInterval` ×2, `RunAtLoad`) | `resort_scores` (028): one 0–100 Snow Score row per resort per day with five components and a thin-base limit (`lib/score.ts`), idempotent on `(resort_id, date)`; **to deploy** (P7, 2026-10-20, see "Snow Score") | `scripts/score-sync.log` |
-| `com.peakcam.operator-sync` | `npx tsx scripts/operator-sync.ts` | every 30 minutes, 07:05 to 16:35 Central (`StartCalendarInterval` ×20) | `operator_status` (032), read from each operator's own lift-status page with Liftie's parsers (see "Operator status"); exit 1 only when every resort fails | `scripts/operator-sync.log` |
+| `com.peakcam.operator-sync` | `npx tsx scripts/operator-sync.ts` | every 30 minutes, 07:05 to 16:35 Central (`StartCalendarInterval` ×20) | `operator_status` (032) and separate `resort_depths` (045), read from each operator's own lift-status page with Liftie's parsers (see "Operator status"); exit 1 only when every resort fails | `scripts/operator-sync.log` |
 | `com.peakcam.cam-stills` | `npx tsx scripts/cam-capture-stills.ts` | every 15 min (900, `RunAtLoad`) | bucket `cam-stills`, `cams.still_url`, `cam_stills` (archive_allowed cams; 48 h / 6-h buckets to 30 d / keepers a year) | `scripts/cam-capture-stills.log` |
 | `com.peakcam.cam-timelapse` | `npx tsx scripts/cam-timelapse.ts` | every 6 h (21,600, `RunAtLoad`) | bucket `cam-timelapses`, `cam_timelapses` (031): the 24 h MP4 + poster per archive-allowed cam, storm reels | `scripts/cam-timelapse.log` |
 | `com.peakcam.cam-health-check` | `node scripts/cam-health-check.mjs` | daily 06:00 (`StartCalendarInterval`) | `cams.last_checked_at`, `consecutive_failures`, auto-disables dead cams | `scripts/cam-health-check.log` |
@@ -270,7 +270,32 @@ Since 2026-11-21 `forecast-sync` and `model-sync` print one line per failed Open
 2026-11-21T07:12:30.000Z Open-Meteo FAIL Alta summit class=429 status=429 limit=minutely retry-after=60 x-ratelimit-remaining=0 reason="Minutely API request limit exceeded. Please try again in one minute."
 ```
 
-`class` is one of `429`, `5xx`, `timeout` (the client's own abort), `network` (no response) or `other`; a 429 also carries `limit=minutely|hourly|daily|unstated`, read from Open-Meteo's reason text. The run's last line adds `Open-Meteo failures by class: …` (the 429s split by limit), `Run started …, ended …, took …` and, for `forecast-sync`, `Retention: N old runs pruned` or why it did not prune. Nothing is retried; the lines are for telling an allowance refusal from an outage.
+`class` is one of `429`, `5xx`, `timeout` (the client's own abort), `network` (no response) or `other`; a 429 also carries `limit=minutely|hourly|daily|unstated`, read from Open-Meteo's reason text. The run's last line adds `Open-Meteo failures by class: …` (the 429s split by limit), `Run started …, ended …, took …` and, for `forecast-sync`, `Retention: N old runs pruned` or why it did not prune. See the model sync retry policy below. These lines help distinguish quota limits from outages.
+
+### Resort depth and model sync (migration 045)
+
+The existing operator sync checks the vetted sources in `lib/depth/sources.ts` on full runs. It skips reports fetched within two hours. Filtered runs and lift dry runs skip the depth job. No additional scheduled job is needed.
+
+Get explicit owner approval before any production change. Apply `supabase/migrations/045_resort_depths.sql` first. Verify that the latest-report view includes `official_depth` and `model_valid_at` before rolling out the web app and updating the Mac mini checkout. Older workers can still write while these fields are null.
+
+Use the standalone command for a read-only check. Both examples work without database credentials.
+
+```bash
+node --import tsx scripts/depth-sync.ts --dry-run
+node --import tsx scripts/depth-sync.ts --dry-run --only camelback,mt-bachelor
+```
+
+After rollout, check `scripts/operator-sync.log` and `scripts/model-sync.log` on the mini. Compare the report link, label and local time on a resort page with its `snow` object at `/api/v1/resorts/{slug}`. Check the view directly if the published page is still cached.
+
+```sql
+select count(*) as resorts, count(official_depth) as fresh_reports,
+       count(model_valid_at) as timed_model_reports
+from public.latest_snow_reports;
+```
+
+- A resort's range is independent of station snowpack, model estimates and lift status. The view hides reports older than 36 hours or over 15 minutes ahead. Review stale, blocked or empty sources individually. A failed refresh preserves the previous source timestamp. Never substitute snowfall totals for depth.
+- The model job stores the provider hour separately from the sync time. It makes up to three attempts on transient failures with eight minutes of total retry waits per run. Check the final failure counts and `NO_DATA` lines separately. A missing current hour, depth or complete snowfall window skips writes for that resort. Provider and processing failures set a nonzero exit code.
+- For an approved rollback, restore the previous deployment and previous worker commit together. Keep the additive migration and data in place.
 
 ## Launchd Services (Studio)
 

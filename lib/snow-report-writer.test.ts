@@ -65,6 +65,57 @@ test("buildSnowReportRow keeps a missing depth null and carries the model source
   assert.equal(row.swe_in, null);
   assert.equal(row.pct_of_normal, null);
   assert.equal(row.source, "open_meteo");
+  assert.equal("model_valid_at" in row, false);
+});
+
+test("buildSnowReportRow normalizes valid modelValidAt to UTC for open_meteo rows only and keeps updated_at as sync time", () => {
+  const cases: Array<[string, string]> = [
+    ["2026-12-23T05:00:00-07:00", "2026-12-23T12:00:00.000Z"],
+    ["2026-12-23T23:00:00-07:00", "2026-12-24T06:00:00.000Z"],
+    ["2026-12-23T01:00:00+05:30", "2026-12-22T19:30:00.000Z"],
+    ["2026-12-23T12:00:00.25-02:00", "2026-12-23T14:00:00.250Z"],
+    ["2026-12-23T12:00:00+00:00", "2026-12-23T12:00:00.000Z"],
+    ["2026-12-23T12:00:00-00:00", "2026-12-23T12:00:00.000Z"],
+    ["2024-02-29T12:00:00Z", "2024-02-29T12:00:00.000Z"],
+  ];
+  for (const [raw, expected] of cases) {
+    const row = buildSnowReportRow({ ...input, source: "open_meteo", modelValidAt: raw }, NOW);
+    assert.equal(row.model_valid_at, expected, raw);
+    assert.equal(row.updated_at, NOW.toISOString(), raw);
+  }
+
+  // Station rows never carry model_valid_at even if a caller passes one.
+  const stationRow = buildSnowReportRow({ ...input, source: "snotel", modelValidAt: "2026-12-23T05:00:00-07:00" }, NOW);
+  assert.equal("model_valid_at" in stationRow, false);
+  assert.equal(stationRow.updated_at, NOW.toISOString());
+});
+
+test("buildSnowReportRow omits model_valid_at for missing or invalid ISO timestamps", () => {
+  const invalid: Array<string | null | undefined> = [
+    undefined,
+    null,
+    "",
+    "not-a-timestamp",
+    "2026-12-23",
+    "2026-12-23T05:00:00",
+    "2026-12-23T05:00-07:00",
+    "2026-12-23T12:00:00z",
+    " 2026-12-23T12:00:00Z ",
+    "2026-02-29T12:00:00Z",
+    "2026-02-30T12:00:00Z",
+    "2026-04-31T12:00:00Z",
+    "2026-13-01T12:00:00Z",
+    "2026-12-23T24:00:00Z",
+    "2026-12-23T12:60:00Z",
+    "2026-12-23T12:00:60Z",
+    "2026-12-23T12:00:00+24:00",
+    "2026-12-23T12:00:00-07:60",
+    "0050-01-01T00:00:00Z",
+  ];
+  for (const modelValidAt of invalid) {
+    const row = buildSnowReportRow({ ...input, source: "open_meteo", modelValidAt }, NOW);
+    assert.equal("model_valid_at" in row, false, String(modelValidAt));
+  }
 });
 
 test("insertSnowReport posts the built row to snow_reports", async () => {

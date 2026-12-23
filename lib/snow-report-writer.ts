@@ -11,6 +11,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { computeConditions, UserConditionReport } from "./conditions-engine";
+import { normalizeStrictIsoTimestamp } from "./depth/public";
 
 export type SnowReportSource = "snotel" | "open_meteo";
 
@@ -33,6 +34,8 @@ export interface SnowReportInput {
   pctOfNormal: number | null;
   conditions: ReportConditions;
   snowingNow: boolean;
+  /** Resort-local or UTC ISO timestamp with explicit zone for `open_meteo` rows; normalized to UTC `model_valid_at`. */
+  modelValidAt?: string | null;
 }
 
 /** `snow_reports.conditions` is one string: `"tag1,tag2||narrative"`. */
@@ -42,6 +45,7 @@ export function packConditions(tags: readonly string[], narrative: string): stri
 
 export function buildSnowReportRow(input: SnowReportInput, now: Date = new Date()) {
   const { conditions } = input;
+  const modelValidAt = input.source === "open_meteo" ? normalizeStrictIsoTimestamp(input.modelValidAt) : null;
   return {
     resort_id: input.resortId,
     base_depth: input.baseDepthIn != null ? Math.round(input.baseDepthIn) : null,
@@ -56,6 +60,7 @@ export function buildSnowReportRow(input: SnowReportInput, now: Date = new Date(
     snowing_now: input.snowingNow,
     source: input.source,
     updated_at: now.toISOString(),
+    ...(modelValidAt != null ? { model_valid_at: modelValidAt } : {}),
   };
 }
 

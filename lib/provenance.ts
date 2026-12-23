@@ -22,6 +22,7 @@
 // object it sits on uses.
 // ─────────────────────────────────────────────────────────────
 
+import { normalizeStrictIsoTimestamp } from "./depth/public";
 import { endOfDayUtc } from "./stations/types";
 import type { SnowReport } from "./types";
 
@@ -127,6 +128,13 @@ export function reportObservedDate(
 export function reportObservedAt(report: ObservedReport | null | undefined, hasStation: boolean): string | null {
   const day = reportObservedDate(report, hasStation);
   return day ? endOfDayUtc(day) : null;
+}
+
+/** Valid UTC ISO instant for an `open_meteo` model valid hour, or null otherwise. */
+export function reportModelValidAt(
+  report: Pick<SnowReport, "source" | "model_valid_at"> | null | undefined,
+): string | null {
+  return report?.source === "open_meteo" ? normalizeStrictIsoTimestamp(report.model_valid_at) : null;
 }
 
 type ResortWithReport = { id: string; snotel_station_id?: string | null; snow_report: SnowReport | null };

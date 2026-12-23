@@ -3,6 +3,7 @@
 // Mirror of the Supabase schema. Keep in sync with migrations.
 // ─────────────────────────────────────────────────────────────
 
+import type { OfficialDepth } from "@/lib/depth/public";
 import type { HeadlineScoreInput } from "@/lib/headline-rating";
 
 export type ConditionRating = "great" | "good" | "fair" | "poor";
@@ -280,6 +281,10 @@ export interface SnowReport {
    * known. `updated_at` above is the sync's write time, not the reading time.
    */
   observed_date?: string | null;
+  /** Optional fresh operator-reported base depth range from `resort_depths` via `latest_snow_reports` (migration 045). */
+  official_depth?: OfficialDepth | null;
+  /** UTC ISO timestamp of the model hour an `open_meteo` row was built from (migration 045). */
+  model_valid_at?: string | null;
 }
 
 // ── Snowpack & Conditions Engine Types ───────────────────────
