@@ -1,7 +1,22 @@
 import cameraOrigins from "./cam-frame-origins.json";
+import { BIG_WHITE_PAGE, bigWhiteKey } from "./big-white.mjs";
+import { SITE_URL } from "./site";
 import type { Cam } from "./types";
 
 const YOUTUBE_ID_RE = /^[\w-]{11}$/;
+
+/** Stable PeakCam redirect URL for a reviewed Big White rotating JPEG, else null. */
+export function bigWhiteFrameUrl(raw: string | null | undefined): string | null {
+  const key = bigWhiteKey(raw);
+  return key ? `${SITE_URL}/cam-frames/big-white/${key}` : null;
+}
+
+/** Official Big White webcams page for a reviewed Big White image cam, else null. */
+export function bigWhiteSourceUrl(
+  cam: Pick<Cam, "embed_type" | "embed_url">,
+): string | null {
+  return cam.embed_type === "image" && bigWhiteKey(cam.embed_url) ? BIG_WHITE_PAGE : null;
+}
 
 /** Return normalized href if URL parses under an allowed scheme, else null. */
 export function safeCamUrl(
@@ -39,6 +54,9 @@ export function camEmbedSrc(
   }
   if (cam.embed_type === "iframe") {
     return cameraFrameSrc(cam.embed_url);
+  }
+  if (cam.embed_type === "image") {
+    return bigWhiteFrameUrl(cam.embed_url) ?? safeCamUrl(cam.embed_url, ["https:", "http:"]);
   }
   return safeCamUrl(cam.embed_url, ["https:", "http:"]);
 }

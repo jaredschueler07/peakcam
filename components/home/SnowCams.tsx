@@ -8,7 +8,7 @@ import { Snowflake, Play } from "lucide-react";
 import type { Cam, ResortWithData } from "@/lib/types";
 import { camDisplayName } from "@/lib/cam-name";
 import { CameraFrame } from "@/components/cam/CameraFrame";
-import { camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
+import { bigWhiteSourceUrl, camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
 import { openedCamBadge } from "@/lib/cam-health";
 import { trackCamPlayed } from "@/lib/posthog";
 import { isModelEstimate } from "@/lib/snow-source";
@@ -112,7 +112,7 @@ function SnowCamCard({
   const showPoster = !posterFailed;
 
   const embedSrc = camEmbedSrc(cam);
-  const externalLink = safeCamUrl(cam.embed_url);
+  const externalLink = bigWhiteSourceUrl(cam) ?? safeCamUrl(cam.embed_url);
   const isImage = cam.embed_type === "image";
   // "Live" needs a player that passed its last health check; an operator's
   // still is labelled "Still" (lib/cam-health.ts). Opening a card proves nothing.

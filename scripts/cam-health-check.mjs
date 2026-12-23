@@ -28,7 +28,8 @@
 
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { loadEnv, sleep, supabaseHeaders } from "./rest-helpers.mjs";
+import { loadEnv, readTextCapped, sleep, supabaseHeaders } from "./rest-helpers.mjs";
+import { BIG_WHITE_PAGE, bigWhiteKey, parseBigWhiteFrames } from "../lib/big-white.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -531,6 +532,7 @@ export function brownriceVerdict({ ok, contentType = "", body = null }) {
  */
 export function countsTowardDisable(check, lat, date) {
   if (!check || check.ok) return true;
+  if (check.inconclusive) return false;
   if (check.noStream || check.staleImage) return !isOffSeasonAt(lat, date);
   return true;
 }
@@ -593,13 +595,85 @@ const HEADERS = {
   "Referer": "https://peakcam.io/",
 };
 
-async function checkCam(cam) {
+const BIG_WHITE_MAX_BYTES = 512 * 1024;
+const BIG_WHITE_HEAD_BYTES = 16;
+
+/** Lazy per-run loader for BIG_WHITE_PAGE: one GET, deadline, no redirects, HTML 200, capped body. */
+export function createBigWhiteLoader({ fetchImpl = fetch, timeoutMs = 12_000, now = () => new Date() } = {}) {
+  let pending = null;
+  return () => (pending ??= (async () => {
+    try {
+      const resp = await fetchImpl(BIG_WHITE_PAGE, {
+        method: "GET",
+        headers: { ...HEADERS, Accept: "text/html,application/xhtml+xml" },
+        redirect: "error",
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (resp.status !== 200 || resp.redirected || resp.type === "opaqueredirect" || (resp.url && resp.url !== BIG_WHITE_PAGE)) {
+        await resp.body?.cancel?.().catch(() => {});
+        return { ok: false, error: `big-white listing unavailable (HTTP ${resp.status})` };
+      }
+      const contentType = (resp.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (contentType !== "text/html" && contentType !== "application/xhtml+xml") {
+        await resp.body?.cancel?.().catch(() => {});
+        return { ok: false, error: `big-white listing unexpected content-type (${contentType || "none"})` };
+      }
+      const at = Date.parse(resp.headers.get("last-modified") || "");
+      if (Number.isFinite(at)) {
+        const ageDays = Math.floor((now().getTime() - at) / 86_400_000);
+        if (ageDays > IMAGE_STALE_DAYS) {
+          await resp.body?.cancel?.().catch(() => {});
+          return { ok: false, error: `big-white listing stale (${ageDays} days old)` };
+        }
+      }
+      const html = await readTextCapped(resp, { maxBytes: BIG_WHITE_MAX_BYTES, throwOnOverflow: true });
+      const frames = parseBigWhiteFrames(html);
+      return Object.keys(frames).length > 0
+        ? { ok: true, frames }
+        : { ok: false, error: "big-white listing returned no frames" };
+    } catch (err) {
+      return { ok: false, error: `big-white listing unavailable (${classifyFetchError(err).message})` };
+    }
+  })());
+}
+
+/** Read up to `maxBytes` binary bytes from a stream, cancelling promptly and always releasing its lock. */
+async function readHeadBytes(stream, maxBytes = BIG_WHITE_HEAD_BYTES) {
+  const reader = stream.getReader();
+  const out = new Uint8Array(maxBytes);
+  let offset = 0;
+  let ended = false;
+  try {
+    while (offset < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) {
+        ended = true;
+        break;
+      }
+      if (!value || value.byteLength === 0) continue;
+      const take = Math.min(maxBytes - offset, value.byteLength);
+      out.set(value.subarray(0, take), offset);
+      offset += take;
+    }
+    return out.subarray(0, offset);
+  } finally {
+    try {
+      if (!ended) await reader.cancel();
+    } catch {
+      // Cancel failures must not mask the read result or skip releaseLock().
+    } finally {
+      reader.releaseLock();
+    }
+  }
+}
+
+async function checkCam(cam, options) {
   const timeout = 12_000;
   const maxRetries = 2;
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
-      const result = await checkCamOnce(cam, timeout);
+      const result = await checkCamOnce(cam, timeout, options);
       if (result.ok || attempt === maxRetries) return result;
       // Permanent failures are returned at once; only transient ones (timeout,
       // connection reset, 5xx) get the backoff-and-retry treatment.
@@ -614,7 +688,7 @@ async function checkCam(cam) {
   return { ok: false, status: 0, error: "unreachable" };
 }
 
-async function checkCamOnce(cam, timeout) {
+export async function checkCamOnce(cam, timeout, { fetchImpl = fetch, loadBigWhite, now = () => new Date() } = {}) {
   // YouTube — the watch page says whether the stream is live; oEmbed (does
   // the video exist at all) is only the fallback when that cannot be read.
   if (cam.embed_type === "youtube" && cam.youtube_id) {
@@ -639,20 +713,53 @@ async function checkCamOnce(cam, timeout) {
 
   // Image cams — GET request (some servers reject HEAD)
   if (cam.embed_type === "image") {
+    const bwKey = bigWhiteKey(cam.embed_url);
+    let probeUrl = cam.embed_url;
+    let redirect = "follow";
+    if (bwKey !== null) {
+      const listing = await (loadBigWhite ?? createBigWhiteLoader({ fetchImpl, timeoutMs: timeout, now }))();
+      if (!listing.ok) {
+        return { ok: false, status: 0, inconclusive: true, retryable: false, error: listing.error };
+      }
+      const resolved = listing.frames && Object.prototype.hasOwnProperty.call(listing.frames, bwKey)
+        ? listing.frames[bwKey]
+        : null;
+      if (typeof resolved !== "string" || bigWhiteKey(resolved) !== bwKey) {
+        return { ok: false, status: 0, inconclusive: true, retryable: false, error: `big-white key missing (${bwKey})` };
+      }
+      probeUrl = resolved;
+      redirect = "error";
+    }
     try {
-      const resp = await fetch(cam.embed_url, {
+      const resp = await fetchImpl(probeUrl, {
         method: "GET",
         headers: { ...HEADERS, "Accept": "image/jpeg,image/png,image/*,*/*" },
-        redirect: "follow",
+        redirect,
         signal: AbortSignal.timeout(timeout),
       });
+      if (bwKey !== null && (resp.redirected || resp.type === "opaqueredirect" || (resp.status >= 300 && resp.status < 400) || (resp.url && resp.url !== probeUrl))) {
+        await resp.body?.cancel?.().catch(() => {});
+        return { ok: false, status: resp.status, error: "big-white: unexpected redirect", retryable: false };
+      }
       const contentType = resp.headers.get("content-type") || "";
       const contentLength = parseInt(resp.headers.get("content-length") || "0", 10);
       const lastModified = resp.headers.get("last-modified");
       // Read the body (also prevents a leak) and keep its first bytes: the
       // verdict is on what was served, not on the headers alone.
-      const head = new Uint8Array(await resp.arrayBuffer()).subarray(0, 16);
-      const verdict = imageVerdict({ ok: resp.ok, contentType, lastModified, head });
+      let head;
+      if (bwKey !== null) {
+        if (!resp.ok) {
+          await resp.body?.cancel?.().catch(() => {});
+          return { ok: false, status: resp.status, contentLength, lastModified, contentType };
+        }
+        if (!resp.body || typeof resp.body.getReader !== "function") {
+          return { ok: false, status: resp.status, contentLength, lastModified, contentType, error: "big-white: missing image body stream", retryable: false };
+        }
+        head = await readHeadBytes(resp.body, BIG_WHITE_HEAD_BYTES);
+      } else {
+        head = new Uint8Array(await resp.arrayBuffer()).subarray(0, 16);
+      }
+      const verdict = imageVerdict({ ok: resp.ok, contentType, lastModified, head, now: now() });
       return {
         ok: verdict.ok,
         status: resp.status,
@@ -667,7 +774,9 @@ async function checkCamOnce(cam, timeout) {
       // Includes every TLS/certificate failure: fetch never returns a Response
       // for those, so without this they would have been logged as a bare
       // "fetch failed" and retried as if the connection were merely flaky.
-      return failureFromError(err);
+      const failed = failureFromError(err);
+      if (bwKey !== null && /redirect/i.test(failed.error)) failed.retryable = false;
+      return failed;
     }
   }
 
@@ -836,12 +945,20 @@ async function main() {
   let disabledCount = 0;
   let recoveredCount = 0;
   let tlsCount = 0;
+  let inconclusiveCount = 0;
+  const loadBigWhite = createBigWhiteLoader({ now: () => now });
 
   for (const cam of cams) {
     const type = cam.embed_type || "unknown";
     if (!byType[type]) byType[type] = { working: 0, dead: 0 };
 
-    const check = await checkCam(cam);
+    const check = await checkCam(cam, { loadBigWhite });
+    if (check.inconclusive) {
+      inconclusiveCount++;
+      console.log(`  SKIP [${type}] ${cam.name} — ${check.error || "inconclusive"}`);
+      await sleep(150);
+      continue;
+    }
 
     if (check.ok) {
       results.working.push(cam);
@@ -916,7 +1033,7 @@ async function main() {
     `\n[cam-health] Done. ${results.working.length}/${cams.length} cams healthy.`
   );
   console.log(
-    `[cam-health] ${disabledCount} disabled this run, ${recoveredCount} recovered, ${tlsCount} failing TLS, ${offSeasonDark} off-season with no stream (not counted)`
+    `[cam-health] ${disabledCount} disabled this run, ${recoveredCount} recovered, ${tlsCount} failing TLS, ${offSeasonDark} off-season with no stream (not counted), ${inconclusiveCount} inconclusive`
   );
   console.log(
     `[cam-health] Dead by rule: ${reasons.youtubeDead} YouTube stream ended/unavailable, ${reasons.staleImage} image frame older than ${IMAGE_STALE_DAYS} days, ${reasons.notImage} image URL not serving an image; ${reasons.livenessUnknown} YouTube liveness unknown (HTTP status only)`

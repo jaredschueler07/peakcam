@@ -16,6 +16,7 @@ import { headlineRating } from "@/lib/headline-rating";
 import { toHeadlineScore } from "@/lib/headline-score-rows";
 import { cameraPreview } from "@/lib/cam-preview";
 import { camLive } from "@/lib/cam-health";
+import { bigWhiteSourceUrl } from "@/lib/cam-url";
 import { camDisplayName } from "@/lib/cam-name";
 import { conditionsNarrative, publishablePctOfNormal, reportPctOfNormalStatus, reportRatingBasis } from "@/lib/resort-copy";
 import type { ResortOpening } from "@/lib/openings";
@@ -310,7 +311,7 @@ export { camLive };
 
 function camSourceUrl(cam: Cam): string | null {
   if (cam.embed_type === "youtube" && cam.youtube_id) return `https://www.youtube.com/watch?v=${cam.youtube_id}`;
-  return cam.embed_url ?? null;
+  return bigWhiteSourceUrl(cam) ?? cam.embed_url ?? null;
 }
 
 export function serializeCam(cam: Cam, resort: Pick<ResortWithData, "slug">, options: SerializeOptions = {}): CamPublic {

@@ -27,7 +27,10 @@ import {
   brownriceSnapshotUrl,
   brownriceVerdict,
   BROWNRICE_INVALID_NAME,
+  createBigWhiteLoader,
+  checkCamOnce,
 } from "./cam-health-check.mjs";
+import { BIG_WHITE_PAGE } from "../lib/big-white.mjs";
 // tsx hands a .ts module to an .mjs importer through CJS interop, so the named
 // export may sit on `default`.
 import * as mapUtils from "../lib/map-utils.ts";
@@ -760,4 +763,242 @@ test("seasonal probe failure clears live status without changing the count or sw
   assert.deepStrictEqual(withoutTimestamp(dark.body), { last_probe_ok: false });
   assert.strictEqual(computeProbePatch(cam(), true).body.last_probe_ok, true);
   assert.deepStrictEqual(withoutTimestamp(computeProbePatch(cam({ is_active: false }), false).body), {});
+});
+
+// ─── Big White rotating image filenames ─────────────────────────────────
+
+const BW_OLD_BF = "https://www.bigwhite.com/sites/default/files/blackforest_505.jpg";
+const BW_NEW_BF = "https://www.bigwhite.com/sites/default/files/blackforest_612.jpg";
+const BW_OLD_VILLAGE = "https://www.bigwhite.com/sites/default/files/village_101.jpg";
+const BW_NEW_VILLAGE = "https://www.bigwhite.com/sites/default/files/village_202.jpg";
+const bwHtml = (rows) => rows.map(([about, src]) => `<article class="webcam-panel" about="/mountain-conditions/webcams/${about}"><img src="${src}"></article>`).join("");
+const bwCam = (embed_url) => ({ id: "bw1", name: "BW", embed_type: "image", embed_url, is_active: true, auto_disabled: false, consecutive_failures: 1 });
+const staleDate = new Date(NOW.getTime() - (IMAGE_STALE_DAYS + 2) * 86_400_000).toUTCString();
+const freshDate = new Date(NOW.getTime() - 3_600_000).toUTCString();
+
+test("big-white: fetches BIG_WHITE_PAGE once per run with no redirects and probes rotated canonical JPEGs", async () => {
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    calls.push({ url, redirect: init.redirect, hasSignal: Boolean(init.signal) });
+    if (url === BIG_WHITE_PAGE) return new Response(bwHtml([["black-forest", BW_NEW_BF], ["village-centre", BW_NEW_VILLAGE]]), { status: 200, headers: { "content-type": "text/html", "last-modified": freshDate } });
+    return new Response(jpegBody(), { status: 200, headers: { "content-type": "image/jpeg", "last-modified": freshDate } });
+  };
+  const loadBigWhite = createBigWhiteLoader({ fetchImpl, timeoutMs: 2000, now: () => NOW });
+  const r1 = await checkCamOnce(bwCam(BW_OLD_BF), 2000, { fetchImpl, loadBigWhite, now: () => NOW });
+  const r2 = await checkCamOnce(bwCam(BW_OLD_VILLAGE), 2000, { fetchImpl, loadBigWhite, now: () => NOW });
+  const other = await checkCamOnce(bwCam("https://example.com/other.jpg"), 2000, { fetchImpl, loadBigWhite, now: () => NOW });
+  assert.strictEqual(r1.ok, true);
+  assert.strictEqual(r2.ok, true);
+  assert.strictEqual(other.ok, true);
+  assert.deepStrictEqual(calls, [
+    { url: BIG_WHITE_PAGE, redirect: "error", hasSignal: true },
+    { url: BW_NEW_BF, redirect: "error", hasSignal: true },
+    { url: BW_NEW_VILLAGE, redirect: "error", hasSignal: true },
+    { url: "https://example.com/other.jpg", redirect: "follow", hasSignal: true },
+  ]);
+});
+
+const BW_HTML_HEADERS = { "content-type": "text/html" };
+const bwListing = (body, headers = {}, status = 200) => new Response(body, { status, headers: { ...BW_HTML_HEADERS, ...headers } });
+
+test("big-white: enforces imageVerdict magic/Last-Modified and rejects redirects on the image probe", async () => {
+  for (const [label, imageResp, expected] of [
+    ["not image", () => new Response(HTML, { status: 200, headers: { "content-type": "text/html" } }), { ok: false, notImage: true, retryable: false }],
+    ["stale frame", () => new Response(jpegBody(), { status: 200, headers: { "content-type": "image/jpeg", "last-modified": staleDate } }), { ok: false, staleImage: true, retryable: false }],
+    ["redirect", () => new Response(null, { status: 302, headers: { location: "https://evil.example/x.jpg" } }), { ok: false, status: 302, retryable: false }],
+  ]) {
+    const fetchImpl = async (url) => url === BIG_WHITE_PAGE ? bwListing(bwHtml([["black-forest", BW_NEW_BF]])) : imageResp();
+    const res = await checkCamOnce(bwCam(BW_OLD_BF), 2000, { fetchImpl, now: () => NOW });
+    for (const [k, v] of Object.entries(expected)) assert.strictEqual(res[k], v, `${label}.${k}`);
+  }
+});
+
+test("big-white: listing requires HTTP 200, HTML media type, and <= 512 KiB body", async () => {
+  const validHtml = bwHtml([["black-forest", BW_NEW_BF]]);
+  for (const [label, contentType] of [
+    ["text/html", "text/html"],
+    ["TEXT/HTML charset", "TEXT/HTML; charset=UTF-8"],
+    ["xhtml", "application/xhtml+xml"],
+    ["XHTML charset", "Application/XHTML+XML; charset=iso-8859-1"],
+  ]) {
+    const fetchImpl = async (url) => url === BIG_WHITE_PAGE
+      ? new Response(validHtml, { status: 200, headers: { "content-type": contentType } })
+      : new Response(jpegBody(), { status: 200, headers: { "content-type": "image/jpeg", "last-modified": freshDate } });
+    const res = await checkCamOnce(bwCam(BW_OLD_BF), 2000, { fetchImpl, now: () => NOW });
+    assert.strictEqual(res.ok, true, label);
+  }
+  const exactLimitHtml = validHtml + " ".repeat(512 * 1024 - Buffer.byteLength(validHtml, "utf8"));
+  const exactRes = await checkCamOnce(bwCam(BW_OLD_BF), 2000, {
+    fetchImpl: async (url) => url === BIG_WHITE_PAGE
+      ? bwListing(exactLimitHtml)
+      : new Response(jpegBody(), { status: 200, headers: { "content-type": "image/jpeg", "last-modified": freshDate } }),
+    now: () => NOW,
+  });
+  assert.strictEqual(exactRes.ok, true, "exact 512 KiB listing");
+});
+
+test("big-white: unavailable, non-200, non-HTML, redirected, oversized, stale listing or missing key is inconclusive and never counts", async () => {
+  const bigStream = () => new Response(new ReadableStream({ start(c) { c.enqueue(new Uint8Array(512 * 1024 + 1)); c.close(); } }), { status: 200, headers: BW_HTML_HEADERS });
+  const nonHtmlCancelled = [];
+  const cases = [
+    ["http 503", async () => new Response("down", { status: 503, headers: BW_HTML_HEADERS })],
+    ["http 201", async () => bwListing(bwHtml([["black-forest", BW_NEW_BF]]), {}, 201)],
+    ["http 204", async () => new Response(null, { status: 204, headers: BW_HTML_HEADERS })],
+    ["http 206", async () => bwListing(bwHtml([["black-forest", BW_NEW_BF]]), {}, 206)],
+    ["missing content-type", async () => new Response(bwHtml([["black-forest", BW_NEW_BF]]), { status: 200 })],
+    ["json content-type", async () => new Response(new ReadableStream({ cancel() { nonHtmlCancelled.push("json"); } }), { status: 200, headers: { "content-type": "application/json" } })],
+    ["plain content-type", async () => new Response(bwHtml([["black-forest", BW_NEW_BF]]), { status: 200, headers: { "content-type": "text/plain; charset=utf-8" } })],
+    ["redirect", async () => new Response(null, { status: 302, headers: { location: "https://evil.example/" } })],
+    ["oversized", async () => bigStream()],
+    ["stale listing", async () => bwListing(bwHtml([["black-forest", BW_NEW_BF]]), { "last-modified": staleDate })],
+    ["missing key", async () => bwListing(bwHtml([["village-centre", BW_NEW_VILLAGE]]))],
+    ["network throw", async () => { throw new TypeError("fetch failed", { cause: nodeError("reset", "ECONNRESET") }); }],
+  ];
+  for (const [label, handler] of cases) {
+    const probed = [];
+    const fetchImpl = async (url) => { probed.push(url); return handler(url); };
+    const res = await checkCamOnce(bwCam(BW_OLD_BF), 2000, { fetchImpl, now: () => NOW });
+    assert.deepStrictEqual({ ok: res.ok, inconclusive: res.inconclusive, retryable: res.retryable, probed }, { ok: false, inconclusive: true, retryable: false, probed: [BIG_WHITE_PAGE] }, label);
+    assert.strictEqual(countsTowardDisable(res, 49.72, NOW), false, `${label} in season`);
+    assert.strictEqual(countsTowardDisable(res, -33.35, NOW), false, `${label} off season`);
+  }
+  assert.deepStrictEqual(nonHtmlCancelled, ["json"]);
+  const badProbed = [];
+  const bad = await checkCamOnce(bwCam(BW_OLD_BF), 2000, {
+    fetchImpl: async (url) => { badProbed.push(url); return new Response(jpegBody()); },
+    loadBigWhite: async () => ({ ok: true, frames: { blackforest: BW_NEW_VILLAGE } }),
+  });
+  assert.strictEqual(bad.inconclusive, true);
+  assert.deepStrictEqual(badProbed, []);
+});
+
+test("big-white: reads at most 16 image bytes across split chunks, cancels promptly, releases lock, and rejects absent stream", async () => {
+  const validListing = async () => ({ ok: true, frames: { blackforest: BW_NEW_BF } });
+  const splitChunks = [
+    Uint8Array.from([0xff, 0xd8]),
+    new Uint8Array(0),
+    Uint8Array.from([0xff, 0xe0, 0x00, 0x10]),
+    Uint8Array.from([0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07]),
+    new Uint8Array(1024 * 1024),
+  ];
+  let pulls = 0;
+  let cancelled = false;
+  const stream = new ReadableStream({
+    pull(controller) {
+      controller.enqueue(splitChunks[pulls++]);
+      if (pulls >= splitChunks.length) controller.close();
+    },
+    cancel() { cancelled = true; },
+  }, new CountQueuingStrategy({ highWaterMark: 0 }));
+  const okRes = await checkCamOnce(bwCam(BW_OLD_BF), 2000, {
+    loadBigWhite: validListing,
+    fetchImpl: async () => new Response(stream, { status: 200, headers: { "content-type": "image/jpeg", "last-modified": freshDate } }),
+    now: () => NOW,
+  });
+  assert.strictEqual(okRes.ok, true);
+  assert.strictEqual(pulls, 4, "must stop reading as soon as 16 bytes arrive");
+  assert.strictEqual(cancelled, true);
+  assert.strictEqual(stream.locked, false);
+
+  // Split HTML past byte 4 must still be caught as not_image.
+  let htmlPulls = 0;
+  let htmlCancelled = false;
+  const htmlChunks = [new TextEncoder().encode("   \n\t"), new TextEncoder().encode("<!DOCTYPE html><html>"), new Uint8Array(1024)];
+  const htmlStream = new ReadableStream({
+    pull(controller) {
+      controller.enqueue(htmlChunks[htmlPulls++]);
+      if (htmlPulls >= htmlChunks.length) controller.close();
+    },
+    cancel() { htmlCancelled = true; },
+  }, new CountQueuingStrategy({ highWaterMark: 0 }));
+  const htmlRes = await checkCamOnce(bwCam(BW_OLD_BF), 2000, {
+    loadBigWhite: validListing,
+    fetchImpl: async () => new Response(htmlStream, { status: 200, headers: { "content-type": "image/jpeg" } }),
+    now: () => NOW,
+  });
+  assert.strictEqual(htmlRes.ok, false);
+  assert.strictEqual(htmlRes.notImage, true);
+  assert.strictEqual(htmlPulls, 2);
+  assert.strictEqual(htmlCancelled, true);
+  assert.strictEqual(htmlStream.locked, false);
+
+  // Synthetic streams: lock is always released when cancel throws or read rejects.
+  let readCancelCalls = 0;
+  let readReleaseCalls = 0;
+  const failingReadResp = {
+    ok: true,
+    status: 200,
+    redirected: false,
+    type: "basic",
+    url: BW_NEW_BF,
+    headers: new Headers({ "content-type": "image/jpeg" }),
+    body: {
+      getReader: () => ({
+        read: async () => { throw new Error("boom"); },
+        cancel: async () => { readCancelCalls++; },
+        releaseLock: () => { readReleaseCalls++; },
+      }),
+    },
+  };
+  const failReadRes = await checkCamOnce(bwCam(BW_OLD_BF), 2000, {
+    loadBigWhite: validListing,
+    fetchImpl: async () => failingReadResp,
+    now: () => NOW,
+  });
+  assert.strictEqual(failReadRes.ok, false);
+  assert.strictEqual(readCancelCalls, 1);
+  assert.strictEqual(readReleaseCalls, 1);
+
+  let cancelCalls = 0;
+  let cancelReleaseCalls = 0;
+  const throwingCancelResp = {
+    ok: true,
+    status: 200,
+    redirected: false,
+    type: "basic",
+    url: BW_NEW_BF,
+    headers: new Headers({ "content-type": "image/jpeg", "last-modified": freshDate }),
+    body: {
+      getReader: () => ({
+        read: async () => ({ done: false, value: Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, ...new Array(20).fill(0)]) }),
+        cancel: () => { cancelCalls++; throw new Error("cancel boom"); },
+        releaseLock: () => { cancelReleaseCalls++; },
+      }),
+    },
+  };
+  const cancelRes = await checkCamOnce(bwCam(BW_OLD_BF), 2000, {
+    loadBigWhite: validListing,
+    fetchImpl: async () => throwingCancelResp,
+    now: () => NOW,
+  });
+  assert.strictEqual(cancelRes.ok, true);
+  assert.strictEqual(cancelCalls, 1);
+  assert.strictEqual(cancelReleaseCalls, 1);
+
+  // Absent body stream must never return ok: true.
+  const absentRes = await checkCamOnce(bwCam(BW_OLD_BF), 2000, {
+    loadBigWhite: validListing,
+    fetchImpl: async () => new Response(null, { status: 200, headers: { "content-type": "image/jpeg", "last-modified": freshDate } }),
+    now: () => NOW,
+  });
+  assert.strictEqual(absentRes.ok, false);
+  assert.strictEqual(absentRes.retryable, false);
+
+  // Non-ok image response cancels body without reading and preserves retryability.
+  let errPulls = 0;
+  let errCancelled = false;
+  const errStream = new ReadableStream({
+    pull() { errPulls++; },
+    cancel() { errCancelled = true; },
+  }, new CountQueuingStrategy({ highWaterMark: 0 }));
+  const errRes = await checkCamOnce(bwCam(BW_OLD_BF), 2000, {
+    loadBigWhite: validListing,
+    fetchImpl: async () => new Response(errStream, { status: 503, headers: { "content-type": "image/jpeg" } }),
+    now: () => NOW,
+  });
+  assert.strictEqual(errRes.ok, false);
+  assert.strictEqual(errRes.status, 503);
+  assert.strictEqual(errRes.retryable, undefined);
+  assert.strictEqual(errPulls, 0);
+  assert.strictEqual(errCancelled, true);
 });

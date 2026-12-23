@@ -15,6 +15,7 @@ Scheduled capture and sync jobs write to the database. Their credentials must st
 - Treat passing checks in `lib/cam-health.ts` as the last probe result, clearing live labels after failed still loads as newer evidence.
 - Retain prior valid stills after blank, dark, or failed captures in `scripts/cam-capture-stills.ts`, bounding archive retention.
 - Check public HTTPS destinations, DNS, TLS and each redirect in `lib/public-https.ts` and `scripts/camera-media.ts`. Keep credentials off redirects and constrain playlists in `lib/cam-status/brownrice.ts`.
+- For rotating Big White images, require the reviewed camera, matching panel and fixed HTTPS host in `lib/big-white.mjs` and `app/cam-frames/big-white/[camera]/route.ts`. If the listing is unavailable, `scripts/cam-health-check.mjs` must leave the last probe and failure count unchanged.
 - Cap response bytes, encodings, and timeouts, decoding media in the networkless sandbox in `scripts/media-sandbox.ts`.
 
 ## Weather and Snow
@@ -24,6 +25,7 @@ Scheduled capture and sync jobs write to the database. Their credentials must st
 - Keep resort ranges, station observations and modeled depths distinct through storage, APIs and display. Preserve measured zeroes and zero snowfall. Withhold nonpositive modeled base depths.
 - Apply the time checks in `lib/depth/public.ts` to the resort’s observation time. A later sync must never renew an old report. Reject readings over 36 hours old or more than 15 minutes ahead, malformed ranges and unsafe source links.
 - Retain prior valid records after partial failures, keep error payloads out of caches and bound retries. Check that a fresh source cannot mask another stalled feed in `lib/public-api/status.ts`.
+- Check the forecast issue time as well as the cache age in `lib/public-api/forecast-cache.ts`. A failed refresh must never extend an expired forecast.
 
 ## Reporting
 

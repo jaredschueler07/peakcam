@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { X, ChevronLeft, ChevronRight, ExternalLink, Camera } from "lucide-react";
 import type { Cam } from "@/lib/types";
-import { camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
+import { bigWhiteSourceUrl, camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
 import { CamEmbed } from "./CamEmbed";
 import { camDisplayName } from "@/lib/cam-name";
 
@@ -44,7 +44,7 @@ export function CamLightbox({ cams, initialIndex, resortSlug, resortName, resort
   const embed = camEmbedSrc(cam);
   const cameraUrl = cam.embed_type === "youtube" && embed
     ? `https://www.youtube.com/watch?v=${cam.youtube_id}`
-    : safeCamUrl(cam.embed_url);
+    : bigWhiteSourceUrl(cam) ?? safeCamUrl(cam.embed_url);
   const externalOnly = cam.embed_type === "link" || !embed || embed.startsWith("http:");
   return createPortal(
     <dialog ref={dialogRef} aria-label={`${resortName} webcams`}

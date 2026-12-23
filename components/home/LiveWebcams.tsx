@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import type { Cam } from "@/lib/types";
 import { camDisplayName, camElevationFt } from "@/lib/cam-name";
 import { CameraFrame } from "@/components/cam/CameraFrame";
-import { camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
+import { bigWhiteSourceUrl, camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
 import { openedCamBadge } from "@/lib/cam-health";
 import { trackCamPlayed } from "@/lib/posthog";
 
@@ -101,7 +101,7 @@ function WebcamTile({
   const showPoster = !posterFailed;
 
   const embedSrc = camEmbedSrc(cam);
-  const externalLink = safeCamUrl(cam.embed_url);
+  const externalLink = bigWhiteSourceUrl(cam) ?? safeCamUrl(cam.embed_url);
   const isImage = cam.embed_type === "image";
   // "Live" needs a player that passed its last health check; an operator's
   // still is labelled "Still" (lib/cam-health.ts). Opening a tile proves nothing.

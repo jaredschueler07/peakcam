@@ -1,6 +1,7 @@
 import type { Cam } from "./types";
 import roundshot from "../scripts/data/camera-previews/roundshot.json";
 import { camLive } from "./cam-health";
+import { bigWhiteFrameUrl } from "./cam-url";
 
 function webUrl(value: string | null): boolean {
   if (!value) return false;
@@ -77,7 +78,9 @@ export function providerStill(cam: Cam): CameraPreview | null {
 
 function providerStillSource(cam: Cam): CameraPreview | null {
   const p = (src: string, label: string): CameraPreview => ({ cam, src, label, capturedAt: null });
-  if (cam.embed_type === "image" && cam.embed_url?.startsWith("https://")) return p(cam.embed_url, "Camera still");
+  if (cam.embed_type === "image" && cam.embed_url?.startsWith("https://")) {
+    return p(bigWhiteFrameUrl(cam.embed_url) ?? cam.embed_url, "Camera still");
+  }
   if (cam.embed_type === "youtube") {
     return /^[\w-]{11}$/.test(cam.youtube_id ?? "") ? p(`https://i.ytimg.com/vi/${cam.youtube_id}/hqdefault.jpg`, "Stream preview") : null;
   }
