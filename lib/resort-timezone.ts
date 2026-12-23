@@ -13,8 +13,10 @@ export interface TimeZoneResort {
   state: string;
   country: string;
   lng: number;
-  /** Needed to split Idaho; optional so older callers still compile. */
+  /** Needed to split Idaho and BC; optional so older callers still compile. */
   lat?: number | null;
+  /** Optional explicit resort slug for BC permanent-MDT matches when lat is absent. */
+  slug?: string | null;
 }
 
 const BY_STATE: Record<string, string> = {
@@ -53,7 +55,6 @@ const BY_STATE: Record<string, string> = {
   NC: "America/New_York",
   IN: "America/Indiana/Indianapolis",
   // Canada
-  BC: "America/Vancouver",
   AB: "America/Edmonton",
   ON: "America/Toronto",
   QC: "America/Toronto",
@@ -82,6 +83,30 @@ const IDAHO_PACIFIC_WEST_OF_LNG = -115.5;
 /** South Dakota west of -100.5 longitude (Terry Peak / Black Hills) is Mountain; the rest is Central. */
 const SD_MOUNTAIN_WEST_OF_LNG = -100.5;
 
+/**
+ * BC communities that adopted permanent Mountain Daylight Time (UTC-6,
+ * matching America/Edmonton in updated tzdata); the rest of BC stays on
+ * America/Vancouver:
+ * - RDEK (Fernie, Kimberley, Panorama, Aug 14): https://engage.rdek.bc.ca/timechange
+ * - Town of Golden / Kicking Horse (Sep 22, overriding earlier vote): https://www.golden.ca/town-hall/news-notices/council-reconsiders-supports-permanent-mountain-daylight-time-utc-6-golden
+ */
+const BC_MOUNTAIN_SLUGS = new Set(["fernie", "kicking-horse", "kimberley", "panorama"]);
+
+const BC_MOUNTAIN_BOXES: readonly { minLat: number; maxLat: number; minLng: number; maxLng: number }[] = [
+  // East Kootenay / RDEK: Fernie, Kimberley, Panorama (excludes Creston and West Kootenay / Whitewater).
+  { minLat: 49.2, maxLat: 50.8, minLng: -116.45, maxLng: -114.4 },
+  // Golden / Kicking Horse (excludes Revelstoke, Rogers Pass, and lower-latitude resorts at this longitude).
+  { minLat: 51.1, maxLat: 51.5, minLng: -117.25, maxLng: -116.7 },
+];
+
+function isBcMountainResort(resort: TimeZoneResort): boolean {
+  const slug = resort.slug?.trim();
+  if (slug && BC_MOUNTAIN_SLUGS.has(slug)) return true;
+  const { lat, lng } = resort;
+  if (lat == null || !Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  return BC_MOUNTAIN_BOXES.some((b) => lat >= b.minLat && lat <= b.maxLat && lng >= b.minLng && lng <= b.maxLng);
+}
+
 /** A longitude-only fallback for a code the table does not know. */
 function byLongitude(lng: number): string {
   if (lng < -114) return "America/Los_Angeles";
@@ -97,21 +122,40 @@ export function resortTimeZone(resort: TimeZoneResort): string {
     return pacific ? "America/Los_Angeles" : "America/Denver";
   }
   if (state === "SD") return resort.lng < SD_MOUNTAIN_WEST_OF_LNG ? "America/Denver" : "America/Chicago";
+  if (state === "BC") return isBcMountainResort(resort) ? "America/Edmonton" : "America/Vancouver";
   if (BY_STATE[state]) return BY_STATE[state];
   if (BY_COUNTRY[resort.country]) return BY_COUNTRY[resort.country];
   return byLongitude(resort.lng);
+}
+
+const VANCOUVER_FIXED_FROM_MS = Date.UTC(2026, 2, 8, 10); // 2026-03-08T10:00:00Z
+const EDMONTON_FIXED_FROM_MS = Date.UTC(2026, 2, 8, 9); // 2026-03-08T09:00:00Z
+
+/**
+ * Browsers and jobs with older time zone data still turn clocks back in November.
+ * IANA Etc/GMT names use a reversed sign, so Etc/GMT+7 means UTC−7.
+ * Permanent offsets: BC https://news.gov.bc.ca/releases/2026AG0013-000209
+ * and AB https://www.alberta.ca/albertas-new-time-system-abt.
+ * Public IANA names from resortTimeZone stay untouched.
+ */
+export function resortClockZone(instant: Date, timeZone: string): string {
+  const ms = instant.getTime();
+  if (timeZone === "America/Vancouver" && ms >= VANCOUVER_FIXED_FROM_MS) return "Etc/GMT+7";
+  if (timeZone === "America/Edmonton" && ms >= EDMONTON_FIXED_FROM_MS) return "Etc/GMT+6";
+  return timeZone;
 }
 
 const DAY_FORMATS = new Map<string, Intl.DateTimeFormat>();
 
 /** The YYYY-MM-DD calendar day of `instant` in `timeZone`. */
 export function localDay(instant: Date, timeZone: string): string {
-  let fmt = DAY_FORMATS.get(timeZone);
+  const zone = resortClockZone(instant, timeZone);
+  let fmt = DAY_FORMATS.get(zone);
   if (!fmt) {
     // en-CA prints YYYY-MM-DD; the parts are reassembled by type anyway so the
     // output never depends on the locale's separator.
-    fmt = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
-    DAY_FORMATS.set(timeZone, fmt);
+    fmt = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" });
+    DAY_FORMATS.set(zone, fmt);
   }
   const parts = fmt.formatToParts(instant);
   const part = (type: Intl.DateTimeFormatPart["type"]) => parts.find((p) => p.type === type)?.value ?? "";

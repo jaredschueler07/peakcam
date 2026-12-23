@@ -38,7 +38,7 @@
 // early-morning plan flag alone is not carried).
 // ─────────────────────────────────────────────────────────────
 
-import { localDay } from "./resort-timezone";
+import { localDay, resortClockZone } from "./resort-timezone";
 
 /** A reading that says lifts are open is believed only from this local hour: no lift turns before it, and some feeds flag the day's plan as "open" from 06:00. */
 export const FIRST_CHAIR_HOUR = 8;
@@ -85,13 +85,15 @@ export interface OperatorDay {
 }
 
 const HOUR_FORMATS = new Map<string, Intl.DateTimeFormat>();
+const CLOCK_FORMATS = new Map<string, Intl.DateTimeFormat>();
 
 /** The 0–23 clock hour of `instant` in `timeZone`. */
 export function localHour(instant: Date, timeZone: string): number {
-  let fmt = HOUR_FORMATS.get(timeZone);
+  const zone = resortClockZone(instant, timeZone);
+  let fmt = HOUR_FORMATS.get(zone);
   if (!fmt) {
-    fmt = new Intl.DateTimeFormat("en-US", { timeZone, hour: "2-digit", hourCycle: "h23" });
-    HOUR_FORMATS.set(timeZone, fmt);
+    fmt = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "2-digit", hourCycle: "h23" });
+    HOUR_FORMATS.set(zone, fmt);
   }
   const hour = Number(fmt.formatToParts(instant).find((p) => p.type === "hour")?.value);
   return Number.isFinite(hour) ? hour % 24 : 0;
@@ -99,7 +101,13 @@ export function localHour(instant: Date, timeZone: string): number {
 
 /** "15:05" in `timeZone`, for reason strings. */
 export function localClock(instant: Date, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(instant);
+  const zone = resortClockZone(instant, timeZone);
+  let fmt = CLOCK_FORMATS.get(zone);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    CLOCK_FORMATS.set(zone, fmt);
+  }
+  const parts = fmt.formatToParts(instant);
   const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "00";
   return `${String(Number(part("hour")) % 24).padStart(2, "0")}:${part("minute")}`;
 }

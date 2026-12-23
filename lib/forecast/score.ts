@@ -17,6 +17,7 @@
 // to match forecast_daily.snowfall_cm.
 // ─────────────────────────────────────────────────────────────
 
+import { localDay } from "../resort-timezone";
 import { median } from "./blend";
 import { BLEND_MODEL_ID } from "./open-meteo-models";
 import type { StoredRun } from "./store";
@@ -129,12 +130,7 @@ function utcDay(iso: string): string {
 function issueDay(iso: string, timeZone?: string): string {
   if (!timeZone) return utcDay(iso);
   try {
-    return new Intl.DateTimeFormat("en-CA", {
-      timeZone,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-    }).format(new Date(iso));
+    return localDay(new Date(iso), timeZone);
   } catch {
     return utcDay(iso);
   }

@@ -9,6 +9,7 @@
 import { formatOfficialDepth, publicSnowReport, type OfficialDepth } from "@/lib/depth/public";
 import { reportObservedDate } from "@/lib/provenance";
 import type { StationInfo } from "@/lib/quotable";
+import { resortClockZone } from "@/lib/resort-timezone";
 import { formatFeet } from "@/lib/resort-profile";
 import type { SnowReport, SnowReportSource } from "@/lib/types";
 
@@ -51,10 +52,11 @@ export function formatIsoDayUtc(isoDay: string): string {
 export function formatDateTimeInZone(iso: string | Date, timeZone: string): string {
   const d = iso instanceof Date ? iso : new Date(iso);
   if (Number.isNaN(d.getTime())) return typeof iso === "string" ? iso : "";
-  let fmt = DATE_TIME_FORMATS.get(timeZone);
+  const formatZone = resortClockZone(d, timeZone);
+  let fmt = DATE_TIME_FORMATS.get(formatZone);
   if (!fmt) {
     fmt = new Intl.DateTimeFormat("en-US", {
-      timeZone,
+      timeZone: formatZone,
       month: "short",
       day: "numeric",
       hour: "numeric",
@@ -62,11 +64,11 @@ export function formatDateTimeInZone(iso: string | Date, timeZone: string): stri
       hour12: true,
       timeZoneName: "short",
     });
-    DATE_TIME_FORMATS.set(timeZone, fmt);
+    DATE_TIME_FORMATS.set(formatZone, fmt);
   }
   const parts = fmt.formatToParts(d);
   const part = (type: Intl.DateTimeFormatPart["type"]) => parts.find((p) => p.type === type)?.value ?? "";
-  const tz = part("timeZoneName");
+  const tz = formatZone === timeZone ? part("timeZoneName") : formatZone.replace("Etc/GMT+", "UTC−");
   return `${part("month")} ${part("day")}, ${part("hour")}:${part("minute")} ${part("dayPeriod")}${tz ? ` ${tz}` : ""}`;
 }
 

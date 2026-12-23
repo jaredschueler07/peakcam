@@ -23,6 +23,7 @@ Scheduled capture and sync jobs write to the database. Their credentials must st
 ## Weather and Snow
 
 - Check unit metadata, civil dates, local UTC offsets, and model horizons in `lib/open-meteo.ts` and `lib/forecast/open-meteo-models.ts`, separating model estimates from station readings.
+- Check that local dates in `lib/resort-timezone.ts`, `lib/operator-day.ts` and `lib/forecast/score.ts` agree with the timestamps shown by `components/resort/SnowDepthDisplay.tsx` across time zone rule changes. Keep the original observation instant intact.
 - Require contiguous hourly window coverage anchored on one unique current local hour before aggregating totals.
 - Keep resort ranges, station observations and modeled depths distinct through storage, APIs and display. Preserve measured zeroes and zero snowfall. Withhold nonpositive modeled base depths.
 - Apply the time checks in `lib/depth/public.ts` to the resort’s observation time. A later sync must never renew an old report. Reject readings over 36 hours old or more than 15 minutes ahead, malformed ranges and unsafe source links.
