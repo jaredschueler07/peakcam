@@ -4,9 +4,9 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 // Regression guard for the per-render resort lookup memo (Dec 2026 invocation
-// spike review). Each resort page calls getResortBySlug from generateMetadata
-// and again from the page body; React cache() makes that one set of reads per
-// regeneration. These tests read source, so they run offline with no database.
+// spike review). Four resort pages share getResortBySlug across generateMetadata
+// and the page body; /webcams shares a React cache(getAllResorts) helper
+// (getWebcamsResort). These tests read source and run offline with no database.
 
 function stripComments(code: string): string {
   return code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
@@ -35,13 +35,25 @@ test("resort pages that look the resort up twice use the shared memoized lookup"
     const calls = stripComments(readFileSync(f, "utf8")).match(/\bgetResortBySlug\(/g) ?? [];
     return calls.length >= 2;
   });
-  // overview, history, snow-forecast, snow-report, webcams (Dec 2026).
-  assert.ok(twice.length >= 5, `expected the five two-call resort pages, found ${twice.length}`);
+  // overview, history, snow-forecast, snow-report (webcams uses getWebcamsResort).
+  const expected = ["history/page.tsx", "page.tsx", "snow-forecast/page.tsx", "snow-report/page.tsx"].map((p) => join("app/resorts/[slug]", p));
+  assert.deepEqual(twice.sort(), expected);
   for (const f of twice) {
     const code = stripComments(readFileSync(f, "utf8"));
     assert.match(code, /import\s*\{[^}]*\bgetResortBySlug\b[^}]*\}\s*from\s*"@\/lib\/supabase"/, `${f} must import getResortBySlug from @/lib/supabase`);
     assert.doesNotMatch(code, /function getResortBySlug\b/, `${f} must not define its own lookup`);
   }
+});
+
+test("webcams page memoizes getAllResorts via React cache() in metadata and body", () => {
+  const code = stripComments(readFileSync("app/resorts/[slug]/webcams/page.tsx", "utf8"));
+  assert.match(code, /import\s*\{\s*cache\s*\}\s*from\s*"react"/);
+  assert.match(code, /import\s*\{[^}]*\bgetAllResorts\b[^}]*\}\s*from\s*"@\/lib\/supabase"/);
+  assert.match(code, /const getWebcamsResort = cache\(async \([^)]*\) => \{[^}]*\bgetAllResorts\(\)[^}]*\}\);/);
+  const [, meta = "", body = ""] = code.match(/export async function generateMetadata\b([\s\S]*?)export default async function\b([\s\S]*)/) ?? [];
+  assert.match(meta, /\bgetWebcamsResort\(/);
+  assert.match(body, /\bgetWebcamsResort\(/);
+  assert.doesNotMatch(code, /\bgetResortBySlug\b/);
 });
 
 test("freshness is unchanged: resort HTML pages keep hourly ISR and alternates keep 15 minutes", () => {

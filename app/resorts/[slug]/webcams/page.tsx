@@ -1,8 +1,9 @@
+import { cache } from "react";
 import { serializeJsonLd } from "@/lib/json-ld";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getAllResortSlugs, getResortBySlug, getResortCamTimelines, getResortTimelapses } from "@/lib/supabase";
+import { getAllResorts, getAllResortSlugs, getResortCamTimelines, getResortTimelapses } from "@/lib/supabase";
 import { clipDurationSeconds, pickResortTimelapse } from "@/lib/cam-timelapse";
 import { camHealthSummary, camLive } from "@/lib/cam-health";
 import { formatMountainTime } from "@/lib/quotable";
@@ -26,13 +27,24 @@ export async function generateStaticParams() {
   return slugs.map((slug) => ({ slug }));
 }
 
-function activeCams<T extends { is_active: boolean; auto_disabled: boolean }>(cams: T[]): T[] {
-  return cams.filter((c) => c.is_active && !c.auto_disabled);
+// Same tagged catalog source as /resorts/[slug]/webcams/index.md so
+// invalidating `peakcam-resort-catalog` refreshes both HTML and markdown.
+// React cache() shares the lookup between generateMetadata and the page body
+// for one render without adding a new cache layer.
+const getWebcamsResort = cache(async (slug: string) => {
+  const resorts = await getAllResorts();
+  return resorts.find((r) => r.is_active && r.slug === slug) ?? null;
+});
+
+function activeCams<T extends { id: string; name: string; is_active: boolean; auto_disabled: boolean }>(cams: readonly T[]): T[] {
+  return cams
+    .filter((c) => c.is_active && !c.auto_disabled)
+    .sort((a, b) => a.name.localeCompare(b.name, "en") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const resort = await getResortBySlug(slug);
+  const resort = await getWebcamsResort(slug);
   if (!resort) return {};
   const cams = activeCams(resort.cams);
   const pageUrl = resortTabUrl(slug, "webcams");
@@ -59,7 +71,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function ResortWebcamsPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const resort = await getResortBySlug(slug);
+  const resort = await getWebcamsResort(slug);
   if (!resort) return notFound();
 
   const cams = activeCams(resort.cams);
