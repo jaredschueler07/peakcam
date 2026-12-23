@@ -211,6 +211,8 @@ const nextConfig: NextConfig = {
     remotePatterns: [],
   },
   experimental: {
+    // Limit simultaneous cold requests to the National Weather Service per build worker.
+    staticGenerationMaxConcurrency: 3,
     // Max attempts per page during the static export (default 1). The build
     // prerenders ~148 resort pages against live Supabase behind an 8s fetch
     // abort (lib/supabase.ts), and generateStaticParams deliberately fails

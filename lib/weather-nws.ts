@@ -13,6 +13,9 @@ export const NWS_MAX_BYTES = 2_000_000;
 /** Slightly above 5s NWS_TIMEOUT_MS to absorb api.weather.gov's 5–6.5s tail without retrying. */
 export const NWS_ATTEMPT_TIMEOUT_MS = Math.max(NWS_TIMEOUT_MS, 6_500);
 export const NWS_TOTAL_TIMEOUT_MS = 10_000;
+/** A cold build can wait for two full attempts and up to 450 ms of backoff. */
+export const NWS_BUILD_ATTEMPT_TIMEOUT_MS = 9_000;
+export const NWS_BUILD_TOTAL_TIMEOUT_MS = 18_500;
 export const NWS_MIN_RETRY_TIMEOUT_MS = 1_500;
 export const NWS_MAX_ATTEMPTS = 2;
 export const NWS_BACKOFF_BASE_MS = 300;
@@ -47,7 +50,12 @@ export class NwsRequestError extends Error {
 
 export interface NwsResponse { status: number; text: string; }
 export type NwsRequestFn = (url: URL, options: { signal: AbortSignal; headers: Record<string, string>; maxBytes: number }) => Promise<NwsResponse>;
-export interface NwsClientOptions { request?: NwsRequestFn; now?: () => number; sleep?: (ms: number) => Promise<void>; random?: () => number; }
+export interface NwsClientOptions { request?: NwsRequestFn; now?: () => number; sleep?: (ms: number) => Promise<void>; random?: () => number; isBuild?: boolean; }
+
+/** An explicit Next runtime phase takes precedence over the npm build script. */
+export function isNwsBuildEnv(env: Readonly<Record<string, string | undefined>>): boolean {
+  return env.NEXT_PHASE === "phase-production-build" || (!env.NEXT_PHASE && env.npm_lifecycle_event === "build");
+}
 
 export function classifyNwsEndpoint(href: string): NwsEndpointKind {
   try {
@@ -116,14 +124,16 @@ export function createNwsClient(options: NwsClientOptions = {}): { load: (href: 
   const now = options.now ?? Date.now;
   const sleep = options.sleep ?? defaultSleep;
   const random = options.random ?? Math.random;
+  const attemptTimeoutMs = options.isBuild ? NWS_BUILD_ATTEMPT_TIMEOUT_MS : NWS_ATTEMPT_TIMEOUT_MS;
+  const totalTimeoutMs = options.isBuild ? NWS_BUILD_TOTAL_TIMEOUT_MS : NWS_TOTAL_TIMEOUT_MS;
   const sharedLoad = keyedSingleFlight(async (url: URL): Promise<unknown> => {
     const endpoint = classifyNwsEndpoint(url.href);
     const startedAt = now();
-    const deadline = startedAt + NWS_TOTAL_TIMEOUT_MS;
+    const deadline = startedAt + totalTimeoutMs;
     for (let attempt = 1; ; attempt += 1) {
       const remaining = deadline - now();
       if (remaining <= 0) throw makeError(endpoint, "timeout", null, attempt - 1, Math.max(0, now() - startedAt), false);
-      const signal = AbortSignal.timeout(Math.min(NWS_ATTEMPT_TIMEOUT_MS, remaining));
+      const signal = AbortSignal.timeout(Math.min(attemptTimeoutMs, remaining));
       let res: NwsResponse | undefined;
       let failure: { kind: NwsFailureKind; status: number | null; retryable: boolean; cause?: unknown } | null = null;
       try {

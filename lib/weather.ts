@@ -14,6 +14,7 @@ import {
   NWS_POINTS_REVALIDATE_SECONDS,
   createNwsClient,
   formatNwsError,
+  isNwsBuildEnv,
   parseNwsUrl,
 } from "./weather-nws";
 
@@ -90,7 +91,9 @@ interface NWSPeriod {
   probabilityOfPrecipitation?: { value: number | null };
 }
 
-const nwsClient = createNwsClient();
+// Pass the build timeout budget explicitly so standalone callers and runtime
+// requests stay on the 6.5s / 10s caps.
+const nwsClient = createNwsClient({ isBuild: isNwsBuildEnv(process.env) });
 
 // The socket-level transport bypasses Next's fetch cache. Keep 24h reuse for
 // static /points lookups and hourly reuse for forecast/hourly/grid across ISR

@@ -2,11 +2,13 @@ import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { unstable_cache as UnstableCache } from "next/cache";
+import nextConfig from "../next.config";
 import { NWS_USER_AGENT } from "./nws-config";
 import {
-  NWS_ATTEMPT_TIMEOUT_MS, NWS_BACKOFF_BASE_MS, NWS_FORECAST_REVALIDATE_SECONDS, NWS_MAX_BYTES,
-  NWS_POINTS_REVALIDATE_SECONDS, NWS_TOTAL_TIMEOUT_MS, NwsRequestError, createNwsClient,
-  formatNwsError, parseNwsUrl, type NwsRequestFn,
+  NWS_ATTEMPT_TIMEOUT_MS, NWS_BACKOFF_BASE_MS, NWS_BUILD_ATTEMPT_TIMEOUT_MS,
+  NWS_BUILD_TOTAL_TIMEOUT_MS, NWS_FORECAST_REVALIDATE_SECONDS, NWS_MAX_ATTEMPTS,
+  NWS_MAX_BYTES, NWS_POINTS_REVALIDATE_SECONDS, NWS_TOTAL_TIMEOUT_MS, NwsRequestError,
+  createNwsClient, formatNwsError, isNwsBuildEnv, parseNwsUrl, type NwsRequestFn,
 } from "./weather-nws";
 
 let unstable_cache: typeof UnstableCache;
@@ -152,4 +154,64 @@ test("single-flight dedupes overlapping loads; unstable_cache keeps stale entrie
   } finally {
     if (prev === undefined) delete g.__incrementalCache; else g.__incrementalCache = prev;
   }
+});
+
+test("cold builds have time for a full weather retry without extending the runtime budget", async (t) => {
+  assert.equal(NWS_ATTEMPT_TIMEOUT_MS, 6_500);
+  assert.equal(NWS_TOTAL_TIMEOUT_MS, 10_000);
+  assert.equal(NWS_BUILD_ATTEMPT_TIMEOUT_MS, 9_000);
+  assert.equal(NWS_BUILD_TOTAL_TIMEOUT_MS, 18_500);
+  assert.equal(NWS_MAX_ATTEMPTS, 2);
+
+  assert.equal(isNwsBuildEnv({ NEXT_PHASE: "phase-production-build" }), true);
+  assert.equal(isNwsBuildEnv({ npm_lifecycle_event: "build" }), true);
+  assert.equal(isNwsBuildEnv({ NEXT_PHASE: "phase-production-server", npm_lifecycle_event: "build" }), false);
+  assert.equal(isNwsBuildEnv({ NEXT_PHASE: "phase-development-server", npm_lifecycle_event: "build" }), false);
+  assert.equal(isNwsBuildEnv({ NEXT_PHASE: "phase-production-server" }), false);
+  assert.equal(isNwsBuildEnv({ npm_lifecycle_event: "start" }), false);
+  assert.equal(isNwsBuildEnv({ npm_lifecycle_event: "test" }), false);
+  assert.equal(isNwsBuildEnv({}), false);
+
+  const timeouts: number[] = [];
+  const origTimeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, "timeout", (ms: number) => { timeouts.push(ms); return origTimeout(ms); });
+
+  const buildClock = makeClock();
+  let buildCalls = 0;
+  const buildClient = createNwsClient({
+    isBuild: true,
+    request: async () => {
+      buildCalls += 1;
+      if (buildCalls === 1) { buildClock.advance(NWS_BUILD_ATTEMPT_TIMEOUT_MS); throw timeoutErr("attempt 1 timeout"); }
+      if (buildCalls === 2) { buildClock.advance(500); return okJson({ recovered: true }); }
+      if (buildCalls === 3 || buildCalls === 4) { buildClock.advance(NWS_BUILD_ATTEMPT_TIMEOUT_MS); throw timeoutErr("stalled"); }
+      return { status: 429, text: "" };
+    },
+    now: buildClock.now, sleep: buildClock.sleep, random: () => 1,
+  });
+  assert.deepEqual(await buildClient.load(HOURLY_URL), { recovered: true });
+  assert.deepEqual(buildClock.sleeps, [450]);
+  assert.deepEqual(timeouts, [9_000, 9_000]);
+
+  timeouts.length = 0;
+  buildClock.sleeps.length = 0;
+  await assert.rejects(buildClient.load(FORECAST_URL), (err: unknown) => {
+    assert.ok(err instanceof NwsRequestError && err.kind === "timeout" && err.attempts === 2);
+    assert.equal(err.durationMs, 18_450);
+    assert.ok(err.durationMs <= NWS_BUILD_TOTAL_TIMEOUT_MS);
+    return true;
+  });
+  assert.deepEqual(timeouts, [9_000, 9_000]);
+  assert.deepEqual(buildClock.sleeps, [450]);
+
+  buildClock.sleeps.length = 0;
+  await assert.rejects(buildClient.load(POINTS_URL), (err: unknown) =>
+    err instanceof NwsRequestError && err.kind === "rate_limit" && err.attempts === 1);
+  assert.deepEqual(buildClock.sleeps, []);
+  assert.equal(buildCalls, 5);
+});
+
+test("next.config caps static generation concurrency per worker while keeping retry count", () => {
+  assert.equal(nextConfig.experimental?.staticGenerationMaxConcurrency, 3);
+  assert.equal(nextConfig.experimental?.staticGenerationRetryCount, 3);
 });
