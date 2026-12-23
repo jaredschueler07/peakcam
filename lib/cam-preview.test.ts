@@ -156,3 +156,8 @@ test("the resort page's VideoObject thumbnails, YouTube and iframe, both fall ba
   ]);
   assert.doesNotMatch(page, /thumbnailUrl: `https:\/\/img\.youtube\.com/, "no YouTube thumbnail is emitted without the health rule");
 });
+
+test("the bare IPCamLive player publishes its own snapshot", () => {
+  const player = cam({embed_type:"iframe",embed_url:"https://ipcamlive.com/player/player.php?alias=pow&autoplay=1"});
+  assert.equal(providerStill(player)?.src,"https://ipcamlive.com/player/snapshot.php?alias=pow");
+});

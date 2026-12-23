@@ -27,7 +27,7 @@
  *     (not near-uniform, not near-black). A cam that is offline or dark now
  *     keeps its last good still; the archive simply has a gap.
  *   - Nothing provider-specific is persisted except the method name; signed
- *     stream URLs stay in the log.
+ *     stream URLs are used only for the current capture.
  *   - Latest-frame objects older than RETENTION_DAYS are deleted per cam so
  *     the <camId>/ prefix stays bounded; the archive/ prefix is pruned by row.
  *   - Cadence: the job runs every 15 min (900 s) for the archive. A cam that
@@ -37,12 +37,13 @@
  *     per cam, one prune query set (expired rows, limit 1000, plus the
  *     thinning band behind the 48 h edge, PRUNE_LOOKBACK_DAYS deep).
  *
- * Usage: npx tsx scripts/cam-capture-stills.ts [--dry-run] [--only <slug|cam-id>] [--concurrency 4]
+ * Usage: npx tsx scripts/cam-capture-stills.ts [--dry-run] [--only <slug|cam-id>[,...]] [--concurrency 4]
  *        [--no-archive] [--force-latest] [--prune-lookback-days N] [--prune-only]
  * Needs: Docker and a pinned PEAKCAM_MEDIA_IMAGE, .env.local with NEXT_PUBLIC_SUPABASE_URL and
  * SUPABASE_SERVICE_ROLE_KEY. Scheduled via com.peakcam.cam-stills.plist every
  * 15 min (StartInterval 900, see docs/cams/still-archive-policy.md).
  */
+import { providerImage, snapshotRedirect } from "./camera-media.js";
 import cameraOrigins from "../lib/cam-frame-origins.json";
 import mediaOrigins from "./data/camera-previews/media-origins.json";
 import { publicHttps } from "../lib/public-https.js";
@@ -77,7 +78,8 @@ const sb = supabaseHeaders(SERVICE_KEY ?? "");
 
 const args = process.argv.slice(2);
 const DRY = args.includes("--dry-run");
-const ONLY = args.includes("--only") ? args[args.indexOf("--only") + 1] : null;
+const ONLY = args.includes("--only") ? new Set((args[args.indexOf("--only") + 1] ?? "").split(",")) : null;
+if (ONLY?.has("")) throw new Error("--only requires camera IDs or resort slugs");
 const CONCURRENCY = Number(args.includes("--concurrency") ? args[args.indexOf("--concurrency") + 1] : 4) || 4;
 const NO_ARCHIVE = args.includes("--no-archive");
 /** Capture latest-only cams even when their still is fresher than LATEST_INTERVAL_MS. */
@@ -170,21 +172,35 @@ type Capture = { file: string; source: string } | { error: string; source: strin
 const reviewedOrigins = new Set([...cameraOrigins, ...mediaOrigins]);
 export function approvedMedia(target: URL): boolean {
   if (target.protocol !== "https:" || target.username || target.password) return false;
-  if (reviewedOrigins.has(target.origin)) return true;
+  if (reviewedOrigins.has(target.origin) || providerImage(target)) return true;
   if (target.origin === "https://storage.googleapis.com") return /^\/prism-cam-\d+\/[\w-]+\.jpg$/.test(target.pathname);
   if (target.origin === "https://s3-us-west-2.amazonaws.com") return /^\/skisilverstar\.webcams\/webcams\/[\w-]+\.jpg$/.test(target.pathname);
   return agencyImage("caltrans", target.href);
 }
-export async function get(url: string, opts: { referer?: string; redirect?: "manual"; maxBytes?: number } = {}) {
+export async function get(url: string, opts: { referer?: string; redirect?: "manual" | "snapshot"; maxBytes?: number } = {}) {
   const target = new URL(url);
   if (target.port && !["skicooper.com:8443", "tv.streamcasthd.com:3895"].includes(target.host)) throw new Error("Unsupported media port");
   if (!approvedMedia(target)) throw new Error("Unapproved media source");
-  const { status, type, data, location } = await publicHttps.bytes(target, {
-    headers: { "User-Agent": UA, ...(opts.referer ? { Referer: new URL(opts.referer).origin + "/" } : {}) },
-    signal: AbortSignal.timeout(20_000), maxBytes: opts.maxBytes ?? MAX_HTML_BYTES,
+  const signal = AbortSignal.timeout(20_000);
+  const maxBytes = opts.maxBytes ?? MAX_HTML_BYTES;
+  const headers: Record<string, string> = { "User-Agent": UA };
+  if (opts.referer) headers.Referer = new URL(opts.referer).origin + "/";
+  // Bryce publishes ~25 MB MPEG-TS segments. A bounded prefix contains the first keyframe.
+  if (target.origin === "https://stream.resortcams.com" && /^\/live\/bryceresort\.stream\/[\w.-]+\.ts$/.test(target.pathname)) {
+    headers.Range = "bytes=0-4194303";
+  }
+  let response = await publicHttps.bytes(target, {
+    headers,
+    signal, maxBytes,
   });
-  // Only two providers use Location as metadata. Never follow it.
-  if (status >= 300 && status < 400 && !opts.redirect) throw new Error("Media redirect blocked");
+  if (opts.redirect === "snapshot" && [301, 302].includes(response.status) && response.location) {
+    const next = new URL(response.location, target);
+    if (!snapshotRedirect(target, next)) throw new Error("Media redirect blocked");
+    response = await publicHttps.bytes(next, { headers: { "User-Agent": UA }, signal, maxBytes });
+  }
+  const { status, type, data, location } = response;
+  // Player metadata is read manually. No playlist, segment or second CDN redirect.
+  if (status >= 300 && status < 400 && opts.redirect !== "manual") throw new Error("Media redirect blocked");
   return new Response(status === 204 || status === 304 || status === 205 ? null : new Uint8Array(data), {
     status, headers: { "content-type": type, ...(location ? { location } : {}) },
   });
@@ -212,7 +228,7 @@ export const ogImage = (html: string) =>
   ?? html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image|twitter:image)["']/i)?.[1] ?? null;
 
 // ─── frame capture ───────────────────────────────────────────────────────
-export function ffmpegFrameArgs(input: string, out: string, format: "jpeg_pipe" | "png_pipe" | "mpegts"): string[] {
+export function ffmpegFrameArgs(input: string, out: string, format: "jpeg_pipe" | "png_pipe" | "mpegts" | "mov"): string[] {
   if (!path.isAbsolute(input) || !path.isAbsolute(out)) throw new Error("Local media required");
   return ["-y", "-loglevel", "error", "-nostdin", "-f", format, "-i", input, "-frames:v", "1", "-vf", `scale='min(${MAX_WIDTH},iw)':-2`, "-q:v", "4", out];
 }
@@ -226,7 +242,9 @@ async function decode(data: Buffer, out: string, format: Parameters<typeof ffmpe
 }
 
 async function downloadImage(url: string, out: string, referer?: string) {
-  const res = await get(url, { referer, maxBytes: MAX_IMAGE_BYTES });
+  // This legacy alias redirects through the canonical Webcam.io endpoint.
+  if (url === "https://assets1.webcam.io/w/9kAoxz/latest.jpg") url = "https://webcam.io/webcams/9kAoxz/latest.jpg";
+  const res = await get(url, { referer, redirect: "snapshot", maxBytes: MAX_IMAGE_BYTES });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const buf = Buffer.from(await res.arrayBuffer()); // Already bounded by publicHttps.bytes.
   if (buf.length < 2_000) throw new Error("Short image");
@@ -235,17 +253,41 @@ async function downloadImage(url: string, out: string, referer?: string) {
   throw new Error("Unsupported image format");
 }
 
-// Fetch a single MPEG-TS segment ourselves. FFmpeg never parses a manifest,
-// resolves nested URLs or obtains network access. Skip encrypted/fMP4 feeds.
+// Ski Cooper publishes independent, unencrypted fragmented MP4. Keep both
+// pieces in the same camera directory and session, with one shared byte cap.
+async function cooperFrame(playlist: URL, text: string, last: string, out: string) {
+  const maps = text.split(/\r?\n/).filter(line => line.startsWith("#EXT-X-MAP:"));
+  const init = maps[0]?.match(/^#EXT-X-MAP:URI="([a-zA-Z0-9]{12}_video1_init\.mp4\?session=[\w.-]+)"$/)?.[1];
+  const segment = last.match(/^([a-zA-Z0-9]{12})_video1_seg\d+\.mp4\?session=[\w.-]+$/);
+  if (playlist.origin !== "https://skicooper.com:8443" ||
+      !/^\/(?:ridge|stake|top_mtn)\/video1_stream\.m3u8$/.test(playlist.pathname) ||
+      maps.length !== 1 || !init || !segment || !init.startsWith(segment[1] + "_video1_") ||
+      [init, last].some(name => new URL(name, playlist).search !== playlist.search)) {
+    throw new Error("Unsupported playlist");
+  }
+  const part = async (file: string, maxBytes: number) => {
+    const res = await get(new URL(file, playlist).href, { maxBytes });
+    if (!res.ok) throw new Error("Fragment unavailable");
+    return Buffer.from(await res.arrayBuffer());
+  };
+  const header = await part(init, MAX_HTML_BYTES);
+  if (header.toString("ascii", 4, 8) !== "ftyp") throw new Error("Expected MP4 header");
+  const media = await part(last, MAX_IMAGE_BYTES - header.length);
+  if (!["moof", "styp"].includes(media.toString("ascii", 4, 8))) throw new Error("Expected MP4 fragment");
+  return decode(Buffer.concat([header, media]), out, "mov");
+}
+
+// FFmpeg receives only a local file. It never parses a manifest or obtains network access.
 export async function streamFrame(url: string, out: string, referer?: string) {
   let playlist = new URL(url);
   for (let depth = 0; depth < 2; depth++) {
     const res = await get(playlist.href, { referer });
-    if (!res.ok) throw new Error("Playlist unavailable");
+    if (!res.ok) throw new Error(`Playlist HTTP ${res.status}`);
     const text = (await res.text()).trim();
-    if (!text.startsWith("#EXTM3U") || /^#EXT-X-(KEY|MAP|BYTERANGE):/m.test(text)) throw new Error("Unsupported playlist");
+    if (!text.startsWith("#EXTM3U") || /^#EXT-X-(KEY|SESSION-KEY|BYTERANGE):/m.test(text)) throw new Error("Unsupported playlist");
     const items = text.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith("#"));
     if (!items.length) break;
+    if (/^#EXT-X-MAP:/m.test(text)) return cooperFrame(playlist, text, items.at(-1)!, out);
     if (/^#EXT-X-STREAM-INF:/m.test(text)) {
       playlist = new URL(items[0], playlist);
       continue;
@@ -261,16 +303,36 @@ export async function streamFrame(url: string, out: string, referer?: string) {
 
 /** Resolve a stream or poster for a player we know, then grab a frame. */
 async function capture(cam: CamRow, out: string): Promise<Capture> {
-  const url = cam.embed_url ?? ""; let host = ""; try { host = new URL(url).hostname; } catch { return { error: "bad url", source: "none" }; }
+  const url = cam.embed_url ?? "";
+  let player: URL;
+  try { player = new URL(url); } catch { return { error: "bad url", source: "none" }; }
+  const host = player.hostname;
   const viaStream = async (src: string, source: string, referer?: string): Promise<Capture> => { await streamFrame(src, out, referer); return { file: out, source }; };
   try {
+    if (player.origin === "https://watch.hdrelay.io" && player.pathname === "/player.html") {
+      const id = player.searchParams.get("cam");
+      if (!id || !/^cam_[\w-]{1,100}$/.test(id)) throw new Error("Invalid HD Relay camera");
+      await downloadImage(`https://watch.hdrelay.io/api/public/poster/${id}`, out);
+      return { file: out, source: "poster" };
+    }
     if (host === "api.wetmet.net") {
       const res = await get(url);
       if (!res.ok) { await res.body?.cancel().catch(() => {}); return { error: `wetmet HTTP ${res.status}`, source: "hls" }; }
       const html = await readTextCapped(res, { maxBytes: MAX_HTML_BYTES }); const v = html.match(/vurl\s*=\s*['"]([^'"]+)['"]/)?.[1];
+      if (v === "https://wms-prod-4.wetmet.net/vod/rolled.mp4") {
+        // The player also publishes a per-camera thumbnail. Never record the shared video.
+        const poster = html.match(/https:\/\/s3\.amazonaws\.com\/images\.repo\.mh\.wetmet\.net\/[\d-]+\/current_thumbnail\.jpg(?=["'])/)?.[0];
+        if (!poster) throw new Error("WetMet returned a placeholder");
+        await downloadImage(poster, out);
+        return { file: out, source: "poster" };
+      }
       return v ? await viaStream(v, "hls") : { error: "no vurl in frame.php", source: "hls" };
     }
-    if (host === "skicooper.com") return await viaStream(`https://skicooper.com:8443${new URL(url).pathname.replace(/\/$/, "")}/index.m3u8`, "hls");
+    if (host === "skicooper.com") {
+      const camera = player.pathname.match(/^\/(ridge|stake|top_mtn)\/?$/)?.[1];
+      if (!camera) throw new Error("Unknown Ski Cooper camera");
+      return await viaStream(`https://skicooper.com:8443/${camera}/index.m3u8?cookieCheck=1`, "hls");
+    }
     if (host === "tv.streamcasthd.com") {
       const res = await get(url);
       if (!res.ok) { await res.body?.cancel().catch(() => {}); return { error: `streamcasthd HTTP ${res.status}`, source: "hls" }; }
@@ -282,7 +344,8 @@ async function capture(cam: CamRow, out: string): Promise<Capture> {
       const tokRes = await get(`https://rtsp.me/api/embed/${id}/token`, { referer: ref });
       if (!tokRes.ok) { await tokRes.body?.cancel().catch(() => {}); return { error: `rtsp.me token HTTP ${tokRes.status}`, source: "poster" }; }
       const tok = JSON.parse(await readTextCapped(tokRes, { maxBytes: MAX_HTML_BYTES, throwOnOverflow: true })) as { url: string; token: string };
-      const dRes = await get(`${tok.url}/token/${tok.token}`, { referer: ref });
+      if (!["https://mi.rtsp.me", "https://ny.rtsp.me"].includes(tok.url)) throw new Error("Unapproved rtsp.me region");
+      const dRes = await get(`${tok.url}/token/${encodeURIComponent(tok.token)}`, { referer: ref });
       if (!dRes.ok) { await dRes.body?.cancel().catch(() => {}); return { error: `rtsp.me stream HTTP ${dRes.status}`, source: "poster" }; }
       const d = JSON.parse(await readTextCapped(dRes, { maxBytes: MAX_HTML_BYTES, throwOnOverflow: true })) as { poster?: string; hls?: string };
       if (d.poster) { await downloadImage(d.poster, out); return { file: out, source: "poster" }; }
@@ -299,12 +362,19 @@ async function capture(cam: CamRow, out: string): Promise<Capture> {
       return { error: `camstreamer not fronted by youtube (${res.status})`, source: "youtube-poster" };
     }
     // Generic player page: og:image, else the first HLS manifest it references.
-    const page = await get(url);
+    // CameraFTP's legacy wrapper navigates to this player with the same query.
+    if (player.origin === "https://www.cameraftp.com" && player.pathname === "/file/PublishCameraplayer.aspx") {
+      player.pathname = "/Camera/CameraPlayer.aspx";
+    }
+    const page = await get(player.href);
     if (!page.ok) { await page.body?.cancel().catch(() => {}); return { error: `page HTTP ${page.status}`, source: "none" }; }
     const html = await readTextCapped(page, { maxBytes: MAX_HTML_BYTES });
     const og = ogImage(html);
-    if (og) { try { await downloadImage(new URL(og, url).href, out, url); return { file: out, source: "og:image" }; } catch { /* fall through */ } }
     const m = m3u8In(html);
+    if (og) {
+      try { await downloadImage(new URL(og, url).href, out, url); return { file: out, source: "og:image" }; }
+      catch (e) { if (!m) throw e; }
+    }
     if (m) return await viaStream(m, "page-m3u8", url);
     return { error: `page ${page.status}: no og:image or m3u8`, source: "none" };
   } catch (e) {
@@ -473,7 +543,7 @@ async function main() {
           sb,
           { timeoutMs: SB_REST_TIMEOUT_MS },
         );
-    const cams = allCams.filter(c => wantsLatest(c) || wantsArchive(c)).filter(c => !ONLY || c.id === ONLY || c.resorts?.slug === ONLY);
+    const cams = allCams.filter(c => wantsLatest(c) || wantsArchive(c)).filter(c => !ONLY || ONLY.has(c.id) || ONLY.has(c.resorts?.slug ?? ""));
     const nLatest = cams.filter(wantsLatest).length, nArchive = cams.filter(wantsArchive).length;
     console.log(`[cam-stills] ${new Date().toISOString()} ${cams.length} cams: ${nLatest} need a latest frame, ${nArchive} archive-allowed, watchdog ${RUN_WATCHDOG_MS / 60_000} min${DRY ? " (dry run)" : ""}`);
     const snow24h = nArchive ? await latestSnow24h() : new Map<string, number | null>();
@@ -484,6 +554,7 @@ async function main() {
       if (cam.kind === "approach" && (cam.credit !== ROAD_CAM_AGENCIES.caltrans.credit ||
         cam.embed_type !== "image" || !agencyImage("caltrans", cam.embed_url))) {
         summary.failed++;
+        console.log(`  ✗ ${tag}: unsupported approach camera source`);
         return;
       }
       const latest = wantsLatest(cam), archive = wantsArchive(cam);

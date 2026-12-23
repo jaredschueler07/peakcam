@@ -119,7 +119,7 @@ bear-mountain,Midway,8200,youtube,https://www.youtube.com/embed/xnZH7wUCsPU,xnZH
 bear-mountain,Base,7140,youtube,https://www.youtube.com/embed/f_OUEF4csuo,f_OUEF4csuo,true
 snow-summit,Webcams,7000,link,https://www.bigbearmountainresort.com/webcams/snow-summit,,true
 mt-shasta,Base Cam,,image,https://img.hdrelay.com/snapshots/4b4242f5-f64c-403b-ae05-4105074584c4/last.jpg,,true
-mt-shasta,Douglas Cam,,image,https://b7.hdrelay.com/camera/cb74351c-d928-4ba1-b001-fab4592e7a69/snapshot,,true
+mt-shasta,Douglas Cam,,image,https://img.hdrelay.com/frames/cb74351c-d928-4ba1-b001-fab4592e7a69/default/last.jpg,,true
 dodge-ridge,Base Lodge,6600,youtube,https://www.youtube.com/embed/jlzZ5jXXOW4,jlzZ5jXXOW4,false
 dodge-ridge,Summit,8200,youtube,https://www.youtube.com/embed/l1gateQVYr4,l1gateQVYr4,false
 june-mountain,Chalet,7545,youtube,https://www.youtube.com/embed/Ewam1RD-Kgk,Ewam1RD-Kgk,false
@@ -265,7 +265,7 @@ windham,Base,3100,iframe,https://player.brownrice.com/embed/windhammountainclub/
 belleayre,Overlook,3429,image,https://images-webcams.windy.com/74/1706697774/current/full/1706697774.jpg,,true
 belleayre,Discovery,3429,image,https://images-webcams.windy.com/16/1706697616/current/full/1706697616.jpg,,true
 jiminy-peak,Webcams,2380,link,https://jiminypeak.com/webcams/,,true
-wachusett,Summit,2006,iframe,https://api.wetmet.net/widgets/stream/frame.php?uid=ae0a41d92d6d4c74d5c696e2d18ae88f,,true
+wachusett,Summit,2006,iframe,https://api.wetmet.net/widgets/stream/frame.php?uid=28428cda7b1311d070ba4da7d2c0629c,,true
 wachusett,NASTAR,2006,iframe,https://api.wetmet.net/widgets/stream/frame.php?uid=c5d9979a7622e03eb89b208a83d65810,,true
 seven-springs,Webcams,2994,link,https://7springs.com/the-mountain/mountain-conditions/mountain-cams.aspx,,true
 camelback,Webcams,2133,link,https://camelbackresort.com/resort-information/live-cameras,,true
@@ -809,8 +809,8 @@ apex-mountain,Old Mill Shack,,iframe,https://g1.ipcamlive.com/player/player.php?
 apex-mountain,Okanagan Run,,iframe,https://g1.ipcamlive.com/player/player.php?alias=615b9d87abd51&autoplay=1,,true,,Apex Mountain Resort,https://apexresort.com/conditions-of-sale/
 apex-mountain,Ridge Run,,iframe,https://g1.ipcamlive.com/player/player.php?alias=6577891c3cfd4&autoplay=1,,true,,Apex Mountain Resort,https://apexresort.com/conditions-of-sale/
 fernie,Griz Cam,,youtube,https://www.youtube.com/embed/MGKJlITiEZA,MGKJlITiEZA,true,,Fernie Alpine Resort,https://skircr.com/tac/
-fernie,Cedar Bowl,5511,youtube,https://www.youtube.com/embed/XOeG7cqi_GU,XOeG7cqi_GU,true,mid,Fernie Alpine Resort,https://skircr.com/tac/
-fernie,Lizard Cam,5511,youtube,https://www.youtube.com/embed/KAMmoKIweUM,KAMmoKIweUM,true,mid,Fernie Alpine Resort,https://skircr.com/tac/
+fernie,Cedar Bowl,5511,youtube,https://www.youtube.com/embed/kqgWOPB3E2k,kqgWOPB3E2k,true,mid,Fernie Alpine Resort,https://skircr.com/tac/
+fernie,Lizard Cam,5511,youtube,https://www.youtube.com/embed/JFTcqJhhNJM,JFTcqJhhNJM,true,mid,Fernie Alpine Resort,https://skircr.com/tac/
 fernie,White Pass Chair,6260,youtube,https://www.youtube.com/embed/rz6_8QU5iBA,rz6_8QU5iBA,true,mid,Fernie Alpine Resort,https://skircr.com/tac/
 fernie,Lizard Run,,youtube,https://www.youtube.com/embed/0ADwbNaaQIA,0ADwbNaaQIA,true,,Fernie Alpine Resort,https://skircr.com/tac/
 fernie,Static Griz Cam,,image,https://secure.skircr.com/cams/fecam6/image.jpg,,true,,Fernie Alpine Resort,https://skircr.com/tac/
@@ -902,7 +902,7 @@ marmot-basin,Lower Mountain One,5570,image,https://cfeed.skimarmot.com/lower.jpg
 mount-norquay,Mount Norquay 360,,iframe,https://www.skaping.com/banff/mount-norquay,,true,,Mt. Norquay,https://banffnorquay.com/terms-conditions/
 nakiska,Top Gold Chair Express,,youtube,https://www.youtube.com/embed/nNb6j9T8r5k,nNb6j9T8r5k,true,summit,Nakiska Ski Area,https://skircr.com/tac/
 nakiska,Top of Silver Chair,,youtube,https://www.youtube.com/embed/VNtDiB63aNU,VNtDiB63aNU,false,mid,Nakiska Ski Area,https://skircr.com/tac/
-nakiska,Big Bear,,youtube,https://www.youtube.com/embed/t_Q_rt8Rpsg,t_Q_rt8Rpsg,true,,Nakiska Ski Area,https://skircr.com/tac/
+nakiska,Big Bear,,youtube,https://www.youtube.com/embed/2mWC52PaK8k,2mWC52PaK8k,true,,Nakiska Ski Area,https://skircr.com/tac/
 nakiska,Mid Mountain Lodge,,youtube,https://www.youtube.com/embed/MRl0nW5Gekk,MRl0nW5Gekk,false,mid,Nakiska Ski Area,https://skircr.com/tac/
 nakiska,Kids World and Tube Park,5003,youtube,https://www.youtube.com/embed/kchqCAOHweY,kchqCAOHweY,false,base,Nakiska Ski Area,https://skircr.com/tac/
 nakiska,Kids World from Rentals,5003,youtube,https://www.youtube.com/embed/TJRCd_GxbjE,TJRCd_GxbjE,false,base,Nakiska Ski Area,https://skircr.com/tac/

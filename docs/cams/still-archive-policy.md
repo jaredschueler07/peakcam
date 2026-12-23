@@ -224,12 +224,24 @@ directory. Only the local input and one output file are mounted per invocation,
 with the input read-only. The worker refuses to fall back to host FFmpeg.
 The decoder has no network, a 512 MiB memory limit and a hard timeout.
 
-Camera requests use validated public HTTPS addresses on fresh sockets. Redirects
-are skipped. Two known players can supply metadata in the Location header.
-HLS capture supports a master and one media playlist with ordinary unencrypted
-MPEG-TS segments. Other streams, unsupported image formats, oversized responses
-and unrecognized DOT paths leave gaps. Check coverage and job duration after
-rollout, especially on providers that require redirects.
+Camera requests use validated public HTTPS addresses on fresh sockets. Only
+snapshot requests can follow a single 301/302 between reviewed paths on exact
+hosts (IPCamLive, Skaping, Ski Castle and Webcam.io). See
+`scripts/camera-media.ts`. The second request repeats DNS checks, shares the
+original deadline and byte limit, and sends no player headers or cookies.
+Two players can supply metadata in the Location header. Other redirects fail.
+
+HLS capture accepts a master and one unencrypted media playlist. The worker
+downloads one MPEG-TS segment (only the first 4 MiB for Bryce), or one matched
+Ski Cooper init/fragment pair in the same camera directory and session. The
+decoder gets one local file. Encryption, byte-range manifests, other fragmented
+MP4 sources, oversized responses and unrecognized DOT paths leave gaps.
+WetMet's shared placeholder video is never a camera frame. Only the reviewed
+camera thumbnail can be used in its place.
+
+For a targeted check, pass `--dry-run --only slug,cam-id --force-latest` to
+the capture script. A scoped run skips the global archive prune. Review the
+capture log, including dark frames and rejected sources, before a refresh.
 
 1. Deploy the dynamic media route with the existing server-only service key and
    public Supabase configuration. Keep the renderer paused.

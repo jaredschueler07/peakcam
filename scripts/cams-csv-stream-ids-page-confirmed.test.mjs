@@ -36,6 +36,10 @@ function parseCsv(text) {
 const cams = parseCsv(readFileSync(CSV, "utf-8"));
 
 const RESTORED = [
+  // Dec 22: the current resort embeds matched live, embeddable streams for these views.
+  ["fernie", "Cedar Bowl", "kqgWOPB3E2k", "XOeG7cqi_GU"],
+  ["fernie", "Lizard Cam", "JFTcqJhhNJM", "KAMmoKIweUM"],
+  ["nakiska", "Big Bear", "2mWC52PaK8k", "t_Q_rt8Rpsg"],
   ["donner-ski-ranch", "Deck Cam", "mkJEeiPqZfY", "ArDIIhAHwWE"],
   ["cranmore", "Meister Cam (Mount Washington Observatory)", "j80QDMVrWXQ", "TMwZInXDfvI"],
   ["el-colorado", "Parador Pista", "FWidaf7LWPY", "r3vGVM_gW64"],

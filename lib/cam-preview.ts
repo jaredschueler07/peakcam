@@ -94,7 +94,7 @@ function providerStillSource(cam: Cam): CameraPreview | null {
   }
   // ipcamlive serves a per-alias snapshot next to each player (302 to the latest JPEG).
   const alias = url.searchParams.get("alias");
-  if (/^(?:www|g\d{1,2})\.ipcamlive\.com$/.test(url.hostname) && url.pathname === "/player/player.php" && alias && /^[\w-]{1,64}$/.test(alias)) {
+  if (/^(?:(?:www|g\d{1,2})\.)?ipcamlive\.com$/.test(url.hostname) && url.pathname === "/player/player.php" && alias && /^[\w-]{1,64}$/.test(alias)) {
     return p(`https://${url.hostname}/player/snapshot.php?alias=${encodeURIComponent(alias)}`, "Camera still");
   }
   // Ozolio's player fetches its own poster frame from pub.api?cmd=poster (refreshed every 15 min).
