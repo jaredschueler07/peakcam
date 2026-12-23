@@ -12,6 +12,7 @@ import { conditionsOutranks, headlineRating } from "@/lib/headline-rating";
 import { isOffSeason } from "@/lib/map-utils";
 import { conditionsTodayText, headlineCaption, ratingWord } from "@/lib/rating-labels";
 import { isModelEstimate } from "@/lib/snow-source";
+import { depthDisplay } from "@/lib/depth-display";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import { publishablePctOfNormal } from "@/lib/resort-copy";
 import { camLive, dashboardCamBadge } from "@/lib/cam-health";
@@ -351,6 +352,7 @@ function ResortBody({
   isListView?: boolean;
 }) {
   const { resort, snow, cams, score } = resolved;
+  const depth = depthDisplay(snow?.base_depth, snow?.source);
   const { ref, active, inView } = useInView("200px");
   const [failedCamIds, setFailedCamIds] = useState<Set<string>>(() => new Set());
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -483,10 +485,14 @@ function ResortBody({
           <div className="flex items-baseline gap-3 min-w-0">
             <div className="min-w-0">
               <div className="font-mono font-bold text-base sm:text-lg text-ink tabular-nums leading-tight">
-                {formatInches(snow?.base_depth)}
+                {depth.formatted}
               </div>
-              <div className="font-mono font-bold text-[10px] uppercase tracking-[0.14em] text-bark">
-                Base
+              <div
+                title={depth.title}
+                className="font-mono font-bold text-[10px] uppercase tracking-[0.14em] text-bark"
+              >
+                {depth.label}
+                {depth.srNote && <span className="sr-only">{depth.srNote}</span>}
               </div>
             </div>
             <div className="min-w-0">

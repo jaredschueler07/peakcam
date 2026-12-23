@@ -1,3 +1,4 @@
+import { visibleBaseDepth } from "@/lib/depth/public";
 import type { HeadlineScoreInput } from "@/lib/headline-rating";
 import type { Cam, ConditionRating, SnowReport, SnowReportSource } from "@/lib/types";
 
@@ -181,7 +182,7 @@ export function summarizeNearby<T extends NearbySummaryResortLike>(
       slug: resort.slug,
       name: resort.name,
       miles,
-      baseDepth: finiteOrNull(resort.snow_report?.base_depth),
+      baseDepth: visibleBaseDepth(resort.snow_report),
       newSnow24h: finiteOrNull(resort.snow_report?.new_snow_24h),
       ...(resort.snow_report?.source === "open_meteo" ? { modelEstimate: true as const } : {}),
       camCount: resort.cams.filter((cam) => cam.is_active).length,

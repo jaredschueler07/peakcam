@@ -326,6 +326,54 @@ test("buildScoreInput: a SNOTEL report with a stored blend, and a model resort f
   assert.equal(reportScoreSource(null, true), "none");
 });
 
+test("buildScoreInput suppresses nonpositive Open-Meteo depths so they cannot cap the score while preserving station zero and string depths", () => {
+  const baseArgs = {
+    date: "2026-12-20",
+    daily: [],
+    forecast: { total7dCm: 50, modelCount: 9, tempMaxC: -4 },
+    status: { value: "OPEN" as const, source: "operator" as const },
+  };
+  for (const rawDepth of [0, "0", -2, "-2"] as const) {
+    const built = buildScoreInput({
+      ...baseArgs,
+      hasStation: false,
+      report: { source: "open_meteo", updated_at: "2026-12-20T13:00:00Z", base_depth: rawDepth, new_snow_24h: 4, new_snow_48h: 10, pct_of_normal: null, tags: ["Powder Day"] },
+    });
+    assert.equal(built.depth.baseDepthIn, null, `rawDepth=${String(rawDepth)}`);
+    const scored = computeScore(built);
+    assert.equal(scored.components.depthVsNormal.source, "none");
+    assert.ok(scored.score > THIN_BASE_MAX_SCORE, `expected uncapped score, got ${scored.score}`);
+    assert.equal(scoreCap(scored.score, scored.components), null);
+  }
+  const positiveModel = buildScoreInput({
+    ...baseArgs,
+    hasStation: false,
+    report: { source: "open_meteo", updated_at: "2026-12-20T13:00:00Z", base_depth: "2", new_snow_24h: 4, new_snow_48h: 10, pct_of_normal: null, tags: ["Powder Day"] },
+  });
+  assert.equal(positiveModel.depth.baseDepthIn, 2);
+  const cappedModel = computeScore(positiveModel);
+  assert.equal(cappedModel.score, THIN_BASE_MAX_SCORE);
+  assert.equal(scoreCap(cappedModel.score, cappedModel.components)?.reason, THIN_BASE_MODEL_REASON);
+
+  for (const rawDepth of [0, -0, "0"] as const) {
+    const built = buildScoreInput({
+      ...baseArgs,
+      hasStation: true,
+      report: { source: "snotel", updated_at: "2026-12-20T13:00:00Z", base_depth: rawDepth, new_snow_24h: 4, new_snow_48h: 10, pct_of_normal: 137, tags: ["Powder Day"] },
+    });
+    assert.equal(Object.is(built.depth.baseDepthIn, 0), true, `rawDepth=${String(rawDepth)}`);
+    const scored = computeScore(built);
+    assert.equal(scored.score, THIN_BASE_MAX_SCORE);
+    assert.equal(scoreCap(scored.score, scored.components)?.reason, THIN_BASE_REASON);
+  }
+  const stringSnotel = buildScoreInput({
+    ...baseArgs,
+    hasStation: true,
+    report: { source: "snotel", updated_at: "2026-12-20T13:00:00Z", base_depth: "50", new_snow_24h: 4, new_snow_48h: 10, pct_of_normal: 112, tags: [] },
+  });
+  assert.equal(stringSnotel.depth.baseDepthIn, 50);
+});
+
 // ── The thin-base limit (score-v2) ───────────────────────────
 
 const snotelBase = (baseDepthIn: number | null, pctOfNormal: number | null = 137): ScoreInput["depth"] => ({ baseDepthIn, pctOfNormal, source: "snotel" });

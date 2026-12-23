@@ -5,6 +5,8 @@ import { OFF_SEASON_COLOR } from "@/lib/map-utils";
 import { buildCompareHref } from "@/lib/compare-params";
 import { ConditionBadge, HeadlineBadge } from "@/components/ui/Badge";
 import { ModelBadge } from "@/components/ui/ModelBadge";
+import { depthDisplay } from "@/lib/depth-display";
+import type { SnowReportSource } from "@/lib/types";
 
 /** A hub page to link to — label as the link text, href under /ski-cams. */
 export interface HubLink {
@@ -18,7 +20,7 @@ export interface HubLink {
  * rows and two hub targets, never the full catalogue.
  */
 export interface NearbyResortsData {
-  resorts: NearbyResortSummary[];
+  resorts: (NearbyResortSummary & { source?: SnowReportSource | null })[];
   /** "More in Colorado →"; null when the resort has no state on file. */
   stateHub: HubLink | null;
   /** "All Lake Tahoe cams →"; null when the region has too few resorts for a hub. */
@@ -102,50 +104,57 @@ export function NearbyResorts({ resortName, resortSlug, resorts, stateHub, regio
         </p>
       ) : (
         <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {resorts.map((resort) => (
-            <li key={resort.slug}>
-              <Link
-                href={`/resorts/${resort.slug}`}
-                className="flex h-full flex-col rounded-[18px] border-[1.5px] border-ink bg-cream-50 p-4 shadow-stamp
-                           transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:shadow-stamp-hover
-                           focus-visible:ring-2 focus-visible:ring-alpen"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="font-display text-[22px] font-black leading-[0.95] tracking-[-0.02em] text-ink [overflow-wrap:anywhere]">
-                    {resort.name}
-                  </h3>
-                  <span className="shrink-0 pt-0.5 font-mono text-[11px] font-bold uppercase tracking-[0.1em] text-bark tabular-nums">
-                    {formatMiles(resort.miles)}
-                  </span>
-                </div>
+          {resorts.map((resort) => {
+            const effectiveSource = resort.source ?? (resort.modelEstimate ? "open_meteo" : undefined);
+            const depth = depthDisplay(resort.baseDepth, effectiveSource);
+            return (
+              <li key={resort.slug}>
+                <Link
+                  href={`/resorts/${resort.slug}`}
+                  className="flex h-full flex-col rounded-[18px] border-[1.5px] border-ink bg-cream-50 p-4 shadow-stamp
+                             transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5 hover:shadow-stamp-hover
+                             focus-visible:ring-2 focus-visible:ring-alpen"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <h3 className="font-display text-[22px] font-black leading-[0.95] tracking-[-0.02em] text-ink [overflow-wrap:anywhere]">
+                      {resort.name}
+                    </h3>
+                    <span className="shrink-0 pt-0.5 font-mono text-[11px] font-bold uppercase tracking-[0.1em] text-bark tabular-nums">
+                      {formatMiles(resort.miles)}
+                    </span>
+                  </div>
 
-                {/* Data strip — dashed bark rule, mono numbers, same as the browse card */}
-                <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-dashed border-bark/60 pt-3">
-                  <div>
-                    <dt className="font-mono text-[10px] uppercase tracking-widest text-bark">Base</dt>
-                    <dd className="font-mono text-lg font-bold text-ink tabular-nums">{inches(resort.baseDepth)}</dd>
-                  </div>
-                  <div>
-                    <dt className="font-mono text-[10px] uppercase tracking-widest text-bark">24h</dt>
-                    <dd className="font-mono text-lg font-bold text-ink tabular-nums">{inches(resort.newSnow24h)}</dd>
-                  </div>
-                  <div>
-                    <dt className="font-mono text-[10px] uppercase tracking-widest text-bark">Cams</dt>
-                    <dd className="font-mono text-lg font-bold text-ink tabular-nums">{resort.camCount}</dd>
-                  </div>
-                </dl>
+                  {/* Data strip — dashed bark rule, mono numbers, same as the browse card */}
+                  <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-dashed border-bark/60 pt-3">
+                    <div>
+                      <dt title={depth.title} className="font-mono text-[10px] uppercase tracking-widest text-bark">
+                        {depth.label}
+                        {depth.srNote && <span className="sr-only">{depth.srNote}</span>}
+                      </dt>
+                      <dd className="font-mono text-lg font-bold text-ink tabular-nums">{depth.formatted}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-mono text-[10px] uppercase tracking-widest text-bark">24h</dt>
+                      <dd className="font-mono text-lg font-bold text-ink tabular-nums">{inches(resort.newSnow24h)}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-mono text-[10px] uppercase tracking-widest text-bark">Cams</dt>
+                      <dd className="font-mono text-lg font-bold text-ink tabular-nums">{resort.camCount}</dd>
+                    </div>
+                  </dl>
 
-                {/* Wraps: the verdict ("81 GREAT" under its caption, or "Conditions: Great") + "Model" + the link is wider than a 253px card. */}
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
-                  <RatingPill resort={resort} offSeason={offSeason} />
-                  {resort.modelEstimate && <ModelBadge />}
-                  <span className="ml-auto whitespace-nowrap text-xs font-bold text-forest">
-                    {resort.camCount > 0 ? "Live cams →" : "Snow report →"}
-                  </span>
-                </div>
-              </Link>
-            </li>
-          ))}
+                  {/* Wraps: the verdict ("81 GREAT" under its caption, or "Conditions: Great") + "Model" + the link is wider than a 253px card. */}
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
+                    <RatingPill resort={resort} offSeason={offSeason} />
+                    {resort.modelEstimate && <ModelBadge />}
+                    <span className="ml-auto whitespace-nowrap text-xs font-bold text-forest">
+                      {resort.camCount > 0 ? "Live cams →" : "Snow report →"}
+                    </span>
+                  </div>
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       )}
 

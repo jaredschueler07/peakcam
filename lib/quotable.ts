@@ -26,6 +26,7 @@
 
 import type { ResortWithData, SnowReport } from "./types";
 import { formatOpeningDate, toPacificDay, upcomingOpeningDay, type ResortOpening } from "./openings";
+import { visibleBaseDepth } from "./depth/public";
 import { publishablePctOfNormal } from "./resort-copy";
 import { sourceLabel } from "./snow-source";
 import { reportObservedDate } from "./provenance";
@@ -250,15 +251,18 @@ export interface ResortSentenceExtras {
   opening?: ResortOpening | null;
 }
 
-/** "1 in. of new snow in 24 h, 3 in. in 48 h, base 12 in., snowpack 85% of normal" — null fields dropped. */
+/** "1 in. of new snow in 24 h, 3 in. in 48 h, snow depth 12 in., snowpack 85% of normal" — null fields dropped. */
 function readingClauses(snow: SnowReport, hasStation: boolean): string[] {
   const clauses: string[] = [];
   const n24 = asNumber(snow.new_snow_24h);
   const n48 = asNumber(snow.new_snow_48h);
-  const base = asNumber(snow.base_depth);
+  const base = visibleBaseDepth(snow);
   if (n24 != null) clauses.push(`${inches(n24)} of new snow in 24 h`);
   if (n48 != null) clauses.push(n24 != null ? `${inches(n48)} in 48 h` : `${inches(n48)} of new snow in 48 h`);
-  if (base != null) clauses.push(`base ${inches(base)}`);
+  if (base != null) {
+    const isNonResortDepth = snow.source === "snotel" || snow.source === "open_meteo" || snow.source === "pipeline";
+    clauses.push(isNonResortDepth ? `snow depth ${inches(base)}` : `base ${inches(base)}`);
+  }
   const pct = publishablePctOfNormal(snow, hasStation);
   if (pct != null) clauses.push(`snowpack ${pct}% of normal`);
   return clauses;
@@ -307,7 +311,7 @@ export function resortSentence(
   const hasStation = Boolean(resort.snotel_station_id);
   const clauses = readingClauses(snow, hasStation);
 
-  if (snow.source === "snotel") {
+  if (snow.source === "snotel" && hasStation) {
     // The stamp is PeakCam's last check of the source. The reading is the
     // station's once-a-day value, so it is named by its own day when known.
     const station = extras.station?.name
@@ -378,6 +382,13 @@ function contractSourceLabel(source: string): string {
   return source;
 }
 
+function baseDepthNoun(source: string): string {
+  if (source === "snotel" || source.startsWith("station:")) return "station depth";
+  if (source === "model" || source === "open_meteo") return "modeled depth";
+  if (source === "derived") return "snow depth";
+  return "base";
+}
+
 function ageClause(ageHours: number | null): string {
   if (ageHours == null) return "";
   if (ageHours < 1) return ", under an hour old";
@@ -393,7 +404,7 @@ function checkedClause(ageHours: number | null): string {
 
 /**
  * The quotable status line: "As of 11:00 a.m. MT Dec 20, Alta is open: 7 of
- * 11 lifts open (operator feed, 1 h old); base 42 in. (SNOTEL, checked 5 h
+ * 11 lifts open (operator feed, 1 h old); station depth 42 in. (SNOTEL, checked 5 h
  * ago), 6 in. of new snow in 24 h." The measured base leads; an operator base that
  * disagrees is named after it, never instead of it. Dated by the status
  * source's own time when it has one, else by the resort's calendar day.
@@ -437,8 +448,9 @@ export function conditionsStatusSentence(resortName: string, c: StatusSentenceIn
   if (detail.length) segments.push({ text: `: ${detail.join(", ")}` });
 
   const snow: string[] = [];
-  if (c.baseDepthIn.value != null) {
-    snow.push(`base ${inches(c.baseDepthIn.value)} (${contractSourceLabel(c.baseDepthIn.source)}${checkedClause(c.baseDepthIn.freshness.ageHours)})`);
+  const baseValue = visibleBaseDepth({ base_depth: asNumber(c.baseDepthIn.value), source: c.baseDepthIn.source });
+  if (baseValue != null) {
+    snow.push(`${baseDepthNoun(c.baseDepthIn.source)} ${inches(baseValue)} (${contractSourceLabel(c.baseDepthIn.source)}${checkedClause(c.baseDepthIn.freshness.ageHours)})`);
     if (c.depthDisagreement) snow.push(`the operator reports ${inches(c.depthDisagreement.operatorIn)}`);
   } else if (c.operatorBaseDepthIn.value != null) {
     snow.push(`base ${inches(c.operatorBaseDepthIn.value)} (operator-reported)`);

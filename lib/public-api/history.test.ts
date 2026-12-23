@@ -175,3 +175,32 @@ test("buildLeaderboardDocument parses against Leaderboard with station names res
   assert.deepEqual(doc.filters, { state: "CO", source: null });
   assert.match(doc.sentence, /the most snow since Oct 1 is 120 in\. at Breckenridge \(SNOTEL\)\.$/);
 });
+
+test("buildSeasonStats hides nonpositive model currentBaseIn while preserving history series and station zero", () => {
+  const rows: DailyRow[] = [
+    { date: "2027-01-10", snowDepthIn: 12, sweIn: null, newSnowIn: 4, qcFlag: "valid" },
+    { date: "2027-01-11", snowDepthIn: 0, sweIn: null, newSnowIn: 0, qcFlag: "valid" },
+  ];
+  const modelData: ResortHistoryData = { rows, normals: [], monthly: [] };
+  const modelStats = buildSeasonStats(PORTILLO, modelData, { now: NOW });
+  assert.doesNotThrow(() => SeasonStatsSchema.parse(modelStats));
+  assert.equal(modelStats.source, "open_meteo");
+  assert.equal(modelStats.currentBaseIn, null);
+  assert.equal(modelStats.asOf, "2027-01-11");
+  assert.deepEqual(modelStats.deepestBase, { depthIn: 12, date: "2027-01-10" });
+
+  // Resort with a station id whose latest report is open_meteo also resolves as open_meteo.
+  const fallbackResort: ResortWithData = { ...BRECK, snow_report: report({ source: "open_meteo", base_depth: 0 }) };
+  const fallbackStats = buildSeasonStats(fallbackResort, modelData, { now: NOW });
+  assert.equal(fallbackStats.source, "open_meteo");
+  assert.equal(fallbackStats.currentBaseIn, null);
+
+  // Historical curve series stays intact.
+  const modelHistory = buildResortHistory(PORTILLO, modelData, { now: NOW });
+  assert.equal(modelHistory.curve.points.find((p) => p.date === "2027-01-11")?.snowDepthIn, 0);
+
+  // Station resort zero remains 0.
+  const stationStats = buildSeasonStats(BRECK, modelData, { now: NOW });
+  assert.equal(stationStats.source, "snotel");
+  assert.equal(stationStats.currentBaseIn, 0);
+});

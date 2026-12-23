@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Cam, ResortScoreRow, ResortWithData, SnowReport } from "@/lib/types";
+import type { OfficialDepth } from "@/lib/depth/public";
 import { ResortLightSchema, ResortSchema, ResortScoreHistorySchema, ResortScoreSchema, SnowReportListSchema } from "./schema";
 import { rankPowder, serializeResort, serializeResortLight, serializeResortList, serializeScore, serializeScoreLight } from "./serialize";
 import { THIN_BASE_IN, THIN_BASE_MAX_SCORE } from "@/lib/score";
@@ -12,7 +13,7 @@ import { resortMarkdown } from "./markdown-page";
 
 const NOW = new Date("2026-12-20T18:00:00Z");
 
-function report(over: Partial<SnowReport> = {}): SnowReport {
+function report(over: Partial<SnowReport> & { official_depth?: OfficialDepth | null } = {}): SnowReport & { official_depth?: OfficialDepth | null } {
   return {
     id: "r1", resort_id: "id-alta", base_depth: 60, new_snow_24h: 12, new_snow_48h: 20, trails_open: null, trails_total: null, lifts_open: null, lifts_total: null,
     conditions: "Powder Day||Expect fresh powder today.", source: "snotel", updated_at: "2026-12-20T12:00:00Z", swe_in: 14, pct_of_normal: 118, trend_7d: "rising", outlook: "more_snow", auto_cond_rating: "great", snowing_now: false,
@@ -237,4 +238,37 @@ test("the markdown alternate carries the score tagline and the components link w
   assert.match(withScore, /\nSnow Score: As of Dec 20, Alta's PeakCam Snow Score is 82 of 100 \(great\): .* Algorithmic, formula score-v2; components and 30-day history at https:\/\/www\.peakcam\.io\/api\/v1\/resorts\/alta\/score-components\.\n/);
   const without = resortMarkdown(serializeResort(resort(), { now: NOW, score: null }), { now: NOW });
   assert.ok(!without.includes("Snow Score:"));
+});
+
+test("snow-report list exposes officialDepth, suppresses model zero without using officialDepth to rank, preserves station zero and scores", () => {
+  const official: OfficialDepth = {
+    minIn: 18,
+    maxIn: 30,
+    observedAt: "2026-12-20T15:00:00.000Z",
+    label: "Resort report",
+    url: "https://example.com/conditions",
+  };
+  const modelZero = resort({
+    id: "id-model",
+    slug: "model-zero",
+    name: "Model Zero",
+    snotel_station_id: null,
+    snow_report: report({ resort_id: "id-model", source: "open_meteo", base_depth: 0, swe_in: null, pct_of_normal: null, official_depth: official }),
+  });
+  const stationZero = resort({
+    id: "id-station",
+    slug: "station-zero",
+    name: "Station Zero",
+    snow_report: report({ resort_id: "id-station", source: "snotel", base_depth: 0, swe_in: 0, pct_of_normal: null }),
+  });
+  const scores = { "id-model": { ...ROW, resort_id: "id-model", score: 50, rating: "fair" as const }, "id-station": { ...ROW, resort_id: "id-station", score: 40, rating: "fair" as const } };
+  const byBase = SnowReportListSchema.parse(serializeSnowReportList([modelZero, stationZero], { sort: "baseDepth" }, { now: NOW, scores }));
+  assert.deepEqual(byBase.resorts.map((r) => [r.slug, r.snow?.baseDepth, r.score?.score]), [
+    ["station-zero", 0, 40],
+    ["model-zero", null, 50],
+  ]);
+  assert.deepEqual(byBase.resorts[1].snow?.officialDepth, official);
+  assert.equal(byBase.resorts[0].snow?.officialDepth, null);
+  const byScore = serializeSnowReportList([modelZero, stationZero], { sort: "score" }, { now: NOW, scores });
+  assert.deepEqual(byScore.resorts.map((r) => r.slug), ["model-zero", "station-zero"]);
 });

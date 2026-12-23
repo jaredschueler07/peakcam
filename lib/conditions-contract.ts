@@ -495,7 +495,7 @@ export function depthDisagreement(measuredIn: number | null | undefined, operato
     operatorIn,
     differencePct,
     preferred: "measured",
-    note: `The station measures ${measuredIn} in and the operator reports ${operatorIn} in, ${differencePct} % apart; a station sits at one elevation and an operator picks its deepest stake. Quote the measured value and say which it is.`,
+    note: `The station measures ${measuredIn} in and the operator reports ${operatorIn} in, ${differencePct} % apart; they may reflect different locations on the mountain (a fixed station vs. the operator's reported base). Quote both with their source and location.`,
   };
 }
 
@@ -592,6 +592,8 @@ export interface ConditionsInput {
   hasStation: boolean;
   opening: ResortOpening | null;
   operator: OperatorReport | null;
+  /** Exact-point operator depth (`minIn === maxIn`) from fresh `snow.officialDepth`, with its own timestamp. */
+  operatorBaseDepth?: { value: number; observedAt: string } | null;
   /** The resort's IANA zone; Mountain time when absent. */
   timeZone?: string;
   profile: { liftsTotal: number | null; runsTotal: number | null };
@@ -759,13 +761,18 @@ export function buildConditions(input: ConditionsInput): ConditionsContract {
   const seasonClosing: Field<string> = opening?.closing_date ? field(opening.closing_date, "operator", openingAt, now) : noneField<string>();
 
   // A weather model's snow depth is the natural snowpack of a grid cell whose
-  // mean elevation is often far below the runs, so at a resort that is open it
-  // reads 0 while the operator reports a base (Lake Louise 22–27 cm,
-  // Killington and Whistler running lifts, 2026-11-24). An open resort cannot
-  // have no snow: a model zero there is no measurement, not a measured 0.
-  const modelZeroWhileOpen = reportSource === "model" && report?.base_depth != null && report.base_depth <= 0 && statusResult.status === "OPEN";
-  const baseDepthIn = modelZeroWhileOpen ? noneField<number>() : rf<number>(report?.base_depth);
-  const operatorBaseDepthIn = of<number>(operator?.baseDepthIn);
+  // mean elevation is often far below the runs, so it commonly reads 0 while
+  // the resort has snow on the mountain (Lake Louise 22–27 cm, Killington and
+  // Whistler running lifts, 2026-11-24). Suppress modeled zeros across every
+  // operating status; legitimate station zeros remain intact.
+  const modelZero = reportSource === "model" && report?.base_depth != null && report.base_depth <= 0;
+  const baseDepthIn = modelZero ? noneField<number>() : rf<number>(report?.base_depth);
+  const operatorBaseDepthIn =
+    operator?.baseDepthIn != null && Number.isFinite(operator.baseDepthIn)
+      ? of<number>(operator.baseDepthIn)
+      : input.operatorBaseDepth
+        ? field<number>(input.operatorBaseDepth.value, "operator", input.operatorBaseDepth.observedAt, now)
+        : noneField<number>();
   const newSnow24hIn = rf<number>(report?.new_snow_24h);
   const newSnow48hIn = rf<number>(report?.new_snow_48h);
   const sweIn = rf<number>(report?.swe_in);
@@ -787,8 +794,8 @@ export function buildConditions(input: ConditionsInput): ConditionsContract {
   const disagreement = depthDisagreement(baseDepthIn.source === "snotel" ? baseDepthIn.value : null, operatorBaseDepthIn.value);
   const verdict = recommendToday({ status, baseDepthIn, operatorBaseDepthIn, newSnow24hIn, rating: report?.auto_cond_rating ?? null });
   const reasons = [...statusResult.reasons, ...verdict.reasons];
-  if (modelZeroWhileOpen) reasons.push("the weather model shows 0 in of snow at an open resort; that is the model's valley-level snowpack, not the resort's base, so no base depth is shown");
-  if (disagreement) reasons.push(`station and operator base depths disagree by ${disagreement.differencePct} %; the measured value leads`);
+  if (modelZero) reasons.push("the weather model shows 0 in of snow; that is the model grid cell's snowpack, not the resort's base, so no base depth is shown");
+  if (disagreement) reasons.push(`station and operator base depths disagree by ${disagreement.differencePct} %; they may reflect different locations on the mountain`);
 
   return {
     status,

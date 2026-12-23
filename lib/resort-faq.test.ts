@@ -141,7 +141,7 @@ test("a fully described resort gets every identity question plus the operational
   assert.match(by["Which ski pass covers Alta Ski Area?"], /^Alta Ski Area is on the Ikon Pass and Mountain Collective passes/);
   assert.equal(
     by["What is the base depth at Alta Ski Area today?"],
-    "As of 5:00 a.m. MT Dec 20, the latest daily reading from the SNOTEL sensor at the Alta station (8,730 ft) puts the base at 42 inches at Alta Ski Area. 6 inches of new snow fell in the last 24 hours. Snow water equivalent is 118% of the station's 1991–2020 median for today's date.",
+    "As of 5:00 a.m. MT Dec 20, the latest daily reading from the SNOTEL sensor at the Alta station (8,730 ft) shows 42 inches of snow depth for Alta Ski Area. 6 inches of new snow fell in the last 24 hours. Snow water equivalent is 118% of the station's 1991–2020 median for today's date.",
   );
   // The operational questions from lib/resort-copy.ts follow, minus the
   // superseded "right now" one.
@@ -160,12 +160,12 @@ test("the base-depth answer names the station reading's own day when it is known
   const known = Object.fromEntries(buildResortFaqPage(resort({ snow_report: snow({ observed_date: "2026-12-19" }) }), NOW, EXTRAS).map((f) => [f.question, f.answer]));
   assert.equal(
     known[Q],
-    "As of 5:00 a.m. MT Dec 20, the latest daily reading from the SNOTEL sensor at the Alta station (8,730 ft) puts the base at 42 inches at Alta Ski Area. The reading is for Dec 19. 6 inches of new snow fell in the last 24 hours. Snow water equivalent is 118% of the station's 1991–2020 median for today's date.",
+    "As of 5:00 a.m. MT Dec 20, the latest daily reading from the SNOTEL sensor at the Alta station (8,730 ft) shows 42 inches of snow depth for Alta Ski Area. The reading is for Dec 19. 6 inches of new snow fell in the last 24 hours. Snow water equivalent is 118% of the station's 1991–2020 median for today's date.",
   );
   const unknown = Object.fromEntries(buildResortFaqPage(resort(), NOW, EXTRAS).map((f) => [f.question, f.answer]));
   assert.doesNotMatch(unknown[Q], /The reading is for/);
   const noStationName = Object.fromEntries(buildResortFaqPage(resort({ snow_report: snow({ observed_date: "2026-12-19" }) }), NOW, { ...EXTRAS, station: null }).map((f) => [f.question, f.answer]));
-  assert.match(noStationName[Q], /^As of 5:00 a\.m\. MT Dec 20, the latest daily reading from the SNOTEL sensor puts the base at 42 inches at Alta Ski Area\. The reading is for Dec 19\./);
+  assert.match(noStationName[Q], /^As of 5:00 a\.m\. MT Dec 20, the latest daily reading from the SNOTEL sensor shows 42 inches of snow depth for Alta Ski Area\. The reading is for Dec 19\./);
   for (const answer of [known[Q], unknown[Q], noStationName[Q]]) assert.doesNotMatch(answer, /measures/);
   // A model row has no reading day to name, even with a stray one on the report.
   const model = Object.fromEntries(buildResortFaqPage(resort({ snotel_station_id: null, snow_report: snow({ source: "open_meteo", pct_of_normal: null, swe_in: null, observed_date: "2026-12-19" }) }), NOW, { ...EXTRAS, station: null, normals: null }).map((f) => [f.question, f.answer]));
@@ -221,7 +221,7 @@ test("partial profiles answer with what exists: summit only, projected opening, 
   assert.equal(
     by["What is the base depth at Alta Ski Area today?"],
     // A weather model does not measure snow that "fell"; only the station answer says so.
-    "As of 5:00 a.m. MT Dec 20, the latest report for Alta Ski Area puts the base at 42 inches (model estimate). The same report has 6 inches of new snow in the last 24 hours.",
+    "As of 5:00 a.m. MT Dec 20, the latest weather-model estimate for Alta Ski Area puts snow depth at 42 inches. The same report has 6 inches of new snow in the last 24 hours.",
   );
   assert.doesNotMatch(by["What is the base depth at Alta Ski Area today?"], /fell|measure|sensor/i);
   assert.ok(!("How much snow does Alta Ski Area get in a typical season?" in by));
@@ -312,4 +312,50 @@ test("waterYearDayLabel counts from Oct 1", () => {
   assert.equal(waterYearDayLabel(1), "Oct 1");
   assert.equal(waterYearDayLabel(93), "Jan 1");
   assert.equal(waterYearDayLabel(180), "Mar 29");
+});
+
+// ── Task 1b: model zero, station/model vs resort base, provenance ──
+
+test("raw model 0 drops the base-depth FAQ regardless of station id or season, while station 0 is kept", () => {
+  const Q = "What is the base depth at Alta Ski Area today?";
+  for (const snotel_station_id of [null, "366:UT:SNTL"]) {
+    const modelZero = resort({
+      snotel_station_id,
+      snow_report: snow({ source: "open_meteo", base_depth: 0, new_snow_24h: 0, pct_of_normal: null, swe_in: null }),
+    });
+    for (const now of [NOW, new Date("2026-07-15T12:00:00Z")]) {
+      const faq = buildResortFaqPage(modelZero, now, EXTRAS);
+      assert.equal(faq.find((f) => f.question === Q), undefined, `station=${snotel_station_id} now=${now.toISOString()}`);
+      assert.equal(faq.find((f) => /have right now\?$/.test(f.question)), undefined);
+    }
+  }
+
+  const stationZero = resort({
+    snow_report: snow({ source: "snotel", base_depth: 0, new_snow_24h: 0, pct_of_normal: null, swe_in: null, observed_date: "2026-12-19" }),
+  });
+  const by = Object.fromEntries(buildResortFaqPage(stationZero, NOW, EXTRAS).map((f) => [f.question, f.answer]));
+  assert.equal(
+    by[Q],
+    "As of 5:00 a.m. MT Dec 20, the latest daily reading from the SNOTEL sensor at the Alta station (8,730 ft) shows 0 inches of snow depth for Alta Ski Area. The reading is for Dec 19.",
+  );
+  assert.doesNotMatch(by[Q], /measures|not the resort's reported base/);
+});
+
+test("orphan snotel row without a station id never claims sensor, fell, or a reading date; pipeline uses concise source attribution", () => {
+  const Q = "What is the base depth at Alta Ski Area today?";
+  const orphan = resort({
+    snotel_station_id: null,
+    snow_report: snow({ source: "snotel", base_depth: 30, new_snow_24h: 3, pct_of_normal: null, swe_in: null, observed_date: "2026-12-19" }),
+  });
+  const orphanAnswer = Object.fromEntries(buildResortFaqPage(orphan, NOW, { ...EXTRAS, station: null }).map((f) => [f.question, f.answer]))[Q];
+  assert.doesNotMatch(orphanAnswer, /SNOTEL sensor|fell|Dec 19|measures/i);
+  assert.match(orphanAnswer, /snow depth at 30 inches \(SNOTEL, no assigned station\)/);
+
+  const blend = resort({
+    snotel_station_id: null,
+    snow_report: snow({ source: "pipeline", base_depth: 30, new_snow_24h: 3, pct_of_normal: null, swe_in: null }),
+  });
+  const blendAnswer = Object.fromEntries(buildResortFaqPage(blend, NOW, { ...EXTRAS, station: null }).map((f) => [f.question, f.answer]))[Q];
+  assert.match(blendAnswer, /PeakCam blend for Alta Ski Area puts snow depth at 30 inches\./);
+  assert.doesNotMatch(blendAnswer, /not a resort-reported base/);
 });

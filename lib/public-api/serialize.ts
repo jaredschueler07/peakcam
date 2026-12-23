@@ -20,8 +20,9 @@ import { camDisplayName } from "@/lib/cam-name";
 import { conditionsNarrative, publishablePctOfNormal, reportPctOfNormalStatus, reportRatingBasis } from "@/lib/resort-copy";
 import type { ResortOpening } from "@/lib/openings";
 import { deriveSeasonState, operatorReportFromRow } from "@/lib/conditions-contract";
+import { freshOfficialDepth, publicSnowReport } from "@/lib/depth/public";
 import { resortLocalDay, resortTimeZone } from "@/lib/resort-timezone";
-import { reportObservedAt, sourceKindOf } from "@/lib/provenance";
+import { reportModelValidAt, reportObservedAt, sourceKindOf } from "@/lib/provenance";
 import { PUBLIC_API_ATTRIBUTION, PUBLIC_API_LICENSE_URL } from "./headers";
 import { resortTabUrl } from "@/lib/resort-pages";
 import type { CamTimelapses } from "@/lib/cam-timelapse";
@@ -217,8 +218,10 @@ export function conditionsRatingOf(resort: Pick<ResortWithData, "cond_rating" | 
 }
 
 export function serializeSnow(resort: ResortWithData, options: SerializeOptions = {}): ResortPublic["snow"] {
-  const report = resort.snow_report;
-  if (!report) return null;
+  const rawReport = resort.snow_report;
+  if (!rawReport) return null;
+  const report = publicSnowReport(rawReport);
+  const officialDepth = freshOfficialDepth(rawReport, options.now ?? new Date());
   const station = stationFor(resort, options.stations ?? STATIONS);
   const source = reportSource(report);
   const trend: TrendMeasurement = {
@@ -232,9 +235,11 @@ export function serializeSnow(resort: ResortWithData, options: SerializeOptions 
   if (station && source === "snotel") trend.station = station;
   // One rule for the value and the reason it is missing (lib/resort-copy.ts).
   const pct = reportPctOfNormalStatus(report, Boolean(resort.snotel_station_id));
+  const modelValidAt = reportModelValidAt(report);
 
   return {
     baseDepth: measurement(report.base_depth, "in", report, station),
+    officialDepth,
     newSnow24h: measurement(report.new_snow_24h, "in", report, station),
     newSnow48h: measurement(report.new_snow_48h, "in", report, station),
     swe: measurement(report.swe_in, "in", report, station),
@@ -246,6 +251,7 @@ export function serializeSnow(resort: ResortWithData, options: SerializeOptions 
     narrative: conditionsNarrative(report.conditions),
     reportedAt: toIsoInstant(report.updated_at),
     observedAt: reportObservedAt(report, Boolean(station)),
+    ...(modelValidAt ? { modelValidAt } : {}),
     source,
     sourceKind: sourceKindOf(source, Boolean(station)),
     // Audit #6: which rule clause the `rating` above rests on, from the stored (unclamped) numbers.
@@ -568,16 +574,18 @@ export function headlineFor(resort: Pick<ResortWithData, "id" | "cond_rating" | 
 // ── Resort ───────────────────────────────────────────────────
 
 export function serializeResort(resort: ResortWithData, options: SerializeOptions = {}): ResortPublic {
-  const snow = serializeSnow(resort, options);
-  const cams = activeCams(resort).map((cam) => serializeCam(cam, resort, options));
-  const elevation = resolveElevation(resort, options);
-  const stationLayer = options.observationStations ? serializeStations(options.observationStations, options.now ?? new Date()) : null;
-  const scoreRow = scoreRowFor(resort, options);
+  const now = options.now ?? new Date();
+  const opts = { ...options, now };
+  const snow = serializeSnow(resort, opts);
+  const cams = activeCams(resort).map((cam) => serializeCam(cam, resort, opts));
+  const elevation = resolveElevation(resort, opts);
+  const stationLayer = opts.observationStations ? serializeStations(opts.observationStations, now) : null;
+  const scoreRow = scoreRowFor(resort, opts);
   return {
     slug: resort.slug,
     name: resort.name,
-    canonicalUrl: resortCanonicalUrl(resort.slug, options.baseUrl),
-    apiUrl: resortApiUrl(resort.slug, options.baseUrl),
+    canonicalUrl: resortCanonicalUrl(resort.slug, opts.baseUrl),
+    apiUrl: resortApiUrl(resort.slug, opts.baseUrl),
     location: {
       state: resort.state,
       region: resort.region,
@@ -589,7 +597,7 @@ export function serializeResort(resort: ResortWithData, options: SerializeOption
     },
     profile: serializeProfile(resort),
     snow,
-    season: serializeSeason(resort, options),
+    season: serializeSeason(resort, opts),
     cams,
     ...(stationLayer ?? {}),
     ...(scoreRow !== undefined ? { score: scoreRow ? serializeScore(resort, scoreRow) : null, headline: serializeHeadline(resort, scoreRow) } : {}),
@@ -601,10 +609,13 @@ export function serializeResort(resort: ResortWithData, options: SerializeOption
 }
 
 export function serializeResortLight(resort: ResortWithData, options: SerializeOptions = {}): ResortLightPublic {
-  const report = resort.snow_report;
+  const now = options.now ?? new Date();
+  const rawReport = resort.snow_report;
+  const report = rawReport ? publicSnowReport(rawReport) : null;
+  const officialDepth = rawReport ? freshOfficialDepth(rawReport, now) : null;
   const cams = activeCams(resort);
   const scoreRow = scoreRowFor(resort, options);
-  const season = serializeSeason(resort, options);
+  const season = serializeSeason(resort, { ...options, now });
   return {
     slug: resort.slug,
     name: resort.name,
@@ -620,6 +631,7 @@ export function serializeResortLight(resort: ResortWithData, options: SerializeO
     snow: report
       ? {
           baseDepth: report.base_depth ?? null,
+          officialDepth,
           newSnow24h: report.new_snow_24h ?? null,
           newSnow48h: report.new_snow_48h ?? null,
           unit: "in",
@@ -701,33 +713,33 @@ export function rankPowder(
   const primaryOf = (r: SnowReport) => (window === "24h" ? r.new_snow_24h : r.new_snow_48h);
   const secondaryOf = (r: SnowReport) => (window === "24h" ? r.new_snow_48h : r.new_snow_24h);
 
-  const candidates = resorts.filter((resort) => {
-    const report = resort.snow_report;
-    if (!report) return false;
-    if (state && resort.state.trim().toLowerCase() !== state) return false;
-    if (source && reportSource(report) !== source) return false;
+  const candidates = resorts.flatMap((resort) => {
+    const rawReport = resort.snow_report;
+    if (!rawReport) return [];
+    const report = publicSnowReport(rawReport);
+    if (state && resort.state.trim().toLowerCase() !== state) return [];
+    if (source && reportSource(report) !== source) return [];
     const primary = primaryOf(report);
-    if (primary == null || !Number.isFinite(primary)) return false;
-    if (minInches != null && primary < minInches) return false;
-    return true;
+    if (primary == null || !Number.isFinite(primary)) return [];
+    if (minInches != null && primary < minInches) return [];
+    return [{ resort, report }];
   });
 
   const num = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? -Infinity : v);
   candidates.sort((a, b) => {
-    const ra = a.snow_report!;
-    const rb = b.snow_report!;
+    const ra = a.report;
+    const rb = b.report;
     return (
       num(primaryOf(rb)) - num(primaryOf(ra)) ||
       num(secondaryOf(rb)) - num(secondaryOf(ra)) ||
       num(rb.base_depth) - num(ra.base_depth) ||
-      a.name.localeCompare(b.name, "en")
+      a.resort.name.localeCompare(b.resort.name, "en")
     );
   });
 
   const limited = filters.limit != null && filters.limit > 0 ? candidates.slice(0, filters.limit) : candidates;
   const stations = options.stations ?? STATIONS;
-  const results: PowderEntryPublic[] = limited.map((resort, i) => {
-    const report = resort.snow_report!;
+  const results: PowderEntryPublic[] = limited.map(({ resort, report }, i) => {
     const station = stationFor(resort, stations);
     const scoreRow = scoreRowFor(resort, options);
     return {

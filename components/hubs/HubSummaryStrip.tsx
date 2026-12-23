@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { HubResortStat, HubSummary, HubTopScore } from "@/lib/hubs";
 import { headlineStatusText } from "@/lib/rating-labels";
 import { isModelEstimate } from "@/lib/snow-source";
+import { depthDisplay } from "@/lib/depth-display";
 import { HeadlineChip } from "@/components/ui/Badge";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import { formatUtcDate } from "@/lib/format-date";
@@ -20,12 +21,40 @@ const stat = "rounded-[18px] border-[1.5px] border-ink bg-cream-50 px-4 py-3 sha
 const big = "font-display text-2xl font-black leading-none text-ink";
 const resortLink = "mt-1 block truncate text-sm font-bold text-forest underline-offset-2 hover:underline";
 
-function ResortStat({ value, name, slug, source, empty }: { value: number | null; name?: string; slug?: string; source?: HubResortStat["source"]; empty: string }) {
-  if (value == null || !slug) return <span className="text-sm text-bark">{empty}</span>;
+function ResortStat({
+  value,
+  name,
+  slug,
+  source,
+  empty,
+  showDepthOrigin = false,
+}: {
+  value: number | null;
+  name?: string;
+  slug?: string;
+  source?: HubResortStat["source"];
+  empty: string;
+  showDepthOrigin?: boolean;
+}) {
+  const depth = showDepthOrigin ? depthDisplay(value, source) : null;
+  if ((depth ? depth.value : value) == null || !slug) return <span className="text-sm text-bark">{empty}</span>;
   return (
     <>
-      <span className={big}>{value}″</span>
-      {isModelEstimate(source) && <>{" "}<ModelBadge /></>}
+      <span className={big}>{depth ? depth.formatted : `${value}″`}</span>
+      {depth ? (
+        <>
+          {" "}
+          <span
+            title={depth.title}
+            className="font-mono text-[10px] uppercase tracking-[0.08em] text-bark"
+          >
+            {depth.label}
+            {depth.srNote && <span className="sr-only">{depth.srNote}</span>}
+          </span>
+        </>
+      ) : (
+        isModelEstimate(source) && <>{" "}<ModelBadge /></>
+      )}
       <Link href={`/resorts/${slug}`} className={resortLink}>
         {name}
       </Link>
@@ -56,6 +85,7 @@ export function HubSummaryStrip({ summary, syncLabel, offSeason, topScore = null
             slug={summary.deepestBase?.slug}
             source={summary.deepestBase?.source}
             empty={offSeason ? "Off-season · no base" : "No base reported"}
+            showDepthOrigin
           />
         </dd>
       </div>

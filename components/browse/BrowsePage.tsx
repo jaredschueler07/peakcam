@@ -18,6 +18,7 @@ import { pickFeatured } from "@/lib/featured-resorts";
 import { compareHeadline, headlineBasis, headlineRating, matchesHeadlineFilter, type HeadlineFilter, type HeadlineKind, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import type { Quotable } from "@/lib/quotable";
 import { isModelEstimate } from "@/lib/snow-source";
+import { depthDisplay, visibleBaseDepth } from "@/lib/depth-display";
 import type { PowderTickerRow } from "@/lib/powder-ticker";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import { HeadlineBadge } from "@/components/ui/Badge";
@@ -323,6 +324,7 @@ export function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; sc
       <div className="flex gap-4 overflow-x-auto pb-4 -mx-2 px-2 scrollbar-hide">
         {featured.map((resort) => {
           const snow = resort.snow_report;
+          const depth = depthDisplay(snow?.base_depth, snow?.source);
           // The card's one verdict: its Snow Score, or its conditions rating
           // when it has no usable score (lib/headline-rating.ts).
           const headline = headlineRating(resort, scores?.scores[resort.id]);
@@ -358,9 +360,12 @@ export function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; sc
                   <div className={`grid ${hasRuns ? "grid-cols-3" : "grid-cols-2"} gap-2 pt-3 border-t-[1.5px] border-dashed border-bark/60`}>
                     <div className="text-center">
                       <div className="font-display font-black text-ink text-2xl leading-none tabular-nums">
-                        {snow.base_depth != null ? `${snow.base_depth}″` : "\u2014"}
+                        {depth.formatted}
                       </div>
-                      <div className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>Base</div>
+                      <div title={depth.title} className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>
+                        {depth.label}
+                        {depth.srNote && <span className="sr-only">{depth.srNote}</span>}
+                      </div>
                     </div>
                     <div className="text-center">
                       <div className="font-display font-black text-alpen text-2xl leading-none tabular-nums">
@@ -573,7 +578,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
       list = [...list].sort(byBest);
     } else if (sort === "snow") {
       list = [...list].sort(
-        (a, b) => (b.snow_report?.base_depth ?? -1) - (a.snow_report?.base_depth ?? -1)
+        (a, b) => (visibleBaseDepth(b.snow_report) ?? -1) - (visibleBaseDepth(a.snow_report) ?? -1)
       );
     } else if (sort === "name") {
       list = [...list].sort((a, b) => a.name.localeCompare(b.name));

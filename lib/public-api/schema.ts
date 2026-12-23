@@ -39,6 +39,8 @@ const MEASURED_AT_DOC =
 const FETCHED_AT_DOC = "ISO-8601 instant PeakCam last read this value from its source (ingest time).";
 const OBSERVED_AT_DOC =
   "When the source took the reading, when PeakCam knows it. `snotel`: the day of the NRCS daily value the report was built from, stamped at the end of that UTC day like `measuredNow[].observedAt` (day resolution, one new value a day). Null for model estimates (`open_meteo`), which observe nothing, and when the reading day is not known.";
+const MODEL_VALID_AT_DOC =
+  "ISO-8601 UTC instant of the weather-model valid hour behind an `open_meteo` estimate, independent of `fetchedAt`. Omitted for non-model sources and when unavailable.";
 
 // `.describe()` as well as the registry entry: zod prints only `.describe()` text into the OpenAPI components
 // and the /.well-known/schemas files, so a description passed to `.register()` alone is never published.
@@ -126,9 +128,26 @@ const PCT_OF_NORMAL_STATUS_VALUES_TEXT = SNOW_PCT_OF_NORMAL_STATUSES.map((status
 const PCT_OF_NORMAL_STATUS_DOC = `Why \`snow.pctOfNormal.value\` is or is not there. ${PCT_OF_NORMAL_STATUS_VALUES_TEXT}.`;
 export const PctOfNormalStatusSchema = z.enum(SNOW_PCT_OF_NORMAL_STATUSES).describe(PCT_OF_NORMAL_STATUS_DOC).register(publicApiRegistry, { id: "PctOfNormalStatus", description: PCT_OF_NORMAL_STATUS_DOC });
 
+const OFFICIAL_DEPTH_DOC =
+  "Dated official base depth range published by the resort operator, when PeakCam has a fresh report. Separate from telemetry `baseDepth`, which is always a sensor reading, a weather-model estimate, or null (never overwritten with or synthesized from an operator range).";
+export const OfficialDepthSchema = z
+  .object({
+    minIn: z.number().describe("Lower bound of the operator-reported base depth range, inches."),
+    maxIn: z.number().describe("Upper bound of the operator-reported base depth range, inches (equals `minIn` for a single published figure)."),
+    observedAt: z.string().describe("ISO-8601 instant the operator published or observed this depth."),
+    label: z.string().describe("Operator or source label for this official depth report."),
+    url: z.string().describe("Source link to the operator's published depth report."),
+  })
+  .describe(OFFICIAL_DEPTH_DOC)
+  .register(publicApiRegistry, { id: "OfficialDepth", description: OFFICIAL_DEPTH_DOC });
+
+const OFFICIAL_DEPTH_FIELD_DOC =
+  "Fresh dated official base depth report from the resort operator (range in inches, label, source link, and timestamp), or null when none is available or fresh. Independent of telemetry `baseDepth` (which suppresses modeled zeros as null and preserves legitimate station zeros).";
+
 export const SnowSchema = z
   .object({
-    baseDepth: MeasurementSchema.describe("Snow depth at the station or model point, inches."),
+    baseDepth: MeasurementSchema.describe("Snow depth at the station or model point, inches. Weather-model (`open_meteo`) zeros are suppressed as null across every status; legitimate station zeros (0) are preserved."),
+    officialDepth: OfficialDepthSchema.nullable().optional().describe(OFFICIAL_DEPTH_FIELD_DOC),
     newSnow24h: MeasurementSchema.describe("New snow in the last 24 hours, inches."),
     newSnow48h: MeasurementSchema.describe("New snow in the last 48 hours, inches."),
     swe: MeasurementSchema.describe("Snow water equivalent, inches."),
@@ -144,6 +163,7 @@ export const SnowSchema = z
     narrative: z.string().nullable().describe("One-paragraph plain-language conditions summary, when the report carries one."),
     reportedAt: z.string().nullable().describe("ISO-8601 instant the latest report row was written by the sync (equals every field's `fetchedAt`). Not the reading time; that is `observedAt`."),
     observedAt: z.string().nullable().optional().describe(OBSERVED_AT_DOC),
+    modelValidAt: z.string().optional().describe(MODEL_VALID_AT_DOC),
     source: MeasurementSourceSchema.nullable().describe("Source of the latest report as a whole (the per-field `source` values agree with it today)."),
     sourceKind: SourceKindSchema.nullable().optional().describe(SOURCE_KIND_DOC),
     ratingBasis: RatingBasisSchema.nullable().optional().describe(
@@ -643,7 +663,8 @@ export const ResortLightSchema = z
     location: LocationSchema.omit({ baseElevationFt: true, summitElevationFt: true }),
     snow: z
       .object({
-        baseDepth: z.number().nullable(),
+        baseDepth: z.number().nullable().describe("Snow depth at the station or model point, inches. Weather-model (`open_meteo`) zeros are suppressed as null; legitimate station zeros (0) are preserved."),
+        officialDepth: OfficialDepthSchema.nullable().optional().describe(OFFICIAL_DEPTH_FIELD_DOC),
         newSnow24h: z.number().nullable(),
         newSnow48h: z.number().nullable(),
         unit: z.literal("in"),
@@ -921,6 +942,7 @@ export type SourceKindPublic = z.infer<typeof SourceKindSchema>;
 export type Station = z.infer<typeof StationSchema>;
 export type Measurement = z.infer<typeof MeasurementSchema>;
 export type TrendMeasurement = z.infer<typeof TrendMeasurementSchema>;
+export type OfficialDepthPublic = z.infer<typeof OfficialDepthSchema>;
 export type SnowPublic = z.infer<typeof SnowSchema>;
 export type SeasonPublic = z.infer<typeof SeasonSchema>;
 export type SeasonStatus = z.infer<typeof SeasonStatusSchema>;
@@ -1272,6 +1294,7 @@ export const ConditionStatusFieldSchema = conditionField(ResortStatusSchema, "Co
 export const SnowQualitySchema = z.enum(["powder", "packed", "spring", "ice"]);
 export const ConditionSnowQualityFieldSchema = conditionField(SnowQualitySchema, "ConditionSnowQualityField", "Snow quality derived from the conditions engine's tags.");
 
+const DEPTH_DISAGREEMENT_DOC = "The station and the operator disagree about the base depth by more than 30 % because they may reflect different locations on the mountain. Quote both with their source.";
 export const DepthDisagreementSchema = z
   .object({
     measuredIn: z.number(),
@@ -1280,7 +1303,8 @@ export const DepthDisagreementSchema = z
     preferred: z.literal("measured"),
     note: z.string(),
   })
-  .register(publicApiRegistry, { id: "DepthDisagreement", description: "The station and the operator disagree about the base depth by more than 30 %. Quote the measured value." });
+  .describe(DEPTH_DISAGREEMENT_DOC)
+  .register(publicApiRegistry, { id: "DepthDisagreement", description: DEPTH_DISAGREEMENT_DOC });
 
 export const ConditionsContractSchema = z
   .object({
@@ -1305,8 +1329,8 @@ export const ConditionsContractSchema = z
     depthDisagreement: DepthDisagreementSchema.nullable(),
     seasonOpening: ConditionTextFieldSchema.describe("YYYY-MM-DD. Source `operator` for a resort-confirmed date, `profile` for a third-party projection."),
     seasonClosing: ConditionTextFieldSchema.describe("YYYY-MM-DD, mainly Southern-hemisphere rows."),
-    baseDepthIn: ConditionNumberFieldSchema.describe("Measured (or model) base depth from the snow report, inches. Prefer this over `operatorBaseDepthIn`."),
-    operatorBaseDepthIn: ConditionNumberFieldSchema.describe("The operator's own base figure, when a feed carries one."),
+    baseDepthIn: ConditionNumberFieldSchema.describe("Measured (or model) base depth from the snow report, inches. Weather-model zeros are suppressed as null regardless of operating status; legitimate station zeros (0) are preserved. May differ from `operatorBaseDepthIn` because station and operator may reflect different locations on the mountain."),
+    operatorBaseDepthIn: ConditionNumberFieldSchema.describe("The operator's own scalar base figure, from the operator feed or a fresh exact-point `snow.officialDepth` (`minIn === maxIn`) with its own `observedAt`. Ranges are never collapsed to a scalar."),
     newSnow24hIn: ConditionNumberFieldSchema,
     newSnow48hIn: ConditionNumberFieldSchema,
     sweIn: ConditionNumberFieldSchema.describe("Snow water equivalent, inches."),
@@ -1349,11 +1373,13 @@ export const ResortConditionsSchema = z
           sourceKind: SourceKindSchema.nullable().optional().describe("The report's kind of evidence: `station` or `model` today. The fields in `data` use the conditions vocabulary (`snotel`, `model`, ...) for the same thing."),
           fetchedAt: z.string().nullable().describe("ISO-8601 instant PeakCam last read the source. The snow-report fields in `data` carry this instant as their `observedAt`."),
           observedAt: z.string().nullable().describe(OBSERVED_AT_DOC),
+          modelValidAt: z.string().optional().describe(MODEL_VALID_AT_DOC),
+          officialDepth: OfficialDepthSchema.nullable().optional().describe(OFFICIAL_DEPTH_FIELD_DOC),
         })
         .nullable()
         .optional()
         .describe(
-          "Which reading the snow-report fields in `data` rest on. Their freshness tier and `ageHours` measure the time since `fetchedAt` (PeakCam's last read of the source); `observedAt` here is the station reading's own day, null for a model estimate. Null when the resort has no snow report.",
+          "Which reading the snow-report fields in `data` rest on. Their freshness tier and `ageHours` measure the time since `fetchedAt` (PeakCam's last read of the source); `observedAt` here is the station reading's own day, null for a model estimate. `officialDepth` carries a fresh dated official operator depth range (or null), independent of telemetry; fresh exact-point values (`minIn === maxIn`) also populate `data.operatorBaseDepthIn` with their own `observedAt` when no operator-feed base depth is present. Null when the resort has no snow report.",
         ),
     }),
     data: ConditionsContractSchema,

@@ -223,12 +223,12 @@ const SURFACES = [
     name: "popup",
     render: (resort: ResortWithData, headlineScores?: HeadlineScoreIndex) => renderToStaticMarkup(createElement(MapPopupCard, { resort, headlineScores })),
     /** The header: everything before the stat strip. */
-    header: /^Alta Wasatch · UT (.*?) 36″ Base /,
+    header: /^Alta Wasatch · UT (.*?) 36″ Station \(SNOTEL station snow depth\) /,
   },
   {
     name: "sheet",
     render: (resort: ResortWithData, headlineScores?: HeadlineScoreIndex) => renderToStaticMarkup(createElement(MapBottomSheet, { resort, headlineScores, onClose() {}, onViewResort() {} })),
-    header: /^Alta Wasatch · UT (.*?) 36″ Base /,
+    header: /^Alta Wasatch · UT (.*?) 36″ Station \(SNOTEL station snow depth\) /,
   },
 ];
 

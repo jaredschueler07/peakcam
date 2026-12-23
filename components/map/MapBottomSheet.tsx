@@ -9,6 +9,7 @@ import type { ResortWithData } from "@/lib/types";
 import { headlineRating, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import { isOffSeason, timeAgo, OFF_SEASON_COLOR } from "@/lib/map-utils";
 import { isModelEstimate } from "@/lib/snow-source";
+import { depthDisplay } from "@/lib/depth-display";
 import { HeadlineBadge } from "@/components/ui/Badge";
 import { isDropInEnabled, isDropInResort } from "@/lib/drop-in-flag";
 const DropInLink = dynamic(() => import("@/components/drop-in/DropInLink"));
@@ -83,8 +84,9 @@ export default function MapBottomSheet({
   // Spelled out, not the "Model" mark: a phone has no hover for its tooltip.
   const sourceNote = isModelEstimate(snow?.source) ? "Model estimate" : null;
 
-  const stats: { label: string; value: string; accent?: boolean }[] = [
-    { label: "Base", value: snow?.base_depth != null ? `${snow.base_depth}″` : "—" },
+  const depth = depthDisplay(snow?.base_depth, snow?.source);
+  const stats: { label: string; value: string; accent?: boolean; title?: string; srNote?: string }[] = [
+    { label: depth.label, value: depth.formatted, title: depth.title, srNote: depth.srNote },
     { label: "24h", value: snow?.new_snow_24h != null ? `${snow.new_snow_24h}″` : "—", accent: true },
     { label: "48h", value: snow?.new_snow_48h != null ? `${snow.new_snow_48h}″` : "—" },
     // No production feed writes trail counts: the stat is left out when the
@@ -165,8 +167,9 @@ export default function MapBottomSheet({
                 >
                   {s.value}
                 </p>
-                <p className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>
+                <p title={s.title} className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>
                   {s.label}
+                  {s.srNote && <span className="sr-only">{s.srNote}</span>}
                 </p>
               </div>
             ))}

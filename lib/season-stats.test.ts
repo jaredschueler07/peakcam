@@ -158,3 +158,26 @@ test("pastSeasons totalIn sums every row in season.rows even past day 273", () =
   assert.equal(past.length, 1);
   assert.equal(past[0].totalIn, 15);
 });
+
+test("seasonToDate suppresses nonpositive model currentBaseIn without altering history or station zeros", () => {
+  const rows: DailyRow[] = [
+    row("2026-10-01", 12),
+    row("2026-10-02", 0),
+  ];
+  for (const src of ["open_meteo", "open-meteo", "model"] as const) {
+    const modelZero = seasonToDate(rows, [], "2026-10-02", "north", src);
+    assert.equal(modelZero.currentBaseIn, null, src);
+    assert.equal(modelZero.lastMeasuredDate, "2026-10-02", src);
+    assert.equal(modelZero.daysMeasured, 2, src);
+    assert.deepEqual(modelZero.deepestBase, { depthIn: 12, date: "2026-10-01" }, src);
+  }
+  const modelNegative = seasonToDate([row("2026-10-01", -2)], [], "2026-10-01", "north", "open_meteo");
+  assert.equal(modelNegative.currentBaseIn, null);
+  assert.equal(modelNegative.lastMeasuredDate, "2026-10-01");
+  assert.equal(modelNegative.deepestBase, null);
+
+  assert.equal(seasonToDate([row("2026-10-01", 15)], [], "2026-10-01", "north", "open_meteo").currentBaseIn, 15);
+  assert.equal(Object.is(seasonToDate([row("2026-10-01", -0)], [], "2026-10-01", "north", "snotel").currentBaseIn, 0), true);
+  assert.equal(seasonToDate(rows, [], "2026-10-02", "north", "snotel").currentBaseIn, 0);
+  assert.equal(seasonToDate(rows, [], "2026-10-02", "north").currentBaseIn, 0);
+});

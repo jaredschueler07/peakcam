@@ -542,7 +542,7 @@ test("get_resort_conditions carries the P6 envelope: Alta is OPEN on the operato
   assert.equal(doc.data.forecastNext48hCm.source, "none"); // no stored run for Alta in the fixtures
   assert.equal(doc.meta.freshness.status, "live");
   assert.equal(doc.measuredNow.length, 2);
-  assert.match(doc.sentence, /^As of 10:00 a\.m\. MT Dec 20, Alta is open: 7 of 11 lifts open \(operator feed, 1 h old\); base 60 in\. \(SNOTEL, checked 6 h ago\), 12 in\. of new snow in 24 h \(SNOTEL\)\.$/);
+  assert.match(doc.sentence, /^As of 10:00 a\.m\. MT Dec 20, Alta is open: 7 of 11 lifts open \(operator feed, 1 h old\); station depth 60 in\. \(SNOTEL, checked 6 h ago\), 12 in\. of new snow in 24 h \(SNOTEL\)\.$/);
   // The envelope's own schema validates the structured result minus the compatibility subset.
   const { schemaVersion, schemaUrl, sentence, meta, data, measuredNow, slug, name, canonicalUrl, apiUrl, attribution, license } = alta.structuredContent as Record<string, unknown>;
   assert.doesNotThrow(() => ResortConditionsSchema.parse({ schemaVersion, schemaUrl, sentence, meta, data, measuredNow, slug, name, canonicalUrl, apiUrl, attribution, license }));
@@ -1117,7 +1117,7 @@ test("ask names the Snow Score on a single-resort and a compare answer, and noth
     return AskAnswerSchema.parse((await ask.handler(ask.inputSchema.parse({ question }))).structuredContent).sentence;
   };
   // No score row: the conditions rating is the fallback and the answer stays the snow numbers alone.
-  assert.match(await sentence("How is the snow at Ski Portillo?"), /base 20 in\.$/);
+  assert.match(await sentence("How is the snow at Ski Portillo?"), /weather-model estimate for Ski Portillo puts .*snow depth 20 in\.$/);
   // Scores from two days: each carries its own, next to the resort's name and outside "reports …", which is the station's.
   assert.match(
     await sentence("Compare Alta and Breckenridge"),

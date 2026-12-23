@@ -12,6 +12,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { ResortWithData } from "./types";
+import { visibleBaseDepth } from "./depth/public";
 import { buildResortFaq, locationSentence, publishablePctOfNormal, type ResortFaqItem } from "./resort-copy";
 import { formatOpeningDate, type ResortOpening } from "./openings";
 import { resortLocalDay } from "./resort-timezone";
@@ -213,25 +214,32 @@ function passQuestion(resort: ResortWithData, profile: ResortProfile): ResortFaq
 
 function baseDepthQuestion(resort: ResortWithData, station: StationInfo | null | undefined): ResortFaqItem | null {
   const snow = resort.snow_report;
-  if (!snow || snow.base_depth == null || !Number.isFinite(Number(snow.base_depth))) return null;
+  const base = visibleBaseDepth(snow);
+  if (!snow || base == null) return null;
   const when = formatMountainTime(snow.updated_at);
   if (!when) return null;
-  const base = Number(snow.base_depth);
+  const isStation = snow.source === "snotel" && Boolean(resort.snotel_station_id);
   const n24 = snow.new_snow_24h == null ? null : Number(snow.new_snow_24h);
   const sentences: string[] = [];
-  if (snow.source === "snotel") {
+  if (isStation) {
     const where = station?.name ? ` at the ${station.name} station${station.elevationFt != null ? ` (${formatFeet(station.elevationFt)})` : ""}` : "";
     // `when` is PeakCam's last check of the station, not the reading's time: the sensor publishes one value a day, named by its own day when known.
-    sentences.push(`As of ${when}, the latest daily reading from the SNOTEL sensor${where} puts the base at ${inchesWord(base)} at ${resort.name}.`);
-    const readingDay = formatOpeningDate(reportObservedDate(snow, Boolean(resort.snotel_station_id)));
+    sentences.push(`As of ${when}, the latest daily reading from the SNOTEL sensor${where} shows ${inchesWord(base)} of snow depth for ${resort.name}.`);
+    const readingDay = formatOpeningDate(reportObservedDate(snow, true));
     if (readingDay) sentences.push(`The reading is for ${readingDay}.`);
+  } else if (snow.source === "open_meteo") {
+    sentences.push(`As of ${when}, the latest weather-model estimate for ${resort.name} puts snow depth at ${inchesWord(base)}.`);
+  } else if (snow.source === "pipeline") {
+    sentences.push(`As of ${when}, the latest ${sourceLabel(snow.source)} for ${resort.name} puts snow depth at ${inchesWord(base)}.`);
+  } else if (snow.source === "snotel") {
+    sentences.push(`As of ${when}, the latest report for ${resort.name} puts snow depth at ${inchesWord(base)} (${sourceLabel(snow.source)}, no assigned station).`);
   } else {
     sentences.push(`As of ${when}, the latest report for ${resort.name} puts the base at ${inchesWord(base)} (${sourceLabel(snow.source)}).`);
   }
   if (n24 != null && Number.isFinite(n24) && n24 > 0) {
     // "Fell" is a measurement: only the station row says it.
     sentences.push(
-      snow.source === "snotel"
+      isStation
         ? `${inchesWord(n24)} of new snow fell in the last 24 hours.`
         : `The same report has ${inchesWord(n24)} of new snow in the last 24 hours.`,
     );

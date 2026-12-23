@@ -586,3 +586,16 @@ test("published status wording: a lift-feed opening can start a season, the day 
     assert.doesNotMatch(text, /US Pacific/, `${name} still dates the season status in US Pacific`);
   }
 });
+
+test("official-depth schema and agent docs describe snow.officialDepth and modeled zero suppression", () => {
+  const files = buildJsonSchemas();
+  assert.ok("official-depth" in files, "official-depth.json is published");
+  const llms = buildLlmsFull();
+  assert.match(llms, /`snow\.officialDepth`/);
+  assert.match(llms, /modeled.*zero/i);
+  assert.match(llms, /station.*zero/i);
+  const gpt = buildGptInstructions();
+  assert.match(gpt, /`snow\.officialDepth`/);
+  const openapi = buildOpenApiDocument() as { info: { description: string } };
+  assert.match(openapi.info.description, /`snow\.officialDepth`/);
+});

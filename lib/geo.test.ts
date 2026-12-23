@@ -223,6 +223,21 @@ test("summarizeNearby: flags a weather-model row and adds nothing to a station r
   assert.equal("modelEstimate" in unknown, false);
 });
 
+test("summarizeNearby: hides nonpositive model base depth while keeping station zero", () => {
+  const [modelZero, modelNeg, stationZero, stationNaN] = summarizeNearby([
+    { resort: full("model-zero", { snow_report: { base_depth: 0, new_snow_24h: 0, source: "open_meteo" } }), miles: 1 },
+    { resort: full("model-neg", { snow_report: { base_depth: -2, new_snow_24h: 3, source: "open_meteo" } }), miles: 2 },
+    { resort: full("station-zero", { snow_report: { base_depth: 0, new_snow_24h: 0, source: "snotel" } }), miles: 3 },
+    { resort: full("station-nan", { snow_report: { base_depth: Number.NaN, new_snow_24h: 0, source: "snotel" } }), miles: 4 },
+  ]);
+  assert.equal(modelZero.baseDepth, null);
+  assert.equal(modelZero.newSnow24h, 0);
+  assert.equal(modelNeg.baseDepth, null);
+  assert.equal(modelNeg.newSnow24h, 3);
+  assert.equal(stationZero.baseDepth, 0);
+  assert.equal(stationNaN.baseDepth, null);
+});
+
 test("summarizeNearby: attaches a neighbour's light Snow Score only when the lookup has one", () => {
   const hits: NearbyHit<NearbySummaryResortLike>[] = [
     { resort: full("scored"), miles: 1 },

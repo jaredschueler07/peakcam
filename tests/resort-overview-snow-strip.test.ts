@@ -127,7 +127,7 @@ test("off-season the page shows no rating, so it prints no basis line either", (
   // Portillo in December: a 36 in model base computes Fair, and the chip says Off-season.
   const text = snowSection(t, resort({ lat: -32.8, country: "CL", state: "Chile", snotel_station_id: null, snow_report: snow(MODEL) }));
   assert.doesNotMatch(text, /Conditions rating:/);
-  assert.match(text, /Base Depth/, "the snow strip itself still renders");
+  assert.match(text, /Estimated depth/, "the snow strip itself still renders");
 });
 
 // ── Percent-of-normal tile (audit #6b) ───────────────────────

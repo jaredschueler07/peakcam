@@ -243,6 +243,8 @@ test("depth disagreement flags a gap above 30 % of the larger value and prefers 
   assert.equal(d.differencePct, 40);
   assert.equal(d.preferred, "measured");
   assert.match(d.note, /42 in.*70 in.*40 %/);
+  assert.match(d.note, /may reflect different locations/i);
+  assert.doesNotMatch(d.note, /measured value leads|deepest stake|Quote the measured value/i);
   assert.equal(depthDisagreement(70, 42)!.differencePct, 40);
 });
 
@@ -377,6 +379,8 @@ test("buildConditions: an operator base that disagrees with the station is expos
   assert.ok(c.depthDisagreement);
   assert.equal(c.depthDisagreement!.differencePct, 40);
   assert.ok(c.reasons.some((r) => /disagree by 40 %/.test(r)));
+  assert.ok(c.reasons.some((r) => /may reflect different locations/i.test(r)));
+  assert.doesNotMatch(c.reasons.join(" "), /measured value leads/i);
   // A model base never triggers the comparison: it is not a measurement.
   const model = buildConditions(input({ hasStation: false, report: { ...input().report!, source: "open_meteo" }, operator: operator({ baseDepthIn: 70 }) }));
   assert.equal(model.depthDisagreement, null);
@@ -572,12 +576,45 @@ test("base depth: a model 0 in at an open resort is not shown (Killington, Whist
   assert.equal(c.status.value, "OPEN");
   assert.equal(c.baseDepthIn.value, null);
   assert.equal(c.baseDepthIn.source, "none");
-  assert.ok(c.reasons.some((r) => /valley-level snowpack, not the resort's base/.test(r)));
+  assert.ok(c.reasons.some((r) => /model grid cell's snowpack, not the resort's base/.test(r)));
+  assert.doesNotMatch(c.reasons.join(" "), /valley-level/i);
   // A non-zero model value is kept and labelled an estimate, never "measured".
   const est = buildConditions(input({ hasStation: false, report: { ...input().report!, source: "open_meteo", base_depth: 20 } }));
   assert.equal(est.baseDepthIn.value, 20);
   assert.equal(baseDepthLabel(est.baseDepthIn.source), "Base depth (model estimate)");
   assert.equal(baseDepthLabel("snotel"), "Base depth (measured)");
+});
+
+test("base depth: modeled zero is suppressed across every status while legitimate station zero is preserved", () => {
+  const cases: Array<[string, Partial<ConditionsInput>]> = [
+    ["OPEN", {}],
+    ["CLOSED_TODAY", { operator: operator({ liftsOpen: 0, liftsScheduled: 0, liftsHold: 0, liftsClosed: 11, liftsTotal: 11 }) }],
+    ["PRE_SEASON", { opening: opening({ confirmed_open: "2026-12-28" }), operator: null }],
+    ["OFF_SEASON", { hemisphere: "south", opening: opening({ season: "2026", closing_date: "2026-10-05" }), operator: null }],
+    ["UNKNOWN (offline)", { opening: null, operator: null }],
+  ];
+  for (const [expected, over] of cases) {
+    const c = buildConditions(input({ hasStation: false, report: { ...input().report!, source: "open_meteo", base_depth: 0 }, ...over }));
+    assert.equal(c.status.value, expected.split(" ")[0], expected);
+    assert.equal(c.baseDepthIn.value, null, `${expected}: model 0 suppressed`);
+    assert.equal(c.baseDepthIn.source, "none", `${expected}: source cleared`);
+    assert.equal(c.baseDepthIn.freshness.tier, "unknown", `${expected}: tier unknown`);
+    const reason = c.reasons.find((r) => /model grid cell's snowpack, not the resort's base/.test(r));
+    assert.ok(reason, `${expected}: reason explains suppression`);
+    assert.doesNotMatch(reason, /valley-level/i, `${expected}: reason avoids valley-level claim`);
+    if (c.status.value !== "OPEN") {
+      assert.doesNotMatch(reason, /at an open resort/, `${expected}: reason must not claim resort is open`);
+    }
+  }
+  const neg = buildConditions(input({ hasStation: false, opening: null, operator: null, report: { ...input().report!, source: "open_meteo", base_depth: -2 } }));
+  assert.equal(neg.baseDepthIn.value, null);
+  assert.equal(neg.baseDepthIn.source, "none");
+
+  const stationZero = buildConditions(input({ hasStation: true, opening: null, operator: null, report: { ...input().report!, source: "snotel", base_depth: 0 } }));
+  assert.equal(stationZero.status.value, "UNKNOWN");
+  assert.equal(stationZero.baseDepthIn.value, 0, "legitimate station zero preserved");
+  assert.equal(stationZero.baseDepthIn.source, "snotel");
+  assert.equal(stationZero.recommendableToday, false);
 });
 
 // ── Feed-detected openings (lib/feed-opening.ts, migration 037) ──
@@ -714,4 +751,27 @@ test("deriveSeasonState without a feed is the old date-only mapping, case by cas
 
 test("a future operator reading cannot be live", () => {
   assert.deepEqual(freshnessFor("operator", "2099-12-20T12:00:00Z", NOW), { tier: "unknown", ageHours: null });
+});
+
+test("buildConditions uses operatorBaseDepth with its own timestamp only when operator feed lacks baseDepthIn", () => {
+  const officialAt = hoursAgo(4);
+  const c = buildConditions(input({ operator: operator({ observedAt: hoursAgo(1), baseDepthIn: null }), operatorBaseDepth: { value: 70, observedAt: officialAt } }));
+  assert.equal(c.status.observedAt, hoursAgo(1));
+  assert.equal(c.liftsOpen.observedAt, hoursAgo(1));
+  assert.equal(c.operatorBaseDepthIn.value, 70);
+  assert.equal(c.operatorBaseDepthIn.source, "operator");
+  assert.equal(c.operatorBaseDepthIn.observedAt, officialAt);
+  assert.deepEqual(c.operatorBaseDepthIn.freshness, { tier: "recent", ageHours: 4 });
+  assert.equal(c.depthDisagreement?.differencePct, 40);
+  assert.doesNotMatch(c.reasons.join(" "), /measured value leads/i);
+
+  const feedWins = buildConditions(input({ operator: operator({ observedAt: hoursAgo(1), baseDepthIn: 50 }), operatorBaseDepth: { value: 70, observedAt: officialAt } }));
+  assert.equal(feedWins.operatorBaseDepthIn.value, 50);
+  assert.equal(feedWins.operatorBaseDepthIn.observedAt, hoursAgo(1));
+  assert.equal(feedWins.depthDisagreement, null);
+
+  const zero = buildConditions(input({ operator: null, operatorBaseDepth: { value: 0, observedAt: officialAt } }));
+  assert.equal(zero.operatorBaseDepthIn.value, 0);
+  assert.equal(zero.operatorBaseDepthIn.observedAt, officialAt);
+  assert.equal(zero.depthDisagreement?.differencePct, 100);
 });

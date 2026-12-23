@@ -21,6 +21,7 @@
 import type { ResortWithData, SnowReportSource } from "./types";
 import { formatMountainTime, inches, latestUpdatedAt, sourceLabel, type Quotable, type QuotableSegment } from "./quotable";
 import { hemisphereOf, seasonOf, type SeasonRef } from "./snow-history";
+import { visibleBaseDepth } from "./depth/public";
 import { POWDER_DAY_IN } from "./season-stats";
 
 export const LEADERBOARD_KINDS = ["best-powder-this-week", "season-powder-days", "deepest-base", "season-snowfall"] as const;
@@ -199,8 +200,8 @@ export function buildLeaderboard(
     if (kind === "deepest-base") {
       const snow = r.snow_report;
       if (!snow || snow.base_depth == null) continue;
-      const value = Number(snow.base_depth);
-      if (!Number.isFinite(value)) continue;
+      const value = visibleBaseDepth({ base_depth: Number(snow.base_depth), source: snow.source });
+      if (value == null) continue;
       entries.push({
         rank: 0,
         ...base,
@@ -218,7 +219,8 @@ export function buildLeaderboard(
     const stationId = source === "snotel" ? (agg.stationId ?? r.snotel_station_id) : null;
     if (kind === "best-powder-this-week") {
       if (agg.lastDate < weekStart) continue;
-      entries.push({ rank: 0, ...base, value: Number(agg.weekTotalIn), unit: "in", source, stationId, measuredAt: dayInstant(agg.lastDate), detail: agg.latestDepthIn != null ? { label: "base", value: inches(Number(agg.latestDepthIn)) } : null });
+      const latestDepth = agg.latestDepthIn == null ? null : visibleBaseDepth({ base_depth: Number(agg.latestDepthIn), source });
+      entries.push({ rank: 0, ...base, value: Number(agg.weekTotalIn), unit: "in", source, stationId, measuredAt: dayInstant(agg.lastDate), detail: latestDepth != null ? { label: "base", value: inches(latestDepth) } : null });
     } else if (kind === "season-powder-days") {
       entries.push({ rank: 0, ...base, value: agg.powderDays, unit: "days", source, stationId, measuredAt: dayInstant(agg.lastDate), detail: { label: "season", value: inches(Number(agg.seasonTotalIn)) } });
     } else {

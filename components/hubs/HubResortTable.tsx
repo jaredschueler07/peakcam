@@ -6,6 +6,7 @@ import { regionHubPath, slugifyHub, stateHubPath, stateLabel } from "@/lib/hubs"
 import { hasOpenLifts, hubDisplayRating, liftsCellLabel, liftsCellText, liftsFootnote, liftsMobileText, opensToday, type HubLiftsIndex } from "@/lib/hub-lifts";
 import { conditionsText, headlineCaption, headlineStatusText } from "@/lib/rating-labels";
 import { isModelEstimate } from "@/lib/snow-source";
+import { depthDisplay, visibleBaseDepth } from "@/lib/depth-display";
 import { HeadlineChip } from "@/components/ui/Badge";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import { HubRatingPill } from "./HubRatingPill";
@@ -28,7 +29,19 @@ interface Props {
 
 const num = "font-mono text-[13px] font-bold tabular-nums";
 
-function Inches({ value, strong = false }: { value: number | null | undefined; strong?: boolean }) {
+function Inches({
+  value,
+  strong = false,
+  label,
+  title,
+  srNote,
+}: {
+  value: number | null | undefined;
+  strong?: boolean;
+  label?: string;
+  title?: string;
+  srNote?: string;
+}) {
   if (value == null) {
     return (
       <span aria-label="No reading" className={`${num} text-bark`}>
@@ -36,7 +49,17 @@ function Inches({ value, strong = false }: { value: number | null | undefined; s
       </span>
     );
   }
-  return <span className={`${num} ${strong && value > 0 ? "text-ink" : "text-bark-dk"}`}>{value}″</span>;
+  return (
+    <span className={`${num} ${strong && value > 0 ? "text-ink" : "text-bark-dk"}`}>
+      {value}″
+      {label && (
+        <span title={title} className="ml-1 font-mono text-[10px] font-normal uppercase tracking-[0.06em] text-bark">
+          {label}
+          {srNote && <span className="sr-only">{srNote}</span>}
+        </span>
+      )}
+    </span>
+  );
 }
 
 function PlaceCell({ resort, placeColumn, linkedRegionSlugs }: Pick<Props, "placeColumn" | "linkedRegionSlugs"> & { resort: ResortWithData }) {
@@ -64,7 +87,7 @@ function PlaceCell({ resort, placeColumn, linkedRegionSlugs }: Pick<Props, "plac
  * rating to show (hubDisplayRating); its score, when it has one, stands.
  */
 function VerdictCell({ resort, score, basis, offSeason }: { resort: ResortWithData; score?: HeadlineScoreInput; basis: HeadlineKind; offSeason: boolean }) {
-  const rating = hubDisplayRating(resort.cond_rating, resort.snow_report?.base_depth);
+  const rating = hubDisplayRating(resort.cond_rating, visibleBaseDepth(resort.snow_report));
   const headline = offSeason ? null : headlineRating({ cond_rating: rating }, score);
   if (offSeason || basis === "conditions") return <HubRatingPill rating={rating} offSeason={offSeason} />;
   if (!headline) {
@@ -125,6 +148,7 @@ export function HubResortTable({ resorts, placeColumn, linkedRegionSlugs, now, l
         <tbody className="divide-y divide-ink/10">
           {resorts.map((resort) => {
             const snow = resort.snow_report;
+            const base = depthDisplay(snow?.base_depth, snow?.source);
             const cams = resort.cams.filter((cam) => cam.is_active).length;
             const resortLifts = lifts[resort.id];
             return (
@@ -149,8 +173,14 @@ export function HubResortTable({ resorts, placeColumn, linkedRegionSlugs, now, l
                 <td className="hidden px-3 py-3 md:table-cell">
                   <PlaceCell resort={resort} placeColumn={placeColumn} linkedRegionSlugs={linkedRegionSlugs} />
                 </td>
-                <td className="px-3 py-3 text-right">
-                  <Inches value={snow?.base_depth} strong />
+                <td className="whitespace-nowrap px-3 py-3 text-right">
+                  <Inches
+                    value={base.value}
+                    strong
+                    label={base.value != null ? base.label : undefined}
+                    title={base.title}
+                    srNote={base.srNote}
+                  />
                 </td>
                 <td className="px-3 py-3 text-right">
                   <Inches value={snow?.new_snow_24h} strong />

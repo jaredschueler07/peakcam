@@ -34,6 +34,7 @@ import {
   type SeasonRef,
   type SeasonRows,
 } from "./snow-history";
+import { visibleBaseDepth } from "./depth/public";
 
 /** A powder day is a day with at least this much measured new snow. The one place the number lives. */
 export const POWDER_DAY_IN = 8;
@@ -156,6 +157,7 @@ export function seasonToDate(
   normals: readonly CumulativeNormalRow[],
   today: string,
   hemisphere: Hemisphere = "north",
+  source?: string | null,
 ): SeasonToDate {
   const season = seasonOf(today, hemisphere);
   const all = normalizeRows(rows).filter((r) => r.date <= today);
@@ -203,7 +205,10 @@ export function seasonToDate(
     snowDays: snowDays(current.rows),
     powderDays: powderDays(current.rows),
     powderDayThresholdIn: POWDER_DAY_IN,
-    currentBaseIn: lastMeasured?.snowDepthIn ?? null,
+    currentBaseIn: visibleBaseDepth({
+      base_depth: lastMeasured?.snowDepthIn,
+      source: source === "open-meteo" ? "open_meteo" : source,
+    }),
     deepestBase: deepestBase(current.rows),
     percentOfNormal,
     lastYear,

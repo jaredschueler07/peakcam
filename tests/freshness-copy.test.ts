@@ -43,19 +43,19 @@ function chips(html: string): string[] {
 test("freshness chips: report-sourced numbers read 'checked N h ago', the operator feed keeps its own age", () => {
   const html = renderToStaticMarkup(createElement(FreshnessLabels, { contract: contract("snotel") }));
   const text = chips(html);
-  assert.ok(text.includes("Base depth · SNOTEL · recent · checked 5 h ago"), text.join(" | "));
+  assert.ok(text.includes("Station depth · SNOTEL · recent · checked 5 h ago"), text.join(" | "));
   assert.ok(text.includes("24 h new · SNOTEL · recent · checked 5 h ago"), text.join(" | "));
   assert.ok(text.includes("Lifts open · operator · live 1 h"), text.join(" | "));
   // The tooltip says what the instant is.
-  assert.match(html, new RegExp(`title="Base depth: 42″ from SNOTEL, last checked ${hoursAgo(5).replace(/\./g, "\\.")}; recent"`));
+  assert.match(html, new RegExp(`title="Station depth: 42″ from SNOTEL, last checked ${hoursAgo(5).replace(/\./g, "\\.")}; recent"`));
   assert.match(html, new RegExp(`title="Lifts open: 7 from operator, observed ${hoursAgo(1).replace(/\./g, "\\.")}; live 1 h"`));
-  assert.doesNotMatch(html, /Base depth[^"]*, observed /);
+  assert.doesNotMatch(html, /Station depth[^"]*, observed /);
 });
 
 test("freshness chips: a model estimate is 'estimated · checked', never observed", () => {
   const html = renderToStaticMarkup(createElement(FreshnessLabels, { contract: contract("open_meteo") }));
-  assert.ok(chips(html).includes("Base depth · model · estimated · checked 5 h ago"), chips(html).join(" | "));
-  assert.match(html, /title="Base depth: 42″ from model, last checked /);
+  assert.ok(chips(html).includes("Estimated depth · model · estimated · checked 5 h ago"), chips(html).join(" | "));
+  assert.match(html, /title="Estimated depth: 42″ from model, last checked /);
 });
 
 test("the percent-of-normal table heads its time column 'Last checked', not 'Measured'", () => {
@@ -70,9 +70,23 @@ test("the percent-of-normal table heads its time column 'Last checked', not 'Mea
 test("the snow-report page body never labels the sync time as a measurement time", () => {
   const source = readFileSync(join(__dirname, "..", "app", "resorts", "[slug]", "snow-report", "page.tsx"), "utf8");
   assert.doesNotMatch(source, /Measured\{" "\}|>Measured</, "no 'Measured <time>' line and no 'Measured' column over updated_at");
-  assert.match(source, /<th scope="col" className=\{TH\}>Last checked<\/th>/);
+  assert.match(source, /\{showObservedCol && <th scope="col" className=\{`\$\{TH\} hidden md:table-cell`\}>Observed<\/th>\}/);
+  assert.match(source, /<th scope="col" className=\{`\$\{TH\} hidden md:table-cell`\}>Last checked<\/th>/);
+  assert.match(
+    source,
+    /\{showObservedCol && \(\s*<td className=\{`\$\{TD\} hidden whitespace-nowrap text-bark md:table-cell`\}>\s*\{readingDay \? <time dateTime=\{readingDay\}>\{formatIsoDayUtc\(readingDay\)\}<\/time> : "Unavailable"\}\s*<\/td>\s*\)\}/,
+  );
+  assert.match(
+    source,
+    /<td className=\{`\$\{TD\} hidden whitespace-nowrap text-bark md:table-cell`\}><time dateTime=\{snow\.updated_at\}>\{checkedAt\}<\/time><\/td>/,
+  );
+  assert.match(source, /<p className="mt-2 text-sm text-bark">[\s\S]*?Daily reading for <time dateTime=\{readingDay\}>\{formatIsoDayUtc\(readingDay\)\}<\/time>[\s\S]*?"Observation day unavailable; "[\s\S]*?<time dateTime=\{snow\.updated_at\}>\{checkedAt\}<\/time>\.[\s\S]*?<\/p>[\s\S]*?<table className="w-full border-collapse">/, "source paragraph above the table keeps the shared timestamps visible on mobile");
   assert.match(source, /Daily reading for <time dateTime=\{readingDay\}>/);
-  assert.match(source, /snow\.source === "open_meteo" \? "Estimate read"/);
+  assert.match(source, /const checkedAt = snow \? formatDateTimeInZone\(snow\.updated_at, conditions\.timeZone\) : "";/);
+  assert.match(source, /const modelValidAt = reportModelValidAt\(snow\);/);
+  assert.match(source, /Model valid <time dateTime=\{modelValidAt\}>\{formatDateTimeInZone\(modelValidAt, conditions\.timeZone\)\}<\/time>;\{" "\}/);
+  assert.match(source, /snow\.source === "open_meteo" \? \(modelValidAt \? "last checked" : "Estimate read"\) : readingDay \? "last checked" : "Last checked"/);
+  assert.match(source, /<time dateTime=\{snow\.updated_at\}>\{checkedAt\}<\/time>\./);
   assert.match(source, /withObservedDate\(loaded, snowpackDays\)/, "the page attaches the reading day before building its copy");
 });
 

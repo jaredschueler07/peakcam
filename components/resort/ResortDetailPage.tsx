@@ -29,12 +29,24 @@ import { isDropInEnabled, isDropInResort } from "@/lib/drop-in-flag";
 const DropInLink = dynamic(() => import("@/components/drop-in/DropInLink"));
 import { isOffSeason, OFF_SEASON_COLOR, parseConditionsString } from "@/lib/map-utils";
 import { useHydrated } from "@/lib/use-hydrated";
-import { formatLocalDateTime, formatUtcDate } from "@/lib/format-date";
+import { resortTimeZone } from "@/lib/resort-timezone";
 import { ResortAlertCapture } from "@/components/alerts/ResortAlertCapture";
 import { NearbyResorts, type NearbyResortsData } from "@/components/resort/NearbyResorts";
 import { HubBreadcrumb, type BreadcrumbItem } from "@/components/hubs/HubBreadcrumb";
-import type { Quotable } from "@/lib/quotable";
+import type { Quotable, StationInfo } from "@/lib/quotable";
 import { isModelEstimate } from "@/lib/snow-source";
+import { freshOfficialDepth, publicSnowReport, type OfficialDepth } from "@/lib/depth/public";
+import { modelDepthNote } from "@/lib/depth/report-link";
+import { reportModelValidAt } from "@/lib/provenance";
+import {
+  formatDateTimeInZone,
+  formatIsoDayUtc,
+  OfficialDepthCallout,
+  safeExternalUrl,
+  telemetryDepthMeta,
+  type SnowReportWithOfficial,
+  type TelemetryDepthMeta,
+} from "@/components/resort/SnowDepthDisplay";
 import { CamTimelineStrip } from "@/components/resort/CamTimelineStrip";
 import { TimelapseTile } from "@/components/resort/TimelapseClips";
 import type { CamTimelapseClip } from "@/lib/cam-timelapse";
@@ -83,22 +95,14 @@ interface Props {
    * Omitted or null → the hero shows the labelled conditions rating.
    */
   headlineScore?: HeadlineScoreInput | null;
-}
-
-// ─── "Updated …" stamp ───────────────────────────────────────────────────────
-
-/**
- * Hydration-safe timestamp. This whole page is a client component that is
- * also server-rendered (UTC) and ISR-cached; formatting `updated_at` in the
- * visitor's timezone at render time produced "Sep 27, 2:52 PM" on the server
- * and "Sep 27, 9:52 AM" in the browser → React #418 on every resort page, and
- * React then re-rendered the entire tree client-side. Render the deterministic
- * UTC date first, and swap in the local date+time once hydrated. The machine-
- * readable ISO lives in `dateTime` either way.
- */
-function UpdatedStamp({ iso }: { iso: string }) {
-  const hydrated = useHydrated();
-  return <time dateTime={iso}>{hydrated ? formatLocalDateTime(iso) : formatUtcDate(iso)}</time>;
+  /** NRCS station metadata (app/resorts/[slug]/page.tsx stationFor(resort)) so the client bundle does not import stations.json. */
+  station?: StationInfo | null;
+  /**
+   * Server-evaluated fresh official resort depth (freshOfficialDepth(snow, now)).
+   * Passing this from the Server Component prevents hydration mismatches when
+   * an ISR-cached page crosses the freshness window. Omitted (tests) → evaluated once via freshOfficialDepth.
+   */
+  officialDepth?: OfficialDepth | null;
 }
 
 // ─── Breakpoint ──────────────────────────────────────────────────────────────
@@ -127,10 +131,17 @@ const readIsLgOnServer = () => false;
 
 // ─── Conditions strip ────────────────────────────────────────────────────────
 
-function ConditionsStrip({ resort, offSeason }: { resort: ResortWithData; offSeason: boolean }) {
-  const snow = resort.snow_report;
-  if (!snow) return null;
-
+function ConditionsStrip({
+  resort,
+  snow,
+  meta,
+  offSeason,
+}: {
+  resort: ResortWithData;
+  snow: SnowReportWithOfficial;
+  meta: TelemetryDepthMeta;
+  offSeason: boolean;
+}) {
   const trendIcons: Record<string, string> = { rising: "↑", stable: "→", falling: "↓" };
   const trendColors: Record<string, string> = { rising: "text-forest", stable: "text-bark-dk", falling: "text-alpen-dk" };
   const outlookLabels: Record<string, string> = {
@@ -148,10 +159,21 @@ function ConditionsStrip({ resort, offSeason }: { resort: ResortWithData; offSea
 
   // One rule for the figure and for why it is missing (lib/resort-copy.ts): the page never prints a percentage the API withholds.
   const pct = pctOfNormalStatus(snow, Boolean(resort.snotel_station_id));
-  const stats: Array<{ label: string; value: string; color: string; note?: string; noteTitle?: string }> = [
-    { label: "Base Depth", value: snow.base_depth != null ? `${snow.base_depth}″` : "—", color: "text-ink" },
-    { label: "24h New Snow", value: snow.new_snow_24h != null ? `${snow.new_snow_24h}″` : "—", color: (snow.new_snow_24h ?? 0) >= 8 ? "text-alpen-dk" : "text-ink" },
-    { label: "48h New Snow", value: snow.new_snow_48h != null ? `${snow.new_snow_48h}″` : "—", color: "text-bark-dk" },
+  const stats: Array<{ label: string; value: string; color: string; note?: string; noteTitle?: string; observedDay?: string | null }> = [
+    ...(meta.baseDepth != null ? [{
+      label: meta.label,
+      value: `${meta.baseDepth}″`,
+      color: "text-ink",
+      note:
+        meta.kind === "station"
+          ? (meta.stationLabel ?? undefined)
+          : meta.kind === "model"
+            ? "Open-Meteo"
+            : undefined,
+      observedDay: meta.kind === "station" ? meta.observedDay : null,
+    }] : []),
+    ...(snow.new_snow_24h != null ? [{ label: "24h New Snow", value: `${snow.new_snow_24h}″`, color: snow.new_snow_24h >= 8 ? "text-alpen-dk" : "text-ink" }] : []),
+    ...(snow.new_snow_48h != null ? [{ label: "48h New Snow", value: `${snow.new_snow_48h}″`, color: "text-bark-dk" }] : []),
     ...(snow.swe_in != null ? [{ label: "SWE", value: `${snow.swe_in}″`, color: "text-ink" }] : []),
     ...(!offSeason && pct.pct != null ? [{
       label: "% of Normal",
@@ -187,14 +209,21 @@ function ConditionsStrip({ resort, offSeason }: { resort: ResortWithData; offSea
   ];
 
   const { tags, narrative } = parseConditionsString(snow.conditions);
+  const showOutlook = !offSeason && Boolean(snow.outlook);
+  if (stats.length === 0 && tags.length === 0 && narrative.length === 0 && !showOutlook) return null;
 
   return (
     <div className="flex flex-wrap gap-3">
       {stats.map((s) => (
-        <div key={s.label} className="bg-cream-50 border border-ink/20 rounded-xl px-4 py-3 min-w-[100px]">
-          <div className={`text-2xl font-bold ${s.color} leading-none`}>{s.value}</div>
+        <div key={s.label} className={`bg-cream-50 border border-ink/20 rounded-xl px-4 py-3 ${s.observedDay ? "min-w-[140px]" : "min-w-[100px]"}`}>
+          <div className={`text-2xl font-bold ${s.color} leading-none tabular-nums`}>{s.value}</div>
           <div className="text-bark text-xs mt-1">{s.label}</div>
           {s.note && <div className="text-bark text-[11px] mt-0.5" title={s.noteTitle}>{s.note}</div>}
+          {s.observedDay && (
+            <div className="text-bark text-[11px] mt-0.5">
+              Observed <time dateTime={s.observedDay}>{formatIsoDayUtc(s.observedDay)}</time>
+            </div>
+          )}
         </div>
       ))}
       {(tags.length > 0 || narrative.length > 0) && (
@@ -213,7 +242,7 @@ function ConditionsStrip({ resort, offSeason }: { resort: ResortWithData; offSea
           )}
         </div>
       )}
-      {!offSeason && snow.outlook && (
+      {showOutlook && snow.outlook && (
         <div className={`bg-cream-50 border border-ink/20 rounded-xl px-4 py-3 ${outlookColors[snow.outlook] ?? "text-ink"}`}>
           <div className="text-sm font-semibold">{outlookLabels[snow.outlook] ?? snow.outlook}</div>
           <div className="text-bark text-xs mt-1">Outlook</div>
@@ -225,16 +254,27 @@ function ConditionsStrip({ resort, offSeason }: { resort: ResortWithData; offSea
 
 // ─── Main ────────────────────────────────────────────────────────────────────
 
-export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStrip = null, hourlyData, liveConditions, userConditions = [], nearby = null, freshness = null, breadcrumb = null, camTimeline = null, timelapse = null, subnav = null, measuredNow = null, conditions = null, score = null, headlineScore = null }: Props) {
+export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStrip = null, hourlyData, liveConditions, userConditions = [], nearby = null, freshness = null, breadcrumb = null, camTimeline = null, timelapse = null, subnav = null, measuredNow = null, conditions = null, score = null, headlineScore = null, station = null, officialDepth }: Props) {
   const activeCams = resort.cams.filter((c) => c.is_active);
   const embeddableCams = activeCams.filter((c) => c.embed_type !== "link");
-  const snow = resort.snow_report;
+  const rawSnow = resort.snow_report as SnowReportWithOfficial | null;
+  const snow = rawSnow ? publicSnowReport(rawSnow) : null;
+  const modelValidAt = reportModelValidAt(snow);
+  const resortForCopy = snow !== rawSnow ? { ...resort, snow_report: snow } : resort;
+  const snowMeta = snow ? telemetryDepthMeta(snow, Boolean(resort.snotel_station_id), station) : null;
+  const [fallbackOfficial] = useState<OfficialDepth | null>(() =>
+    officialDepth === undefined ? freshOfficialDepth(snow) : null,
+  );
+  const resolvedOfficial = officialDepth === undefined ? fallbackOfficial : officialDepth;
+  const timeZone = conditions?.timeZone ?? resortTimeZone(resort);
+  const safeResortUrl = safeExternalUrl(resort.website_url);
+  const depthNote = snowMeta ? modelDepthNote({ slug: resort.slug, resortName: resort.name, kind: snowMeta.kind, baseDepth: snowMeta.baseDepth, hasOfficialDepth: Boolean(resolvedOfficial), safeFallbackUrl: safeResortUrl }) : null;
   const forecastTime = useForecastTime();
   const [offSeason] = useState(() => isOffSeason(resort.lat, new Date()));
   // Audit #6: says so when the conditions rating is a Fair with no percent of normal behind it, or a Poor on a deep base.
-  const ratingLine = offSeason ? null : ratingBasisLine(resort);
+  const ratingLine = offSeason ? null : ratingBasisLine(resortForCopy);
   // The hero's one verdict (lib/headline-rating.ts): the Snow Score, or the labelled conditions rating for a resort with no usable score. Off-season shows neither.
-  const headline = offSeason ? null : headlineRating(resort, headlineScore);
+  const headline = offSeason ? null : headlineRating(resortForCopy, headlineScore);
   // The card renders for today's score even when the history read failed, so a Snow Score in the hero always has its card (and its #snow-score target) below.
   const showScoreCard = Boolean(score && (score.available || score.today));
   const isUS = resort.country === "US";
@@ -525,11 +565,11 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
           </section>
         )}
         {/* Snow conditions strip */}
-        {snow ? (
+        {snow || resolvedOfficial ? (
           <section id="conditions-report" className="scroll-mt-20">
             <div className="flex items-center justify-between mb-4">
               <h2 className="font-heading text-xl font-semibold uppercase tracking-wider text-ink">Snow Report</h2>
-              {resort.snotel_station_id && (
+              {resort.snotel_station_id && snow && (
                 <a
                   href={`https://www.nrcs.usda.gov/wps/portal/wcc/home/snowpackProfile?station=${resort.snotel_station_id}`}
                   target="_blank"
@@ -540,19 +580,88 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
                 </a>
               )}
             </div>
-            <ConditionsStrip resort={resort} offSeason={offSeason} />
-            {ratingLine && <p className="text-bark text-xs mt-2">{ratingLine}</p>}
-            <p className="text-bark text-xs mt-2">
-              Updated <UpdatedStamp iso={snow.updated_at} /> · Source:{" "}
-              {snow.source === "open_meteo"
-                ? "Open-Meteo model estimate"
-                : snow.source === "snotel"
-                  ? "NRCS SNOTEL station"
-                  : snow.source === "pipeline"
-                    ? "Multi-source station blend"
-                    : snow.source}
-            </p>
-            {conditions && <FreshnessLabels contract={conditions.contract} />}
+            {resolvedOfficial && (
+              <OfficialDepthCallout
+                depth={resolvedOfficial}
+                timeZone={timeZone}
+                resortName={resort.name}
+                headingAs="h3"
+                className="mb-5"
+              />
+            )}
+            {snow && snowMeta ? (
+              <>
+                {resolvedOfficial && (
+                  <h3 className="mb-3 font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-bark">
+                    {snowMeta.kind === "station"
+                      ? "Station readings"
+                      : snowMeta.kind === "model"
+                        ? "Model estimates"
+                        : "Snow readings"}
+                  </h3>
+                )}
+                {depthNote && (
+                  <p className="mb-3 rounded-xl border border-dashed border-bark/40 bg-cream-50 px-4 py-3 text-sm text-bark-dk">
+                    {depthNote.text}
+                    {depthNote.href && depthNote.linkLabel && (
+                      <>
+                        {" "}
+                        <a
+                          href={depthNote.href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-bold text-ink underline underline-offset-2 hover:text-alpen-dk"
+                        >
+                          {depthNote.linkLabel}
+                        </a>
+                      </>
+                    )}
+                  </p>
+                )}
+                <ConditionsStrip resort={resortForCopy} snow={snow} meta={snowMeta} offSeason={offSeason} />
+                {ratingLine && <p className="text-bark text-xs mt-2">{ratingLine}</p>}
+                <p className="text-bark text-xs mt-2">
+                  {modelValidAt && (
+                    <>
+                      Model valid <time dateTime={modelValidAt}>{formatDateTimeInZone(modelValidAt, timeZone)}</time>
+                      {" · "}
+                    </>
+                  )}
+                  Last checked <time dateTime={snow.updated_at}>{formatDateTimeInZone(snow.updated_at, timeZone)}</time>
+                  {" · "}
+                  {snowMeta.kind === "station" ? (
+                    <>
+                      NRCS SNOTEL
+                      {snowMeta.baseDepth == null && (
+                        <>
+                          {snowMeta.stationLabel ? ` · ${snowMeta.stationLabel}` : ""}
+                          {snowMeta.observedDay ? (
+                            <>
+                              {" · "}Observed <time dateTime={snowMeta.observedDay}>{formatIsoDayUtc(snowMeta.observedDay)}</time>
+                            </>
+                          ) : (
+                            " · Observation date unavailable"
+                          )}
+                          {" · Station depth unavailable"}
+                        </>
+                      )}
+                    </>
+                  ) : snowMeta.kind === "model" ? (
+                    "Open-Meteo"
+                  ) : (
+                    <>
+                      {snow.source === "pipeline" ? "Multi-source station blend" : snow.source}
+                      {snowMeta.baseDepth == null ? " · Depth unavailable" : ""}
+                    </>
+                  )}
+                </p>
+                {conditions && <FreshnessLabels contract={conditions.contract} />}
+              </>
+            ) : (
+              <p className="text-bark text-sm">
+                No station or model readings yet.
+              </p>
+            )}
           </section>
         ) : (
           <section id="conditions-report" className="scroll-mt-20">

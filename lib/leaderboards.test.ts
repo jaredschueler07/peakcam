@@ -209,3 +209,50 @@ test("the rule copy and the board page do not claim a cut board is complete", ()
   assert.doesNotMatch(page, /Every resort with a value is listed/);
   assert.doesNotMatch(page, /resorts"\} ranked/);
 });
+
+test("deepest-base drops nonpositive model depths while keeping positive model and station zero", () => {
+  const resorts: ResortWithData[] = [
+    resort("model-zero", "Model Zero", { snotel_station_id: null, snow_report: report({ source: "open_meteo", base_depth: 0 }) }),
+    resort("model-neg", "Model Neg", { snotel_station_id: null, snow_report: report({ source: "open_meteo", base_depth: -2 }) }),
+    resort("model-pos", "Model Pos", { snotel_station_id: null, snow_report: report({ source: "open_meteo", base_depth: 10 }) }),
+    resort("station-zero", "Station Zero", { snow_report: report({ source: "snotel", base_depth: -0 }) }),
+    resort("manual-zero", "Manual Zero", { snotel_station_id: null, snow_report: report({ source: "manual", base_depth: 0 }) }),
+  ];
+  const board = buildLeaderboard("deepest-base", resorts, null, NOW);
+  assert.deepEqual(board.ranked.map((e) => [e.slug, e.value, e.source]), [
+    ["model-pos", 10, "open_meteo"],
+    ["manual-zero", 0, "manual"],
+    ["station-zero", 0, "snotel"],
+  ]);
+  assert.equal(Object.is(board.ranked[2].value, 0), true);
+  assert.equal(board.totalMatching, 3);
+});
+
+test("best-powder-this-week omits nonpositive model latestDepthIn from SQL aggregates while keeping station zero", () => {
+  const resorts: ResortWithData[] = [
+    resort("station-with-model-agg", "Station With Model Agg", { snow_report: report({ source: "snotel", base_depth: 20 }) }),
+    resort("null-station-model", "Null Station Model", { snotel_station_id: null, snow_report: report({ source: "open_meteo", base_depth: 0 }) }),
+    resort("no-report-model", "No Report Model", { snotel_station_id: null, snow_report: null }),
+    resort("model-pos", "Model Pos", { snotel_station_id: null, snow_report: report({ source: "open_meteo", base_depth: 12 }) }),
+    resort("station-zero", "Station Zero", { snow_report: report({ source: "snotel", base_depth: 0 }) }),
+  ];
+  const aggs: SeasonAggregateRow[] = [
+    agg("id-station-with-model-agg", { stationId: "open-meteo", weekTotalIn: 14, latestDepthIn: 0 }),
+    agg("id-null-station-model", { stationId: null, weekTotalIn: 12, latestDepthIn: -3 }),
+    agg("id-no-report-model", { stationId: null, weekTotalIn: 10, latestDepthIn: 0 }),
+    agg("id-model-pos", { stationId: "open-meteo", weekTotalIn: 8, latestDepthIn: 12 }),
+    agg("id-station-zero", { stationId: "842:CO:SNTL", weekTotalIn: 6, latestDepthIn: 0 }),
+  ];
+  const board = buildLeaderboard("best-powder-this-week", resorts, aggs, NOW);
+  assert.deepEqual(
+    board.ranked.map((e) => [e.slug, e.source, e.value, e.detail]),
+    [
+      ["station-with-model-agg", "open_meteo", 14, null],
+      ["null-station-model", "open_meteo", 12, null],
+      ["no-report-model", "open_meteo", 10, null],
+      ["model-pos", "open_meteo", 8, { label: "base", value: "12 in." }],
+      ["station-zero", "snotel", 6, { label: "base", value: "0 in." }],
+    ],
+  );
+  assert.equal(board.totalMatching, 5);
+});

@@ -7,6 +7,7 @@ import type { ResortWithData } from "@/lib/types";
 import { headlineRating, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import { isOffSeason, timeAgo, OFF_SEASON_COLOR } from "@/lib/map-utils";
 import { isModelEstimate } from "@/lib/snow-source";
+import { depthDisplay } from "@/lib/depth-display";
 import { HeadlineBadge } from "@/components/ui/Badge";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import dynamic from "next/dynamic";
@@ -28,6 +29,7 @@ interface MapPopupCardProps {
 // Poster popup — paper bg is applied by the wrapping maplibregl popup CSS in globals.css
 export default function MapPopupCard({ resort, headlineScores, onViewResort }: MapPopupCardProps) {
   const snow = resort.snow_report;
+  const depth = depthDisplay(snow?.base_depth, snow?.source);
   const forecastTime = useForecastTime();
   // The one verdict, the same one the pin and the resort's card show.
   const headline = headlineRating(resort, headlineScores?.[resort.id]);
@@ -100,9 +102,12 @@ export default function MapPopupCard({ resort, headlineScores, onViewResort }: M
       <div className={`grid ${hasTrails ? "grid-cols-3" : "grid-cols-2"} gap-2 py-2 border-t-[1.5px] border-b-[1.5px] border-dashed border-bark/60 mb-3`}>
         <div className="text-center">
           <p className="font-display font-black text-ink text-xl leading-none tabular-nums">
-            {snow?.base_depth != null ? `${snow.base_depth}″` : "—"}
+            {depth.formatted}
           </p>
-          <p className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>Base</p>
+          <p title={depth.title} className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>
+            {depth.label}
+            {depth.srNote && <span className="sr-only">{depth.srNote}</span>}
+          </p>
         </div>
         <div className="text-center">
           <p className="font-display font-black text-alpen text-xl leading-none tabular-nums">

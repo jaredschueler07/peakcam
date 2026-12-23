@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Cam, OperatorStatusRow, ResortWithData, SnowReport } from "@/lib/types";
+import type { OfficialDepth } from "@/lib/depth/public";
 import type { ResortOpening } from "@/lib/openings";
 import { PCT_OF_NORMAL_STATUSES, SNOW_PCT_OF_NORMAL_STATUSES, pctOfNormalStatus } from "@/lib/resort-copy";
 import {
@@ -42,7 +43,7 @@ const NOW = new Date("2026-12-20T18:00:00Z"); // 10:00 Pacific, 2026-12-20
 
 let seq = 0;
 
-function report(over: Partial<SnowReport> = {}): SnowReport {
+function report(over: Partial<SnowReport> & { official_depth?: OfficialDepth | null } = {}): SnowReport & { official_depth?: OfficialDepth | null } {
   return {
     id: `sr-${++seq}`,
     resort_id: "r",
@@ -698,6 +699,7 @@ test("the light list is alphabetical, counts cams and threads the opening rows b
     fetchedAt: "2026-12-20T12:00:00.000Z",
     observedAt: null,
     sourceKind: "station",
+    officialDepth: null,
   });
   assert.equal(list.resorts[1].snow, null);
   assert.equal(list.generatedAt, NOW.toISOString());
@@ -1040,4 +1042,151 @@ test("cams carry `timelapses` only when the caller loaded them; /timelapses list
   const none = serializeTimelapses(r, { now: NOW, timelapses: [] });
   assert.equal(none.available, true);
   assert.match(none.note, /No clips yet/);
+});
+
+// ── Official depth + modeled zero suppression ────────────────
+
+test("officialDepth is exposed separately on resort and light snow objects, stays null when stale or missing, and never overwrites telemetry or timestamps", () => {
+  const official: OfficialDepth = {
+    minIn: 12,
+    maxIn: 24,
+    observedAt: "2026-12-20T15:30:00.000Z",
+    label: "Resort snow report",
+    url: "https://example.com/snow-report",
+  };
+  const stale: OfficialDepth = { ...official, observedAt: "2026-11-01T12:00:00.000Z" };
+
+  const modelWithOfficial = resort({
+    slug: "killington",
+    name: "Killington",
+    snotel_station_id: null,
+    snow_report: report({
+      source: "open_meteo",
+      base_depth: 0,
+      swe_in: null,
+      pct_of_normal: null,
+      updated_at: "2026-12-20T12:00:00Z",
+      official_depth: official,
+    }),
+  });
+  const doc = ResortSchema.parse(serializeResort(modelWithOfficial, { now: NOW }));
+  assert.equal(doc.snow!.baseDepth.value, null, "model zero suppressed, never replaced with official range midpoint");
+  assert.equal(doc.snow!.baseDepth.source, "open_meteo");
+  assert.equal(doc.snow!.baseDepth.sourceKind, "model");
+  assert.equal(doc.snow!.baseDepth.observedAt, null);
+  assert.equal(doc.snow!.baseDepth.fetchedAt, "2026-12-20T12:00:00.000Z");
+  assert.equal(doc.snow!.reportedAt, "2026-12-20T12:00:00.000Z", "telemetry timestamp stays honest");
+  assert.equal(doc.updatedAt, "2026-12-20T12:00:00.000Z", "official report time does not replace telemetry updatedAt");
+  assert.deepEqual(doc.snow!.officialDepth, official);
+
+  const light = ResortLightSchema.parse(serializeResortLight(modelWithOfficial, { now: NOW }));
+  assert.equal(light.snow!.baseDepth, null);
+  assert.deepEqual(light.snow!.officialDepth, official);
+
+  const stationZero = resort({
+    slug: "dry-station",
+    name: "Dry Station",
+    snow_report: report({
+      source: "snotel",
+      base_depth: 0,
+      swe_in: 0,
+      pct_of_normal: null,
+      official_depth: official,
+    }),
+  });
+  const sDoc = ResortSchema.parse(serializeResort(stationZero, { now: NOW }));
+  assert.equal(sDoc.snow!.baseDepth.value, 0, "legitimate station zero preserved");
+  assert.equal(sDoc.snow!.baseDepth.source, "snotel");
+  assert.deepEqual(sDoc.snow!.officialDepth, official);
+  assert.equal(serializeResortLight(stationZero, { now: NOW }).snow!.baseDepth, 0);
+
+  const staleDoc = ResortSchema.parse(serializeResort(resort({ snow_report: report({ official_depth: stale }) }), { now: NOW }));
+  assert.equal(staleDoc.snow!.officialDepth, null);
+  assert.equal(serializeResortLight(resort({ snow_report: report({ official_depth: stale }) }), { now: NOW }).snow!.officialDepth, null);
+
+  const withoutOfficial = ResortSchema.parse(serializeResort(resort(), { now: NOW }));
+  assert.ok("officialDepth" in withoutOfficial.snow!);
+  assert.equal(withoutOfficial.snow!.officialDepth, null);
+});
+
+test("rankPowder suppresses modeled zero as null, keeps station zero, and sorts station zero ahead of modeled zero", () => {
+  const modelZero = resort({
+    slug: "model-zero",
+    name: "Model Zero",
+    snotel_station_id: null,
+    snow_report: report({ source: "open_meteo", new_snow_24h: 4, new_snow_48h: 4, base_depth: 0, swe_in: null, pct_of_normal: null }),
+  });
+  const stationZero = resort({
+    slug: "station-zero",
+    name: "Station Zero",
+    snow_report: report({ source: "snotel", new_snow_24h: 4, new_snow_48h: 4, base_depth: 0, swe_in: 0, pct_of_normal: null }),
+  });
+  const out = PowderListSchema.parse(rankPowder([modelZero, stationZero], {}, { now: NOW }));
+  assert.deepEqual(out.results.map((r) => [r.slug, r.baseDepth.value, r.baseDepth.source]), [
+    ["station-zero", 0, "snotel"],
+    ["model-zero", null, "open_meteo"],
+  ]);
+});
+
+test("OpenAPI and JSON Schemas document OfficialDepth additively on Snow and ResortLight.snow", () => {
+  const openapi = buildOpenApiDocument() as {
+    components: {
+      schemas: Record<
+        string,
+        {
+          required?: string[];
+          properties?: Record<string, { description?: string; anyOf?: Array<{ $ref?: string; type?: string; required?: string[]; properties?: Record<string, { description?: string; anyOf?: Array<{ $ref?: string; type?: string }> }> }> }>;
+        }
+      >;
+    };
+  };
+  const schemas = openapi.components.schemas;
+  assert.ok(schemas.OfficialDepth, "OfficialDepth component exists");
+  assert.deepEqual(schemas.OfficialDepth.required, ["minIn", "maxIn", "observedAt", "label", "url"]);
+  assert.deepEqual(Object.keys(schemas.OfficialDepth.properties ?? {}), ["minIn", "maxIn", "observedAt", "label", "url"]);
+
+  const snow = schemas.Snow;
+  assert.ok(snow.properties?.officialDepth, "Snow.officialDepth documented");
+  assert.ok(!snow.required?.includes("officialDepth"), "Snow.officialDepth is additive (not required)");
+  assert.ok(snow.properties!.officialDepth.anyOf?.some((v) => v.$ref === "#/components/schemas/OfficialDepth"));
+  assert.ok(snow.properties!.officialDepth.anyOf?.some((v) => v.type === "null"));
+  assert.match(snow.properties!.baseDepth.description ?? "", /zeros? are suppressed as null/i);
+
+  const lightSnow = schemas.ResortLight.properties!.snow.anyOf?.find((v) => v.properties);
+  assert.ok(lightSnow?.properties?.officialDepth, "ResortLight.snow.officialDepth documented");
+  assert.ok(!lightSnow!.required?.includes("officialDepth"), "ResortLight.snow.officialDepth is additive (not required)");
+
+  // Pre-officialDepth cached payloads still parse cleanly.
+  const pre = serializeResort(resort(), { now: NOW });
+  delete (pre.snow as { officialDepth?: unknown }).officialDepth;
+  ResortSchema.parse(pre);
+  const preLight = serializeResortLight(resort(), { now: NOW });
+  delete (preLight.snow as { officialDepth?: unknown }).officialDepth;
+  ResortLightSchema.parse(preLight);
+});
+
+test("modelValidAt is normalized UTC ISO only for open_meteo with a valid timezone timestamp, keeping observedAt station-only and fetchedAt intact", () => {
+  const AT = "2026-12-20T12:00:00.000Z";
+  const VALID = "2026-12-20T04:00:00-07:00";
+  const VALID_UTC = "2026-12-20T11:00:00.000Z";
+  const withValid = report({ source: "open_meteo", pct_of_normal: null, observed_date: "2026-12-19", model_valid_at: VALID });
+  const doc = ResortSchema.parse(serializeResort(resort({ snotel_station_id: null, snow_report: withValid }), { now: NOW }));
+  assert.equal(doc.snow!.modelValidAt, VALID_UTC);
+  assert.equal(doc.snow!.reportedAt, AT);
+  assert.equal(doc.snow!.baseDepth.fetchedAt, AT);
+  assert.equal(doc.snow!.observedAt, null);
+  assert.equal(doc.snow!.baseDepth.observedAt, null);
+
+  const missingValid = serializeResort(resort({ snotel_station_id: null, snow_report: report({ source: "open_meteo", pct_of_normal: null }) }), { now: NOW });
+  const badValid = serializeResort(resort({ snotel_station_id: null, snow_report: report({ source: "open_meteo", pct_of_normal: null, model_valid_at: "2026-12-20T11:00:00" }) }), { now: NOW });
+  const stationStray = serializeResort(resort({ snow_report: report({ observed_date: "2026-12-19", model_valid_at: VALID }) }), { now: NOW });
+  assert.equal("modelValidAt" in missingValid.snow!, false);
+  assert.equal("modelValidAt" in badValid.snow!, false);
+  assert.equal("modelValidAt" in stationStray.snow!, false);
+  assert.equal(stationStray.snow!.observedAt, "2026-12-19T23:59:59.000Z");
+
+  const docApi = buildOpenApiDocument() as { components: { schemas: { Snow: { required?: string[]; properties: Record<string, { description?: string }> } } } };
+  assert.ok("modelValidAt" in docApi.components.schemas.Snow.properties);
+  assert.ok(!docApi.components.schemas.Snow.required?.includes("modelValidAt"));
+  assert.match(docApi.components.schemas.Snow.properties.modelValidAt.description ?? "", /UTC.*open_meteo/i);
 });

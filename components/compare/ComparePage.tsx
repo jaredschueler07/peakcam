@@ -10,6 +10,7 @@ import { isOffSeason, OFF_SEASON_COLOR, parseConditionsString } from "@/lib/map-
 import { headlineRating, type HeadlineRating, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import { CONDITIONS_LABEL, CONDITIONS_TODAY_LABEL, SNOW_SCORE_LABEL, headlineStatusText, ratingWord } from "@/lib/rating-labels";
 import { isModelEstimate, sourceLabel } from "@/lib/snow-source";
+import { depthDisplay } from "@/lib/depth-display";
 import { HeadlineBadge } from "@/components/ui/Badge";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import type { ResortWithData, ConditionRating } from "@/lib/types";
@@ -141,28 +142,40 @@ function ResortPicker({
 
       {open && results.length > 0 && (
         <div className="absolute top-full left-0 right-0 mt-2 bg-cream-50 border-[1.5px] border-ink rounded-[14px] shadow-stamp z-50 max-h-60 overflow-y-auto">
-          {results.map((resort) => (
-            <button
-              key={resort.slug}
-              onClick={() => {
-                onAdd(resort);
-                setQuery("");
-                setOpen(false);
-              }}
-              className="w-full text-left px-4 py-2.5 min-h-11 hover:bg-cream transition-colors flex items-center justify-between gap-2 border-b border-dashed border-bark/30 last:border-b-0"
-            >
-              <div>
-                <span className="font-display font-black text-ink text-[14px]">{resort.name}</span>
-                <span className="font-mono text-[10.5px] text-bark uppercase tracking-[0.12em] ml-2">{resort.state}</span>
-              </div>
-              {resort.snow_report?.base_depth != null && (
-                <span className="font-mono font-bold text-alpen-dk text-[12px] shrink-0 tabular-nums">
-                  {resort.snow_report.base_depth}″
-                  {isModelEstimate(resort.snow_report.source) && <>{" "}<ModelBadge short /></>}
-                </span>
-              )}
-            </button>
-          ))}
+          {results.map((resort) => {
+            const depth = depthDisplay(resort.snow_report?.base_depth, resort.snow_report?.source);
+            return (
+              <button
+                key={resort.slug}
+                onClick={() => {
+                  onAdd(resort);
+                  setQuery("");
+                  setOpen(false);
+                }}
+                className="w-full text-left px-4 py-2.5 min-h-11 hover:bg-cream transition-colors flex items-center justify-between gap-2 border-b border-dashed border-bark/30 last:border-b-0"
+              >
+                <div>
+                  <span className="font-display font-black text-ink text-[14px]">{resort.name}</span>
+                  <span className="font-mono text-[10.5px] text-bark uppercase tracking-[0.12em] ml-2">{resort.state}</span>
+                </div>
+                {resort.snow_report && depth.value != null && (
+                  <span
+                    title={depth.title}
+                    className="font-mono font-bold text-alpen-dk text-[12px] shrink-0 tabular-nums"
+                  >
+                    {resort.snow_report.base_depth}″
+                    {isModelEstimate(resort.snow_report.source) && <>{" "}<ModelBadge short /></>}
+                    {!depth.isEstimated && (
+                      <span className="ml-1 font-mono text-[10px] font-normal uppercase tracking-[0.06em] text-bark">
+                        {depth.label}
+                        {depth.srNote && <span className="sr-only">{depth.srNote}</span>}
+                      </span>
+                    )}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -264,7 +277,19 @@ function ResortColumnHeader({
 
 // ── Stat cell ─────────────────────────────────────────────────────────────────
 
-function StatCell({ value, note, isBest }: { value: string; note?: string; isBest: boolean }) {
+function StatCell({
+  value,
+  note,
+  noteTitle,
+  noteSr,
+  isBest,
+}: {
+  value: string;
+  note?: string;
+  noteTitle?: string;
+  noteSr?: string;
+  isBest: boolean;
+}) {
   return (
     <div
       className={`px-4 py-4 text-center h-full flex flex-col items-center justify-center transition-colors ${
@@ -283,7 +308,12 @@ function StatCell({ value, note, isBest }: { value: string; note?: string; isBes
           </span>
         )}
       </span>
-      {note && <span className="mt-1 text-[11px] leading-tight text-bark">{note}</span>}
+      {note && (
+        <span title={noteTitle} className="mt-1 text-[11px] leading-tight text-bark">
+          {note}
+          {noteSr && <span className="sr-only">{noteSr}</span>}
+        </span>
+      )}
     </div>
   );
 }
@@ -354,7 +384,8 @@ export function ComparePage({
   }
 
   // Pre-compute arrays for "best" highlighting
-  const baseDepths = resorts.map((r) => r.snow_report?.base_depth ?? null);
+  const baseDisplays = resorts.map((r) => depthDisplay(r.snow_report?.base_depth, r.snow_report?.source));
+  const baseDepths = baseDisplays.map((d) => d.value);
   const snow24hVals = resorts.map((r) => r.snow_report?.new_snow_24h ?? null);
   const snow48hVals = resorts.map((r) => r.snow_report?.new_snow_48h ?? null);
   const trailsRatios = resorts.map((r) => {
@@ -385,7 +416,7 @@ export function ComparePage({
 
   type StatRow = {
     label: string;
-    values: { display: string; note?: string; isBest: boolean }[];
+    values: { display: string; note?: string; noteTitle?: string; noteSr?: string; isBest: boolean }[];
   };
 
   const statRows: StatRow[] = [
@@ -400,8 +431,11 @@ export function ComparePage({
     }] : []),
     {
       label: "BASE DEPTH",
-      values: resorts.map((r, i) => ({
-        display: r.snow_report?.base_depth != null ? `${r.snow_report.base_depth}″` : "—",
+      values: baseDisplays.map((d, i) => ({
+        display: d.formatted,
+        note: d.value != null ? d.label : undefined,
+        noteTitle: d.title,
+        noteSr: d.srNote,
         isBest: isBestHigh(baseDepths[i], baseDepths),
       })),
     },
@@ -615,7 +649,7 @@ export function ComparePage({
               </div>
               {statRows.map(row => <div key={row.label} className="border-b border-ink/20 last:border-0">
                 <h2 className="sticky left-0 w-max max-w-[calc(100vw-3rem)] px-3 pt-3 text-xs font-bold text-bark">{row.label}</h2>
-                <div className="grid" style={{ gridTemplateColumns: `repeat(${resorts.length}, minmax(0, 1fr))` }}>{row.values.map((cell, i) => <div key={resorts[i].slug} className={`break-words px-3 pb-3 pt-1 text-base font-bold ${cell.isBest ? "text-forest" : "text-ink"}`}>{cell.display}{cell.note && <span className="block text-xs font-medium text-bark">{cell.note}</span>}</div>)}</div>
+                <div className="grid" style={{ gridTemplateColumns: `repeat(${resorts.length}, minmax(0, 1fr))` }}>{row.values.map((cell, i) => <div key={resorts[i].slug} className={`break-words px-3 pb-3 pt-1 text-base font-bold ${cell.isBest ? "text-forest" : "text-ink"}`}>{cell.display}{cell.note && <span title={cell.noteTitle} className="block text-xs font-medium text-bark">{cell.note}{cell.noteSr && <span className="sr-only">{cell.noteSr}</span>}</span>}</div>)}</div>
               </div>)}
             </div>
           </div>
@@ -678,7 +712,7 @@ export function ComparePage({
                           resortIdx < resorts.length - 1 ? "border-r-[1.5px]" : ""
                         } ${isLast ? "" : "border-b"}`}
                       >
-                        <StatCell value={cell.display} note={cell.note} isBest={cell.isBest} />
+                        <StatCell value={cell.display} note={cell.note} noteTitle={cell.noteTitle} noteSr={cell.noteSr} isBest={cell.isBest} />
                       </div>
                     ))}
                   </React.Fragment>

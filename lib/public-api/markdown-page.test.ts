@@ -466,3 +466,34 @@ test("webcamsMarkdown: the heading counts listed cams and never calls the count 
   const one = webcamsMarkdown(resort({ cams: [cam({ live: false })] }), { now: new Date(AT), timelines: {} });
   assert.equal(one.split("\n")[0], "# Breckenridge webcams: 1 cam");
 });
+
+test("resortMarkdown and snowReportMarkdown render officialDepth separately with honest timestamps and n/a telemetry", () => {
+  const official = {
+    minIn: 12,
+    maxIn: 24,
+    observedAt: "2026-12-20T15:30:00.000Z",
+    label: "Resort | Report\nFeed",
+    url: "https://example.com/snow",
+  };
+  const r = resort({
+    name: "Killington",
+    snow: {
+      ...resort().snow!,
+      source: "open_meteo",
+      baseDepth: m(null, "in", "open_meteo"),
+      newSnow24h: m(0, "in", "open_meteo"),
+      newSnow48h: m(0, "in", "open_meteo"),
+      swe: m(null, "in", "open_meteo"),
+      pctOfNormal: m(null, "percent", "open_meteo"),
+      officialDepth: official,
+    },
+  });
+  const md = resortMarkdown(r, { now: new Date(AT) });
+  assert.ok(md.includes("| Base depth | n/a | weather-model estimate | n/a | 2026-12-20T12:00:00.000Z |"));
+  assert.ok(md.includes("| Official base report | 12–24″ | Resort \\| Report Feed (https://example.com/snow) | 2026-12-20 | n/a |"));
+  assert.match(md, /Official base report: 12–24″ \(Resort \| Report Feed, 8:30 AM MT on Dec 20, 2026; https:\/\/example\.com\/snow\)\./);
+  assert.doesNotMatch(resortMarkdown(resort(), { now: new Date(AT) }), /Official base report/);
+
+  const sub = snowReportMarkdown(r, { now: new Date(AT), history: [], forecast: null, userReportCount48h: 0 });
+  assert.ok(sub.includes("| Official base report | 12–24″ | Resort \\| Report Feed (https://example.com/snow) | 2026-12-20 | n/a |"));
+});

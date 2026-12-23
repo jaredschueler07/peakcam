@@ -1,6 +1,9 @@
 import type { ConditionRating, ResortWithData, SnowReport } from "@/lib/types";
 import { isOffSeason } from "@/lib/map-utils";
 import { RATING_BASIS_NOTE, RATING_THRESHOLDS, explainRating, type RatingBasis } from "@/lib/conditions-engine";
+import { formatOpeningDate } from "@/lib/openings";
+import { visibleBaseDepth } from "@/lib/depth/public";
+import { reportObservedDate } from "@/lib/provenance";
 
 /**
  * Data-derived prose for resort pages: an "about" paragraph and a FAQ block
@@ -174,7 +177,22 @@ export function buildResortMetaDescription(resort: ResortWithData, now: Date): s
   }
 
   const parts: string[] = [];
-  if (snow.base_depth != null) parts.push(`${snow.base_depth}″ base`);
+  const baseDepth = visibleBaseDepth(snow);
+  const kind = reportKind(snow);
+  const isStation = kind === "station" && hasStation(resort);
+  if (baseDepth != null) {
+    parts.push(
+      isStation
+        ? `${baseDepth}″ SNOTEL depth`
+        : kind === "model"
+          ? `${baseDepth}″ est. snow depth`
+          : snow.source === "pipeline"
+            ? `${baseDepth}″ blend snow depth`
+            : kind === "station"
+              ? `${baseDepth}″ reported snow depth`
+              : `${baseDepth}″ base`,
+    );
+  }
   const narrative = conditionsNarrative(snow.conditions);
   if (narrative) parts.push(narrative);
 
@@ -198,7 +216,22 @@ export function buildResortSchemaDescription(resort: ResortWithData): string {
   if (!snow) return `Live webcams and snow conditions at ${resort.name}, ${stateLabel(resort)}.`;
 
   const parts: string[] = [];
-  if (snow.base_depth != null) parts.push(`${snow.base_depth}″ base depth${snow.source === "open_meteo" ? " (model estimate)" : ""}`);
+  const baseDepth = visibleBaseDepth(snow);
+  const kind = reportKind(snow);
+  const isStation = kind === "station" && hasStation(resort);
+  if (baseDepth != null) {
+    parts.push(
+      isStation
+        ? `${baseDepth}″ snow depth (SNOTEL station)`
+        : kind === "model"
+          ? `${baseDepth}″ snow depth (model estimate)`
+          : snow.source === "pipeline"
+            ? `${baseDepth}″ snow depth (PeakCam blend)`
+            : kind === "station"
+              ? `${baseDepth}″ snow depth (reported, no assigned station)`
+              : `${baseDepth}″ base depth`,
+    );
+  }
   const narrative = conditionsNarrative(snow.conditions);
   if (narrative) parts.push(narrative);
 
@@ -464,6 +497,9 @@ export function buildAboutParagraphs(resort: ResortWithData, now: Date): string[
     p1.push(
       `PeakCam tracks ${camClause}snow depth from the assigned NRCS station, updated every six hours.`,
     );
+    if (!offSeason && snow?.source === "open_meteo") {
+      p1.push(`The latest report is a weather-model estimate, not a station reading.`);
+    }
   } else {
     p1.push(
       camCount > 0
@@ -482,28 +518,39 @@ export function buildAboutParagraphs(resort: ResortWithData, now: Date): string[
     );
   } else if (snow) {
     const kind = reportKind(snow);
-    if (snow.base_depth != null) {
+    const isStation = kind === "station" && hasStation(resort);
+    const baseDepth = visibleBaseDepth(snow);
+    if (baseDepth != null) {
       p2.push(
-        kind === "station"
-          ? `The measured base depth is ${inches(snow.base_depth)}.`
+        isStation
+          ? `The measured snow depth at the assigned NRCS station is ${inches(baseDepth)}.`
           : kind === "model"
-            ? `The weather model puts the base depth at ${inches(snow.base_depth)}.`
-            : `The reported base depth is ${inches(snow.base_depth)}.`,
+            ? `The weather model estimates snow depth at ${inches(baseDepth)}.`
+            : snow.source === "pipeline"
+              ? `The PeakCam blend estimates snow depth at ${inches(baseDepth)}.`
+              : kind === "station"
+                ? `The reported snow depth is ${inches(baseDepth)}.`
+                : `The reported base depth is ${inches(baseDepth)}.`,
       );
     }
-    if (snow.new_snow_24h != null && snow.new_snow_24h > 0) {
+    const hasNewSnow = snow.new_snow_24h != null && snow.new_snow_24h > 0;
+    if (hasNewSnow) {
       p2.push(
-        kind === "station"
-          ? `${inches(snow.new_snow_24h)} of new snow fell in the last 24 hours.`
+        isStation
+          ? `${inches(snow.new_snow_24h!)} of new snow fell in the last 24 hours.`
           : kind === "model"
-            ? `${snow.base_depth != null ? "It" : "The weather model"} estimates ${inches(snow.new_snow_24h)} of new snow in the last 24 hours.`
-            : `${inches(snow.new_snow_24h)} of new snow is reported in the last 24 hours.`,
+            ? `${baseDepth != null ? "It" : "The weather model"} estimates ${inches(snow.new_snow_24h!)} of new snow in the last 24 hours.`
+            : `${inches(snow.new_snow_24h!)} of new snow is reported in the last 24 hours.`,
       );
     }
     const pctSentence = pctOfNormalSentence(resort);
     if (pctSentence) p2.push(pctSentence);
     const trend = trendPhrase(snow.trend_7d);
-    if (trend) p2.push(`${kind === "station" ? "Sensor history shows" : kind === "model" ? "Model estimates show" : "Recent reports show"} ${trend}.`);
+    if (trend) p2.push(`${isStation ? "Sensor history shows" : kind === "model" ? "Model estimates show" : "Recent reports show"} ${trend}.`);
+    const readingDay = isStation ? formatOpeningDate(reportObservedDate(snow, true)) : null;
+    if (readingDay && (baseDepth != null || hasNewSnow)) {
+      p2.push(`The station reading is for ${readingDay}.`);
+    }
     if (snow.trails_open != null && snow.trails_total != null) {
       const noun = snow.trails_total === 1 ? "trail" : "trails";
       p2.push(`Resort-reported: ${snow.trails_open} of ${snow.trails_total} ${noun} open.`);
@@ -520,28 +567,35 @@ export function buildResortFaq(resort: ResortWithData, now: Date): ResortFaqItem
   const station = hasStation(resort);
   const faq: ResortFaqItem[] = [];
 
+  const baseDepth = visibleBaseDepth(snow);
+  const kind = snow ? reportKind(snow) : "other";
+  const isStation = kind === "station" && station;
+
   // Q1 — snow right now. The question every answer engine gets asked.
   if (offSeason) {
     const baseNote =
-      snow?.base_depth != null && snow.base_depth >= 20
-        ? ` The latest ${reportKind(snow) === "model" ? "model estimate" : "reading"} still shows a ${inches(snow.base_depth)} base — if lifts are running late-season, that number is current.`
+      baseDepth != null && baseDepth >= 20
+        ? kind === "model"
+          ? ` The latest model estimate still shows ${inches(baseDepth)} of snow depth — if lifts are running late-season, that number is current.`
+          : isStation
+            ? ` The latest reading still shows ${inches(baseDepth)} of station snow depth — if lifts are running late-season, that number is current.`
+            : ` The latest reading still shows a ${inches(baseDepth)} base — if lifts are running late-season, that number is current.`
         : "";
     faq.push({
       question: `How much snow does ${resort.name} have right now?`,
       answer: `${resort.name} is outside its usual season, so current readings reflect off-season conditions.${baseNote} PeakCam updates this page year-round.`,
     });
-  } else if (snow?.base_depth != null) {
-    const kind = reportKind(snow);
+  } else if (snow && baseDepth != null) {
     const sentences = [
-      kind === "station"
-        ? `${resort.name} has a measured base depth of ${inches(snow.base_depth)}.`
+      isStation
+        ? `The assigned NRCS station for ${resort.name} shows a measured snow depth of ${inches(baseDepth)}.`
         : kind === "model"
-          ? `A weather model puts ${resort.name}'s base depth at ${inches(snow.base_depth)}.`
-          : `${resort.name} has a reported base depth of ${inches(snow.base_depth)}.`,
+          ? `A weather model estimates ${resort.name}'s snow depth at ${inches(baseDepth)}.`
+          : `${resort.name} has a reported base depth of ${inches(baseDepth)}.`,
     ];
     if (snow.new_snow_24h != null && snow.new_snow_24h > 0) {
       sentences.push(
-        kind === "station"
+        isStation
           ? `${inches(snow.new_snow_24h)} fell in the last 24 hours.`
           : kind === "model"
             ? `It estimates ${inches(snow.new_snow_24h)} of new snow in the last 24 hours.`
@@ -550,11 +604,13 @@ export function buildResortFaq(resort: ResortWithData, now: Date): ResortFaqItem
     }
     const pctSentence = pctOfNormalSentence(resort);
     if (pctSentence) sentences.push(pctSentence);
+    const readingDay = isStation ? formatOpeningDate(reportObservedDate(snow, true)) : null;
+    if (readingDay) sentences.push(`The reading is for ${readingDay}.`);
     // Provenance follows the report quoted above, not the resort: a station
     // resort's report can be a model fallback, and a manual or resort-published
     // row is neither a station reading nor a model estimate.
     sentences.push(
-      kind === "station" && station
+      isStation
         ? `The reading comes from the assigned NRCS station and updates every six hours.`
         : kind === "model"
           ? `The figures are weather-model estimates, updated every six hours.`
@@ -613,7 +669,7 @@ export function buildResortFaq(resort: ResortWithData, now: Date): ResortFaqItem
     station
       ? {
           question: `Where does ${resort.name}'s snow data come from?`,
-          answer: `From the NRCS snow-telemetry station assigned to ${resort.name}. PeakCam syncs it every six hours and runs range and spike quality checks. When at least two unflagged on-mountain user reports land within 24 hours, they can move the conditions rating by one tier — they never change the depth number. Sensor readings can differ from the resort's own report, which usually quotes the upper mountain.`,
+          answer: `From the NRCS snow-telemetry station assigned to ${resort.name}. PeakCam syncs it every six hours and runs range and spike quality checks. When at least two unflagged on-mountain user reports land within 24 hours, they can move the conditions rating by one tier — they never change the depth number. Sensor readings can differ from the resort's own report, which usually quotes the upper mountain.${snow?.source === "open_meteo" ? " The latest report on this page is a weather-model estimate (Open-Meteo), not a station reading." : ""}`,
         }
       : {
           question: `Where does ${resort.name}'s snow data come from?`,

@@ -353,8 +353,8 @@ export default function MethodologyPage() {
           skiing. A storm is no exception: a day the conditions rating calls great can still read fair
           here while the base is thin. The components keep their points, and the resort page and the API
           both say when the limit lowered the score. Where a resort has no station the base is the weather
-          model&apos;s, and the reason says so; a modelled zero counts here even at an open resort, where
-          the conditions document leaves it out. A resort with no base depth on file is not limited.
+          model&apos;s, and the reason says so; the score still uses a raw modelled zero here, whereas public
+          pages always hide it (fresh operator readings, where available, are shown separately). A resort with no base depth on file is not limited.
         </p>
         <p className="mb-4">
           The score&apos;s four-tier label uses the same words as the conditions rating, cut at fixed

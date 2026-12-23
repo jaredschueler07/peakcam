@@ -634,3 +634,86 @@ test("getLatestSnowpackDays treats a missing table as an empty index and survive
     assert.strictEqual(warnings.length, 1);
   });
 });
+
+test("getAllResorts applies publicSnowReport: nulls open_meteo <= 0, keeps station zero and official_depth", async () => {
+  const incrementalCache = new FakeIncrementalCache();
+  const officialDepth = {
+    minIn: 12,
+    maxIn: 24,
+    observedAt: "2026-12-23T16:00:00Z",
+    label: "Reported base depth",
+    url: "https://example-resort.com/snow",
+  };
+  await withIncrementalCache(incrementalCache, async () => {
+    await withFakeFrom(
+      {
+        resorts: {
+          data: [
+            { id: "r-model-0", name: "Model Zero", slug: "model-zero", state: "CO", country: "US", region: "CO", lat: 39, lng: -106, cond_rating: "good", is_active: true },
+            { id: "r-model-neg", name: "Model Neg", slug: "model-neg", state: "CO", country: "US", region: "CO", lat: 39, lng: -106, cond_rating: "good", is_active: true },
+            { id: "r-station-0", name: "Station Zero", slug: "station-zero", state: "CO", country: "US", region: "CO", lat: 39, lng: -106, cond_rating: "good", is_active: true },
+          ],
+          error: null,
+        },
+        latest_snow_reports: {
+          data: [
+            { resort_id: "r-model-0", source: "open_meteo", base_depth: 0, official_depth: officialDepth },
+            { resort_id: "r-model-neg", source: "open_meteo", base_depth: -2, official_depth: null },
+            { resort_id: "r-station-0", source: "snotel", base_depth: 0, official_depth: officialDepth },
+          ],
+          error: null,
+        },
+        cams: { data: [], error: null },
+      },
+      async () => {
+        const list = await getAllResorts();
+        const byId = new Map(list.map((r) => [r.id, r.snow_report]));
+        assert.strictEqual(byId.get("r-model-0")?.base_depth, null);
+        assert.deepStrictEqual(byId.get("r-model-0")?.official_depth, officialDepth);
+        assert.strictEqual(byId.get("r-model-neg")?.base_depth, null);
+        assert.strictEqual(byId.get("r-station-0")?.base_depth, 0);
+        assert.deepStrictEqual(byId.get("r-station-0")?.official_depth, officialDepth);
+      },
+    );
+  });
+});
+
+test("getResortBySlug applies publicSnowReport: nulls open_meteo <= 0, keeps station zero and official_depth", async () => {
+  const officialDepth = {
+    minIn: 18,
+    maxIn: 30,
+    observedAt: "2026-12-23T16:00:00Z",
+    label: "Base depth",
+    url: "https://example-resort.com/conditions",
+  };
+  await withFakeFrom(
+    {
+      resorts: { data: { id: "r-model", slug: "model-resort", name: "Model Resort" }, error: null },
+      latest_snow_reports: {
+        data: { resort_id: "r-model", source: "open_meteo", base_depth: 0, official_depth: officialDepth },
+        error: null,
+      },
+      cams: { data: [], error: null },
+    },
+    async () => {
+      const result = await getResortBySlug("model-resort");
+      assert.strictEqual(result?.snow_report?.base_depth, null);
+      assert.deepStrictEqual(result?.snow_report?.official_depth, officialDepth);
+    },
+  );
+  await withFakeFrom(
+    {
+      resorts: { data: { id: "r-station", slug: "station-resort", name: "Station Resort" }, error: null },
+      latest_snow_reports: {
+        data: { resort_id: "r-station", source: "snotel", base_depth: 0, official_depth: officialDepth },
+        error: null,
+      },
+      cams: { data: [], error: null },
+    },
+    async () => {
+      const result = await getResortBySlug("station-resort");
+      assert.strictEqual(result?.snow_report?.base_depth, 0);
+      assert.deepStrictEqual(result?.snow_report?.official_depth, officialDepth);
+    },
+  );
+});

@@ -19,6 +19,8 @@ import {
 import { EVENTS, track } from "@/lib/analytics-events";
 import { useAuthUser } from "@/lib/use-auth-user";
 import { ModelBadge } from "@/components/ui/ModelBadge";
+import { depthDisplay } from "@/lib/depth-display";
+import type { SnowReportSource } from "@/lib/types";
 
 /** The slice of a hub resort the chooser renders — real readings only, never placeholder numbers. */
 export interface LineupOption {
@@ -30,6 +32,8 @@ export interface LineupOption {
   newSnow24hIn: number | null;
   /** True when the two numbers are weather-model estimates (snow_reports.source = 'open_meteo'). */
   modelEstimate?: boolean;
+  /** Optional snow_reports.source when passed by the server. */
+  source?: SnowReportSource | null;
   camCount: number;
 }
 
@@ -248,7 +252,9 @@ export function HubLineup({ hubLabel, options }: Props) {
               {visible.map((option) => {
                 const isSelected = selected.has(option.id);
                 const disabled = !isSelected && atLimit;
-                const base = option.baseIn == null ? "No base reading" : `${option.baseIn}″ base`;
+                const effectiveSource = option.source ?? (option.modelEstimate ? "open_meteo" : undefined);
+                const depth = depthDisplay(option.baseIn, effectiveSource);
+                const base = depth.value == null ? "No base reading" : `${depth.formatted} ${depth.label.toLowerCase()}`;
                 const fresh = option.newSnow24hIn == null ? "No 24h reading" : `${option.newSnow24hIn}″ in 24h`;
                 const cams = option.camCount === 1 ? "1 cam" : `${option.camCount} cams`;
                 return (
@@ -282,7 +288,10 @@ export function HubLineup({ hubLabel, options }: Props) {
                         <span className="block truncate text-xs text-bark">{option.region || "Mountain region not listed"}</span>
                       </span>
                       <span className="col-start-2 flex flex-wrap items-baseline gap-x-2 font-mono text-[11px] text-bark-dk">
-                        <span>{base}</span>
+                        <span title={depth.value != null ? depth.title : undefined}>
+                          {base}
+                          {depth.value != null && depth.srNote && <span className="sr-only">{depth.srNote}</span>}
+                        </span>
                         <span aria-hidden>·</span>
                         <span>{fresh}</span>
                         <span aria-hidden>·</span>

@@ -20,9 +20,9 @@ import { StatusChip } from "@/components/resort/StatusChip";
 import { FreshnessLabels } from "@/components/resort/FreshnessLabels";
 import { getWeatherForecast } from "@/lib/weather";
 import { getOpenMeteoForecast } from "@/lib/open-meteo";
-import { formatMountainTime, resortSentence, sourceLabel } from "@/lib/quotable";
+import { resortSentence, sourceLabel } from "@/lib/quotable";
 import { stationFor } from "@/lib/stations";
-import { reportObservedDate, withObservedDate } from "@/lib/provenance";
+import { withObservedDate, reportModelValidAt } from "@/lib/provenance";
 import { pctOfNormalNullText, pctOfNormalStatus, stateLabel } from "@/lib/resort-copy";
 import { breadcrumbListLd, resortBreadcrumb, resortTabMarkdownPath, resortTabPath, resortTabUrl, snowReportTitle } from "@/lib/resort-pages";
 import { formatFeet } from "@/lib/resort-profile";
@@ -32,6 +32,17 @@ import { PeakFooter } from "@/components/home/PeakFooter";
 import { HubBreadcrumb } from "@/components/hubs/HubBreadcrumb";
 import { ResortTabs } from "@/components/resort/ResortTabs";
 import { FreshnessSentence } from "@/components/resort/FreshnessSentence";
+import { freshOfficialDepth } from "@/lib/depth/public";
+import { modelDepthNote } from "@/lib/depth/report-link";
+import {
+  formatDateTimeInZone,
+  formatIsoDayUtc,
+  formatStationLabel,
+  latestModifiedIso,
+  OfficialDepthCallout,
+  safeExternalUrl,
+  telemetryDepthMeta,
+} from "@/components/resort/SnowDepthDisplay";
 import type { SnowHistoryRow } from "@/lib/mcp/types";
 import type { WeatherPeriod } from "@/lib/types";
 
@@ -72,13 +83,6 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   };
 }
 
-const UTC_DAY = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" });
-
-function day(iso: string): string {
-  const d = new Date(`${iso}T00:00:00Z`);
-  return Number.isNaN(d.getTime()) ? iso : UTC_DAY.format(d);
-}
-
 function inches(value: number | string | null | undefined): string {
   if (value == null) return "—";
   const n = Number(value);
@@ -92,6 +96,8 @@ function degrees(value: number | null | undefined): string {
 
 const TH = "px-3 py-2 text-left font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-bark";
 const TD = "px-3 py-2 text-[15px] text-ink";
+const TODAY_TH = "px-2 py-2 text-left font-mono text-[11px] font-bold uppercase tracking-[0.14em] text-bark md:px-3";
+const TODAY_TD = "px-2 py-2 text-[15px] text-ink md:px-3";
 
 export default async function ResortSnowReportPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
@@ -119,13 +125,19 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
   // P6: the same contract the overview chip and /api/v1/resorts/{slug}/conditions use.
   const conditions = resortConditionsView(resort, { now, opening, observationStations: stationIndex[resort.id] ?? [], operator: operatorIndex[resort.id] ?? null });
   const snow = resort.snow_report;
+  const officialDepth = freshOfficialDepth(snow, now);
+  const snowMeta = snow ? telemetryDepthMeta(snow, Boolean(resort.snotel_station_id), station) : null;
   const pageUrl = resortTabUrl(resort.slug, "snow-report");
   const breadcrumb = resortBreadcrumb(resort, "snow-report");
   const title = snowReportTitle(resort.name, Boolean(station));
 
-  // Freshness for the WebPage node: the report's own timestamp, else the
-  // newest history day — never the render time.
-  const dateModified = snow?.updated_at ?? (history[0] ? `${history[0].date}T00:00:00Z` : null);
+  // Freshness for the WebPage node: the newest of the report sync timestamp,
+  // fresh official observation, or newest history day — never the render time.
+  const dateModified = latestModifiedIso([
+    snow?.updated_at,
+    officialDepth?.observedAt,
+    history[0] ? `${history[0].date}T00:00:00Z` : null,
+  ]);
   const webPageLd = {
     "@context": "https://schema.org",
     "@type": "WebPage",
@@ -138,16 +150,36 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
 
   const pct = pctOfNormalStatus(snow, Boolean(resort.snotel_station_id));
   // updated_at is when the sync last read the source, not when the station took the reading.
-  const checkedAt = snow ? formatMountainTime(snow.updated_at) : "";
-  const readingDay = snow ? reportObservedDate(snow, Boolean(resort.snotel_station_id)) : null;
+  const checkedAt = snow ? formatDateTimeInZone(snow.updated_at, conditions.timeZone) : "";
+  const modelValidAt = reportModelValidAt(snow);
+  const readingDay = snowMeta?.observedDay ?? null;
+  const showObservedCol = snowMeta?.kind === "station" || readingDay != null;
+  const safeResortUrl = safeExternalUrl(resort.website_url);
+  const depthNote = snowMeta ? modelDepthNote({ slug: resort.slug, resortName: resort.name, kind: snowMeta.kind, baseDepth: snowMeta.baseDepth, hasOfficialDepth: Boolean(officialDepth), safeFallbackUrl: safeResortUrl }) : null;
   const source = snow ? sourceLabel(snow.source) : "";
-  const rows: Array<{ label: string; value: string }> = snow
+  const rowSource =
+    snow?.source === "open_meteo"
+      ? "Open-Meteo (est.)"
+      : snowMeta?.kind === "station" && snowMeta.stationLabel
+        ? `${source} · ${snowMeta.stationLabel}`
+        : source;
+  const rows: Array<{ label: string; value: string; sourceText: string }> = snow && snowMeta
     ? [
-        { label: "Base depth", value: inches(snow.base_depth) },
-        { label: "New snow, 24 h", value: inches(snow.new_snow_24h) },
-        { label: "New snow, 48 h", value: inches(snow.new_snow_48h) },
-        { label: "Snow water equivalent", value: inches(snow.swe_in) },
-        { label: "Percent of normal", value: pct.pct == null ? pctOfNormalNullText(pct.status, "—") : `${pct.pct}%` },
+        ...(snowMeta.baseDepth != null
+          ? [{ label: snowMeta.label, value: inches(snowMeta.baseDepth), sourceText: rowSource }]
+          : []),
+        ...(snow.new_snow_24h != null
+          ? [{ label: "New snow, 24 h", value: inches(snow.new_snow_24h), sourceText: snow.source === "open_meteo" ? "Open-Meteo (est.)" : source }]
+          : []),
+        ...(snow.new_snow_48h != null
+          ? [{ label: "New snow, 48 h", value: inches(snow.new_snow_48h), sourceText: snow.source === "open_meteo" ? "Open-Meteo (est.)" : source }]
+          : []),
+        ...(snow.swe_in != null
+          ? [{ label: "Snow water equivalent", value: inches(snow.swe_in), sourceText: source }]
+          : []),
+        ...(pct.pct != null || (pct.status !== "no_station" && pct.status !== "no_report")
+          ? [{ label: "Percent of normal", value: pct.pct == null ? pctOfNormalNullText(pct.status, "—") : `${pct.pct}%`, sourceText: source }]
+          : []),
       ]
     : [];
 
@@ -159,12 +191,27 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
       <div className="border-b border-bark/30 bg-cream px-4 py-6 md:px-8 md:py-8">
         <div className="mx-auto max-w-5xl">
           <HubBreadcrumb items={breadcrumb} />
-          <p className="pc-eyebrow mb-2 mt-5">
-            {station ? `Measured at ${station.name}${station.elevationFt != null ? `, ${formatFeet(station.elevationFt)}` : ""}` : "Weather-model estimates"}
-          </p>
-          <h1 className="font-display text-4xl font-black leading-[0.95] tracking-[-0.02em] text-ink md:text-5xl [overflow-wrap:anywhere]">
+          {!officialDepth && (
+            <p className="pc-eyebrow mb-2 mt-5">
+              {station ? `NRCS station · ${formatStationLabel(station)}` : snow?.source === "open_meteo" ? "Open-Meteo model estimate" : "Snow conditions"}
+            </p>
+          )}
+          <h1 className={`${officialDepth ? "mt-5 " : ""}font-display text-4xl font-black leading-[0.95] tracking-[-0.02em] text-ink md:text-5xl [overflow-wrap:anywhere]`}>
             {resort.name} snow report
           </h1>
+          <p className="mt-1.5 text-sm text-bark">
+            {resort.region} · {stateLabel(resort)}
+          </p>
+          {officialDepth && (
+            <OfficialDepthCallout
+              depth={officialDepth}
+              timeZone={conditions.timeZone}
+              resortName={resort.name}
+              headingAs="h2"
+              headingId="official-depth-heading"
+              className="mt-5"
+            />
+          )}
           <FreshnessSentence segments={freshness.segments} />
           {conditions.contract.status.value && (
             <p className="mt-3 flex flex-wrap items-center gap-3">
@@ -172,9 +219,6 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
               <span className="text-sm text-bark-dk">{conditions.sentence}</span>
             </p>
           )}
-          <p className="mt-1.5 text-sm text-bark">
-            {resort.region} · {stateLabel(resort)}
-          </p>
         </div>
       </div>
       <ResortTabs slug={resort.slug} active="snow-report" />
@@ -182,45 +226,84 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
       <main id="main-content" className="mx-auto max-w-5xl space-y-12 px-4 py-10 md:px-8">
         <section aria-labelledby="today-heading">
           <h2 id="today-heading" className="font-display text-2xl font-black tracking-[-0.01em] text-ink">
-            Today&rsquo;s numbers
+            {officialDepth && snowMeta?.kind === "station"
+              ? "Station readings"
+              : officialDepth && snowMeta?.kind === "model"
+                ? "Model estimates"
+                : "Today’s numbers"}
           </h2>
-          {snow ? (
+          {snow && snowMeta ? (
             <>
               <p className="mt-2 text-sm text-bark">
-                Source: {source}
-                {station && snow.source === "snotel" ? ` (${station.name}${station.elevationFt != null ? `, ${formatFeet(station.elevationFt)}` : ""})` : ""}.{" "}
-                {readingDay && (
+                Source: {snow.source === "open_meteo" ? "Open-Meteo model estimate" : source}
+                {snowMeta.kind === "station" && snowMeta.stationLabel ? ` (${snowMeta.stationLabel})` : ""}.{" "}
+                {readingDay ? (
                   <>
-                    Daily reading for <time dateTime={readingDay}>{day(readingDay)}</time>;{" "}
+                    Daily reading for <time dateTime={readingDay}>{formatIsoDayUtc(readingDay)}</time>;{" "}
                   </>
-                )}
-                {snow.source === "open_meteo" ? "Estimate read" : readingDay ? "last checked" : "Last checked"}{" "}
+                ) : modelValidAt ? (
+                  <>
+                    Model valid <time dateTime={modelValidAt}>{formatDateTimeInZone(modelValidAt, conditions.timeZone)}</time>;{" "}
+                  </>
+                ) : snowMeta.kind === "station" ? (
+                  "Observation day unavailable; "
+                ) : null}
+                {snow.source === "open_meteo" ? (modelValidAt ? "last checked" : "Estimate read") : readingDay ? "last checked" : "Last checked"}{" "}
                 <time dateTime={snow.updated_at}>{checkedAt}</time>.
+                {snowMeta.kind === "station" && snowMeta.baseDepth == null ? " Station depth is currently unavailable." : ""}
               </p>
-              <div className="mt-4 overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp-sm">
-                <table className="w-full border-collapse">
-                  <thead>
-                    <tr className="border-b-[1.5px] border-ink">
-                      <th scope="col" className={TH}>Measure</th>
-                      <th scope="col" className={TH}>Value</th>
-                      <th scope="col" className={TH}>Source</th>
-                      <th scope="col" className={TH}>Last checked</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row) => (
-                      <tr key={row.label} className="border-b border-dashed border-bark/40 last:border-b-0">
-                        <th scope="row" className={`${TD} font-bold`}>{row.label}</th>
-                        <td className={`${TD} font-mono`}>{row.value}</td>
-                        <td className={`${TD} text-bark`}>{source}</td>
-                        <td className={`${TD} text-bark`}><time dateTime={snow.updated_at}>{checkedAt}</time></td>
+              {depthNote && (
+                <p className="mt-3 rounded-xl border border-dashed border-bark/40 bg-cream-50 px-4 py-3 text-sm text-bark-dk">
+                  {depthNote.text}
+                  {depthNote.href && depthNote.linkLabel && (
+                    <>
+                      {" "}
+                      <a
+                        href={depthNote.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-bold text-ink underline underline-offset-2 hover:text-alpen-dk"
+                      >
+                        {depthNote.linkLabel}
+                      </a>
+                    </>
+                  )}
+                </p>
+              )}
+              {rows.length > 0 ? (
+                <div className="mt-4 overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp-sm">
+                  <table className="w-full border-collapse">
+                    <thead>
+                      <tr className="border-b-[1.5px] border-ink">
+                        <th scope="col" className={TODAY_TH}>Measure</th>
+                        <th scope="col" className={TODAY_TH}>Value</th>
+                        <th scope="col" className={TODAY_TH}>Source</th>
+                        {showObservedCol && <th scope="col" className={`${TH} hidden md:table-cell`}>Observed</th>}
+                        <th scope="col" className={`${TH} hidden md:table-cell`}>Last checked</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {rows.map((row) => (
+                        <tr key={row.label} className="border-b border-dashed border-bark/40 last:border-b-0">
+                          <th scope="row" className={`${TODAY_TD} font-bold`}>{row.label}</th>
+                          <td className={`${TODAY_TD} font-mono tabular-nums`}>{row.value}</td>
+                          <td className={`${TODAY_TD} text-bark`}>{row.sourceText}</td>
+                          {showObservedCol && (
+                            <td className={`${TD} hidden whitespace-nowrap text-bark md:table-cell`}>
+                              {readingDay ? <time dateTime={readingDay}>{formatIsoDayUtc(readingDay)}</time> : "Unavailable"}
+                            </td>
+                          )}
+                          <td className={`${TD} hidden whitespace-nowrap text-bark md:table-cell`}><time dateTime={snow.updated_at}>{checkedAt}</time></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : null}
               <FreshnessLabels contract={conditions.contract} />
             </>
+          ) : officialDepth ? (
+            <p className="mt-3 text-[15.5px] text-ink">No station or model readings yet.</p>
           ) : (
             <p className="mt-3 text-[15.5px] text-ink">No snow report yet this season. The first station reading or model run appears here within six hours of the sync picking it up.</p>
           )}
@@ -267,7 +350,7 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
               </>
             ) : (
               <>
-                {resort.name} has no NRCS telemetry station, so depth and new-snow figures are weather-model estimates (Open-Meteo), refreshed every six hours. They are a good storm signal, not a ground measurement.
+                {resort.name} has no NRCS station, so depth and new-snow figures are weather-model estimates (Open-Meteo), refreshed every six hours. They are a good storm signal, not a ground measurement.
               </>
             )}{" "}
             <Link href={station ? "/methodology#snotel" : "/methodology#limits"} className="font-bold text-ink underline-offset-2 hover:underline">
@@ -305,7 +388,7 @@ function HistoryTable({ rows, hasStation }: { rows: SnowHistoryRow[]; hasStation
           <tbody>
             {rows.map((r) => (
               <tr key={r.date} className="border-b border-dashed border-bark/40 last:border-b-0">
-                <th scope="row" className={`${TD} font-bold`}><time dateTime={r.date}>{day(r.date)}</time></th>
+                <th scope="row" className={`${TD} font-bold`}><time dateTime={r.date}>{formatIsoDayUtc(r.date)}</time></th>
                 <td className={`${TD} font-mono`}>{inches(r.snow_depth_in)}</td>
                 <td className={`${TD} font-mono`}>{inches(r.swe_in)}</td>
                 <td className={`${TD} font-mono`}>{inches(r.precip_accum_in)}</td>

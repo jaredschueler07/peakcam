@@ -13,6 +13,7 @@ import { shapeTimelapses, type CamTimelapseRow, type CamTimelapses } from "./cam
 import { assembleStoredRuns, latestRunsPerModel, type ForecastDailyRow, type ForecastRunRow, type ForecastScoreRow, type StoredForecast } from "./forecast/store";
 import type { CumulativeNormalRow, DailyRow, MonthlyNormalRow, NormalWindow } from "./snow-history";
 import { buildHubLiftsIndex, type HubLifts, type HubLiftsResort } from "./hub-lifts";
+import { publicSnowReport } from "./depth/public";
 
 // ─────────────────────────────────────────────────────────────
 // Client
@@ -206,7 +207,7 @@ async function fetchAllResorts(): Promise<ResortWithData[]> {
   // Index snow reports by resort (view already returns one per resort)
   const snowByResort = new Map<string, SnowReport>();
   for (const s of snowData) {
-    snowByResort.set(s.resort_id, s);
+    snowByResort.set(s.resort_id, publicSnowReport(s));
   }
 
   // Group cams by resort using push() to avoid O(n²) spread. Names are
@@ -285,7 +286,7 @@ async function fetchResortBySlug(slug: string): Promise<ResortWithData | null> {
 
   return {
     ...resort,
-    snow_report: snowResult.data ?? null,
+    snow_report: snowResult.data ? publicSnowReport(snowResult.data) : null,
     cams: withResolvedCamNames<Cam>(camResult.data ?? []),
   };
 }

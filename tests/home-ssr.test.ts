@@ -196,8 +196,8 @@ test("the Best right now strip and the ticker print inches with the double prime
   const browse = await browseHtml(t);
   const strip = browse.match(/<a class="group relative flex-shrink-0 w-72[^"]*" href="\/resorts\/alpha">([\s\S]*?)<\/a>/)?.[1];
   assert.ok(strip, "no Best right now card");
-  // The unit rides on the value, as on the resort cards; the labels are plain.
-  assert.match(strip, />36″<\/div><div class="pc-eyebrow mt-1" style="font-size:9\.5px">Base<\/div>/);
+  // The unit rides on the value, as on the resort cards; the compact label names the depth origin.
+  assert.match(strip, />36″<\/div><div title="[^"]*" class="pc-eyebrow mt-1" style="font-size:9\.5px">Station<span class="sr-only"> \(SNOTEL station snow depth\)<\/span><\/div>/);
   assert.match(strip, />4″<\/div><div class="pc-eyebrow mt-1" style="font-size:9\.5px">24h<\/div>/);
   // The "Pow Day" banner.
   assert.match(browse, />\+10″<\/span>/);

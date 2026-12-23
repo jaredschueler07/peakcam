@@ -182,7 +182,7 @@ test("the hub summary marks a model leader and is not called a live summary", ()
   assert.doesNotMatch(html, /Live summary/);
   const text = visibleText(html);
   assert.match(text, new RegExp(`Most new snow · 24h 10″ ${MARK.replace(/[()]/g, "\\$&")} Shames Mountain`));
-  assert.match(text, /Deepest base 80″ Alta/);
+  assert.match(text, /Deepest base 80″ Station \(SNOTEL station snow depth\) Alta/);
 });
 
 test("the hub table marks a model row beside the resort name", () => {
@@ -438,7 +438,8 @@ test("the dashboard widget and the resort JSON-LD carry the model mark", () => {
   assert.match(code("app/ski-cams/[hub]/page.tsx"), /isModelEstimate\(r\.snow_report!\.source\) && /);
   const page = code("app/resorts/[slug]/page.tsx");
   assert.match(page, /isModelEstimate\(snow\.source\) \? " \(weather-model estimate\)" : ""/);
-  for (const name of ["Base Depth", "New Snow (24h)", "New Snow (48h)"]) {
+  assert.match(page, /name: snowMeta\.label/);
+  for (const name of ["New Snow (24h)", "New Snow (48h)"]) {
     assert.ok(page.includes(`name: \`${name}\${est}\``), `${name} takes the estimate suffix`);
   }
 });

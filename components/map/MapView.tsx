@@ -233,7 +233,10 @@ export default function MapView({
   const geojson = useMemo(() => {
     const fc = resortsToGeoJSON(resorts, undefined, headlineScores);
     if (!inSeasonOnly) return fc;
-    return { ...fc, features: fc.features.filter((f) => !f.properties.offSeason) };
+    return {
+      ...fc,
+      features: fc.features.filter((f) => !f.properties.offSeason),
+    };
   }, [resorts, inSeasonOnly, headlineScores]);
 
   // Which system the verdicts come from: the Snow Score once any resort has

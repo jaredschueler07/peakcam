@@ -142,7 +142,8 @@ test("/methodology#score publishes the thin-base limit with the formula's own nu
   has(text, "Five components add up to it, up to the thin-base limit below,");
   has(text, `A base under ${THIN_BASE_IN} inches holds the score at ${THIN_BASE_MAX_SCORE}, the top of fair, at most, however much more the components add up to.`);
   has(text, "A storm is no exception: a day the conditions rating calls great can still read fair here while the base is thin.");
-  has(text, "a modelled zero counts here even at an open resort, where the conditions document leaves it out.");
+  has(text, "the score still uses a raw modelled zero here, whereas public pages always hide it (fresh operator readings, where available, are shown separately).");
+  assert.doesNotMatch(text, /a modelled zero counts here even at an open resort/);
   has(text, "A resort with no base depth on file is not limited.");
 });
 

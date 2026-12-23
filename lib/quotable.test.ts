@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  conditionsStatusSentence,
   formatMountainTime,
   homeSentence,
   inches,
@@ -13,6 +14,7 @@ import {
   sourceLabel,
   upcomingOpenings,
   type QuotableResort,
+  type StatusSentenceInput,
 } from "./quotable";
 import type { ResortOpening } from "./openings";
 import type { SnowReport } from "./types";
@@ -229,7 +231,7 @@ test("resort sentence for a SNOTEL resort with station details", () => {
   });
   assert.equal(
     q.text,
-    "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station's latest daily reading (Hoosier Pass, 11,400 ft) shows 1 in. of new snow in 24 h, 3 in. in 48 h, base 12 in., snowpack 85% of normal.",
+    "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station's latest daily reading (Hoosier Pass, 11,400 ft) shows 1 in. of new snow in 24 h, 3 in. in 48 h, snow depth 12 in., snowpack 85% of normal.",
   );
   assert.equal(q.asOf, "2026-10-18T12:00:00.000Z");
   assert.equal(q.href, undefined);
@@ -244,7 +246,7 @@ test("resort sentence names the reading by its own day and never credits the syn
   });
   assert.equal(
     known.text,
-    "As of 5:16 p.m. MT Dec 8, the Snowbird SNOTEL station's latest daily reading (Dec 7; Snowbird, 9,170 ft) shows 0 in. of new snow in 24 h, 0 in. in 48 h, base 34 in., snowpack 107% of normal.",
+    "As of 5:16 p.m. MT Dec 8, the Snowbird SNOTEL station's latest daily reading (Dec 7; Snowbird, 9,170 ft) shows 0 in. of new snow in 24 h, 0 in. in 48 h, snow depth 34 in., snowpack 107% of normal.",
   );
   assert.equal(known.asOf, "2026-12-09T00:16:00.000Z", "the data clock is still the report's updated_at");
 
@@ -269,7 +271,7 @@ test("resort sentence names the reading by its own day and never credits the syn
 test("resort sentence omits the station parenthetical when the station is unknown", () => {
   const q = resortSentence(makeResort("Breckenridge", {}), NOW);
   assert.match(q.text, /^As of 6:00 a\.m\. MT Oct 18, the Breckenridge SNOTEL station's latest daily reading shows 1 in\. of new snow in 24 h/);
-  assert.doesNotMatch(q.text, /\(/);
+  assert.doesNotMatch(q.text, /latest daily reading \(/);
 });
 
 test("resort sentence drops null fields instead of printing them", () => {
@@ -314,7 +316,7 @@ test("resort sentence for a model resort says so and never claims a station", ()
   );
   assert.equal(
     q.text,
-    "As of 7:28 a.m. MT Oct 18, a weather-model estimate for Lagunillas puts 2 in. of new snow in 24 h, 2 in. in 48 h, base 76 in.",
+    "As of 7:28 a.m. MT Oct 18, a weather-model estimate for Lagunillas puts 2 in. of new snow in 24 h, 2 in. in 48 h, snow depth 76 in.",
   );
   assert.doesNotMatch(q.text, /SNOTEL/);
 });
@@ -373,7 +375,7 @@ test("resort sentence with no report: a state, a country or a finite longitude i
 test("resort sentence: a pipeline blend and an unrecognised source are named for what they are, never as a model", () => {
   const numbers = { new_snow_24h: 2, new_snow_48h: 2, base_depth: 76, updated_at: "2026-10-18T13:28:42Z" };
   const blend = resortSentence(makeResort("Lagunillas", { ...numbers, source: "pipeline" }), NOW);
-  assert.equal(blend.text, "As of 7:28 a.m. MT Oct 18, the PeakCam blend for Lagunillas puts 2 in. of new snow in 24 h, 2 in. in 48 h, base 76 in.");
+  assert.equal(blend.text, "As of 7:28 a.m. MT Oct 18, the PeakCam blend for Lagunillas puts 2 in. of new snow in 24 h, 2 in. in 48 h, snow depth 76 in.");
   const unknown = resortSentence(makeResort("Lagunillas", { ...numbers, source: "mystery" as SnowReport["source"] }), NOW);
   assert.equal(unknown.text, "As of 7:28 a.m. MT Oct 18, the latest report for Lagunillas has 2 in. of new snow in 24 h, 2 in. in 48 h, base 76 in. (source unknown).");
   const empty = { new_snow_24h: null, new_snow_48h: null, base_depth: null, pct_of_normal: null, updated_at: "2026-10-18T13:28:42Z" };
@@ -464,4 +466,116 @@ test("pctOfNormalSentence: dated leaderboard sentence, and an honest line when n
     none.text,
     "As of 6:00 a.m. MT Oct 18, none of the 1 SNOTEL-fed resorts has the 2 in. of snow water equivalent needed to compare its snowpack with the 1991–2020 median.",
   );
+});
+
+// ── Task 1b: model zero, station/model vs resort base, provenance ──
+
+test("resortSentence omits raw model 0 regardless of station id while keeping station 0", () => {
+  for (const snotel_station_id of [null, "415:CO:SNTL"]) {
+    const withNewSnow = resortSentence(
+      makeResort("Killington", { source: "open_meteo", base_depth: 0, new_snow_24h: 2, new_snow_48h: null, pct_of_normal: null, swe_in: null }, { snotel_station_id }),
+      NOW,
+    );
+    assert.equal(
+      withNewSnow.text,
+      "As of 6:00 a.m. MT Oct 18, a weather-model estimate for Killington puts 2 in. of new snow in 24 h.",
+    );
+    const noValues = resortSentence(
+      makeResort("Killington", { source: "open_meteo", base_depth: 0, new_snow_24h: null, new_snow_48h: null, pct_of_normal: null, swe_in: null }, { snotel_station_id }),
+      NOW,
+    );
+    assert.equal(
+      noValues.text,
+      "As of 6:00 a.m. MT Oct 18, the weather-model estimate for Killington has no readings in its latest run.",
+    );
+  }
+
+  const stationZero = resortSentence(
+    makeResort("Breckenridge", { source: "snotel", base_depth: 0, new_snow_24h: 0, new_snow_48h: null, pct_of_normal: null, swe_in: null, observed_date: "2026-10-17" }),
+    NOW,
+    { station: { name: "Hoosier Pass", elevationFt: 11400 } },
+  );
+  assert.equal(
+    stationZero.text,
+    "As of 6:00 a.m. MT Oct 18, the Breckenridge SNOTEL station's latest daily reading (Oct 17; Hoosier Pass, 11,400 ft) shows 0 in. of new snow in 24 h, snow depth 0 in.",
+  );
+  const modelNeg = resortSentence(
+    makeResort("Killington", { source: "open_meteo", base_depth: -2, new_snow_24h: 2, new_snow_48h: null, pct_of_normal: null, swe_in: null }, { snotel_station_id: null }),
+    NOW,
+  );
+  assert.equal(
+    modelNeg.text,
+    "As of 6:00 a.m. MT Oct 18, a weather-model estimate for Killington puts 2 in. of new snow in 24 h.",
+  );
+});
+
+test("resortSentence distinguishes station depth, model estimates, and orphan snotel rows by source", () => {
+  const orphan = resortSentence(
+    makeResort("Orphan", { source: "snotel", base_depth: 24, new_snow_24h: null, new_snow_48h: null, pct_of_normal: null, swe_in: null, observed_date: "2026-10-17" }, { snotel_station_id: null }),
+    NOW,
+  );
+  assert.equal(
+    orphan.text,
+    "As of 6:00 a.m. MT Oct 18, the latest report for Orphan has snow depth 24 in. (SNOTEL).",
+  );
+  assert.doesNotMatch(orphan.text, /station's latest daily reading|Oct 17|\.\.|not resort base/);
+
+  const manual = resortSentence(
+    makeResort("Manual Peak", { source: "manual", base_depth: 36, new_snow_24h: null, new_snow_48h: null, pct_of_normal: null, swe_in: null }, { snotel_station_id: null }),
+    NOW,
+  );
+  assert.equal(
+    manual.text,
+    "As of 6:00 a.m. MT Oct 18, Manual Peak reports base 36 in. (resort-reported).",
+  );
+});
+
+test("conditionsStatusSentence omits raw model 0 and falls through to operator base while keeping station 0", () => {
+  const baseInput = (source: string, value: number, operatorIn: number | null): StatusSentenceInput => ({
+    status: { value: "OPEN", source: "operator", observedAt: "2026-12-20T18:00:00Z", freshness: { tier: "live", ageHours: 1 } },
+    liftsOpen: { value: 5 },
+    liftsTotal: { value: 10, source: "operator" },
+    baseDepthIn: { value, source, freshness: { tier: "estimated", ageHours: 2 } },
+    operatorBaseDepthIn: { value: operatorIn },
+    newSnow24hIn: { value: null, source: "none" },
+    seasonOpening: { value: null, source: "none" },
+    seasonClosing: { value: null },
+    depthDisagreement: null,
+  });
+  const modelZero = conditionsStatusSentence("Whistler", baseInput("model", 0, 24), "2026-12-20");
+  assert.doesNotMatch(modelZero.text, /model estimate|0 in\./);
+  assert.match(modelZero.text, /base 24 in\. \(operator-reported\)/);
+
+  const modelNeg = conditionsStatusSentence("Whistler", baseInput("model", -2, 24), "2026-12-20");
+  assert.doesNotMatch(modelNeg.text, /model estimate|-2 in\./);
+  assert.match(modelNeg.text, /base 24 in\. \(operator-reported\)/);
+
+  const modelZeroNoOp = conditionsStatusSentence("Whistler", baseInput("model", 0, null), "2026-12-20");
+  assert.doesNotMatch(modelZeroNoOp.text, /model estimate|0 in\.|base/);
+
+  const stationZero = conditionsStatusSentence("Alta", baseInput("snotel", 0, null), "2026-12-20");
+  assert.match(stationZero.text, /station depth 0 in\. \(SNOTEL, checked 2 h ago\)/);
+  assert.doesNotMatch(stationZero.text, /\bbase 0 in\./);
+
+  const stationPositive = conditionsStatusSentence("Big Sky", {
+    ...baseInput("snotel", 75, 46),
+    depthDisagreement: { measuredIn: 75, operatorIn: 46 },
+  }, "2026-12-20");
+  assert.match(stationPositive.text, /station depth 75 in\. \(SNOTEL, checked 2 h ago\), the operator reports 46 in\./);
+  assert.doesNotMatch(stationPositive.text, /\bbase 75 in\./);
+
+  const otherStation = conditionsStatusSentence("Whistler", baseInput("station:nws", 42, null), "2026-12-20");
+  assert.match(otherStation.text, /station depth 42 in\. \(NWS station, checked 2 h ago\)/);
+  assert.doesNotMatch(otherStation.text, /\bbase 42 in\./);
+
+  const modelPositive = conditionsStatusSentence("Portillo", baseInput("model", 20, null), "2026-12-20");
+  assert.match(modelPositive.text, /modeled depth 20 in\. \(model estimate, checked 2 h ago\)/);
+  assert.doesNotMatch(modelPositive.text, /\bbase 20 in\./);
+
+  const derivedDepth = conditionsStatusSentence("Orphan", baseInput("derived", 30, null), "2026-12-20");
+  assert.match(derivedDepth.text, /snow depth 30 in\. \(derived, checked 2 h ago\)/);
+  assert.doesNotMatch(derivedDepth.text, /\bbase 30 in\./);
+
+  const official = conditionsStatusSentence("Alta", baseInput("operator", 46, null), "2026-12-20");
+  assert.match(official.text, /base 46 in\. \(operator-reported, checked 2 h ago\)/);
 });

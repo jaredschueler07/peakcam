@@ -20,6 +20,7 @@ import { clipDurationSeconds, type CamTimelapseClip, type CamTimelapses } from "
 import type { SnowHistoryRow } from "@/lib/mcp/types";
 import { DESCRIPTION_SOURCE_LABELS, type ResortDescription } from "@/lib/resort-profile";
 import { CONDITION_FIELD_NAMES, baseDepthLabel, type ConditionsContract, type Field, type FieldSource } from "@/lib/conditions-contract";
+import { formatOfficialDepth } from "@/lib/depth/public";
 import type { ResortConditionsView } from "./conditions";
 import { seasonStatusNotes } from "./markdown";
 import { schemaUrl } from "./json-schemas";
@@ -95,6 +96,16 @@ export function markdownPageHeaders(canonicalUrl: string, options: { attribution
 
 function mdCell(value: unknown): string {
   return String(value).replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ").trim();
+}
+
+function cleanInline(value: string): string {
+  return value.replace(/[\r\n]+/g, " ").trim();
+}
+
+function utcDay(iso: string | null | undefined): string {
+  if (!iso) return "n/a";
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? "n/a" : new Date(ms).toISOString().slice(0, 10);
 }
 
 // ── Formatting helpers ───────────────────────────────────────
@@ -304,6 +315,10 @@ export function resortSummarySentence(resort: ResortPublic, opts: MarkdownPageOp
     sentence += ` ${conditionsClause(snow.rating, resort.headline)}${tags}.`;
   }
   if (snow.narrative) sentence += ` ${snow.narrative.replace(/\.{2,}$/, ".")}`;
+  if (snow.officialDepth) {
+    const o = snow.officialDepth;
+    sentence += ` Official base report: ${formatOfficialDepth(o)} (${cleanInline(o.label)}, ${formatMountainTime(o.observedAt)}; ${cleanInline(o.url)}).`;
+  }
   return sentence;
 }
 
@@ -312,10 +327,14 @@ function snowTable(snow: NonNullable<ResortPublic["snow"]>): string {
   // model estimate, which observes nothing) and the instant PeakCam last read the source.
   const row = (label: string, m: Measurement, fmt: (v: number | null) => string) =>
     `| ${mdCell(label)} | ${mdCell(fmt(m.value))} | ${mdCell(sourceLabel(m))} | ${mdCell(m.observedAt ? m.observedAt.slice(0, 10) : "n/a")} | ${mdCell(m.fetchedAt ?? m.measuredAt ?? "n/a")} |`;
+  const officialRow = snow.officialDepth
+    ? [`| Official base report | ${mdCell(formatOfficialDepth(snow.officialDepth))} | ${mdCell(`${snow.officialDepth.label} (${snow.officialDepth.url})`)} | ${mdCell(utcDay(snow.officialDepth.observedAt))} | n/a |`]
+    : [];
   return [
     "| Measure | Value | Source | Observed (UTC day) | Fetched (UTC) |",
     "| --- | --- | --- | --- | --- |",
     row("Base depth", snow.baseDepth, inches),
+    ...officialRow,
     row("New snow, 24 h", snow.newSnow24h, inches),
     row("New snow, 48 h", snow.newSnow48h, inches),
     row("Snow water equivalent", snow.swe, inches),

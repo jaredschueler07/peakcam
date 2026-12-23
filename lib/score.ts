@@ -43,6 +43,7 @@
 import { RATING_THRESHOLDS } from "./conditions-engine";
 import type { ResortStatus } from "./conditions-contract";
 import { SNOW_DAY_MIN_IN, addDays, daysBetween, deriveNewSnow, normalizeRows, type DailyRow } from "./snow-history";
+import { visibleBaseDepth } from "./depth/public";
 import type { ConditionRating } from "./types";
 
 export const SCORE_VERSION = "score-v2";
@@ -518,7 +519,7 @@ export function buildScoreInput(row: ScoreRowInput): ScoreInput {
   return {
     date,
     depth: {
-      baseDepthIn: num(report?.base_depth),
+      baseDepthIn: visibleBaseDepth({ base_depth: num(report?.base_depth), source: report?.source }),
       pctOfNormal: report?.pct_of_normal ?? null,
       source: reportSource,
       ...(report?.pct_withheld ? { pctWithheld: true } : {}),

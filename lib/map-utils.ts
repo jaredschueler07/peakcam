@@ -4,6 +4,7 @@
 // bounding box computation, and default view state.
 // ─────────────────────────────────────────────────────────────
 
+import { visibleBaseDepth } from "@/lib/depth/public";
 import type { ResortWithData, ConditionRating } from "@/lib/types";
 import { conditionsOutranks, headlineRating, type HeadlineKind, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import { conditionsTodayText, headlineCaption, headlineStatusText, ratingWord } from "@/lib/rating-labels";
@@ -113,7 +114,7 @@ export function resortsToGeoJSON(
           headlineRating: headline?.rating ?? resort.cond_rating,
           snowScore: headline?.kind === "score" ? headline.score : null,
           offSeason: isOffSeason(resort.lat, now),
-          baseDepth: snow?.base_depth ?? null,
+          baseDepth: visibleBaseDepth(snow),
           snow24h: snow?.new_snow_24h ?? null,
           snow48h: snow?.new_snow_48h ?? null,
           trailsOpen: snow?.trails_open ?? null,
@@ -206,7 +207,8 @@ export function metricLabel(metric: MapMetric, basis: HeadlineKind): string {
 export function mapListText(resort: ResortWithData, now: Date, headlineScores?: HeadlineScoreIndex | null): string {
   if (isOffSeason(resort.lat, now)) return "Off-season.";
   const snow = resort.snow_report;
-  const base = snow?.base_depth != null ? `${snow.base_depth} inch base${isModelEstimate(snow.source) ? " (model estimate)" : ""}` : null;
+  const depth = visibleBaseDepth(snow);
+  const base = depth != null ? `${depth} inch base${isModelEstimate(snow?.source) ? " (model estimate)" : ""}` : null;
   const headline = headlineRating(resort, headlineScores?.[resort.id]);
   if (headline?.kind !== "score") return `${resort.cond_rating} conditions${base ? `, ${base}` : ""}.`;
   const status = headline.status ? `, ${headlineStatusText(headline.status).toLowerCase()}` : "";

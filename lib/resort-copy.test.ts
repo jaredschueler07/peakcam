@@ -255,7 +255,7 @@ test("meta description: in season leads with the numbers, one period, full state
   const desc = buildResortMetaDescription(resort, WINTER);
   assert.equal(
     desc,
-    "Testline Peak live cams — 62″ base, Expect clear bluebird skies today. 2 webcams available. Real-time snow report for Colorado.",
+    "Testline Peak live cams — 62″ SNOTEL depth, Expect clear bluebird skies today. 2 webcams available. Real-time snow report for Colorado.",
   );
   assert.doesNotMatch(desc, /\.\./);
   assert.doesNotMatch(desc, /\bCO\b/);
@@ -292,25 +292,25 @@ test("schema description uses the narrative half of conditions with one period",
   });
   assert.equal(
     buildResortSchemaDescription(resort),
-    "Testline Peak — 62″ base depth, Expect clear bluebird skies today. 2 webcams available.",
+    "Testline Peak — 62″ snow depth (SNOTEL station), Expect clear bluebird skies today. 2 webcams available.",
   );
   const tagOnly = buildResortSchemaDescription(
     makeResort({ snow_report: makeSnow({ conditions: "powder,fresh" }) }),
   );
   assert.doesNotMatch(tagOnly, /\|\||powder,fresh/);
-  assert.equal(tagOnly, "Testline Peak — 62″ base depth. 2 webcams available.");
+  assert.equal(tagOnly, "Testline Peak — 62″ snow depth (SNOTEL station). 2 webcams available.");
   assert.equal(
     buildResortSchemaDescription(makeResort({ snow_report: null })),
     "Live webcams and snow conditions at Testline Peak, Colorado.",
   );
 });
 
-test("schema description labels a weather-model base depth and leaves a station one alone", () => {
+test("schema description labels weather-model and station snow depth by source", () => {
   const model = makeResort({
     snotel_station_id: null,
     snow_report: makeSnow({ source: "open_meteo", conditions: "powder,fresh" }),
   });
-  assert.equal(buildResortSchemaDescription(model), "Testline Peak — 62″ base depth (model estimate). 2 webcams available.");
+  assert.equal(buildResortSchemaDescription(model), "Testline Peak — 62″ snow depth (model estimate). 2 webcams available.");
   assert.doesNotMatch(buildResortSchemaDescription(makeResort()), /model estimate/);
 });
 
@@ -326,7 +326,7 @@ test("a model row is never called measured, sensor history or snow that fell", (
   assert.match(p1, /Snow figures on this page are weather-model estimates, not ground-sensor readings\.$/);
   assert.equal(
     p2,
-    "The weather model puts the base depth at 68 inches. It estimates 10 inches of new snow in the last 24 hours. Model estimates show the snowpack has been building over the past week.",
+    "The weather model estimates snow depth at 68 inches. It estimates 10 inches of new snow in the last 24 hours. Model estimates show the snowpack has been building over the past week.",
   );
   assert.doesNotMatch(p2, /measured|sensor|fell/i);
 
@@ -337,23 +337,23 @@ test("a model row is never called measured, sensor history or snow that fell", (
   const now = buildResortFaq(model, WINTER).find((f) => /have right now\?$/.test(f.question))!;
   assert.equal(
     now.answer,
-    "A weather model puts Testline Peak's base depth at 68 inches. It estimates 10 inches of new snow in the last 24 hours. The figures are weather-model estimates, updated every six hours.",
+    "A weather model estimates Testline Peak's snow depth at 68 inches. It estimates 10 inches of new snow in the last 24 hours. The figures are weather-model estimates, updated every six hours.",
   );
   assert.doesNotMatch(now.answer, /measured|sensor|fell/i);
 
   // Off-season, a late base from the model is an estimate, not a reading.
   const late = buildResortFaq(model, SUMMER).find((f) => /have right now\?$/.test(f.question))!;
-  assert.match(late.answer, /The latest model estimate still shows a 68 inches base/);
+  assert.match(late.answer, /The latest model estimate still shows 68 inches of snow depth —/);
 });
 
 test("a station row keeps the measured wording, and a row from neither source claims neither", () => {
   const [, station] = buildAboutParagraphs(makeResort({ snow_report: makeSnow({ trails_open: null, trails_total: null, pct_of_normal: null }) }), WINTER);
   assert.equal(
     station,
-    "The measured base depth is 62 inches. 7 inches of new snow fell in the last 24 hours. Sensor history shows the snowpack has been building over the past week.",
+    "The measured snow depth at the assigned NRCS station is 62 inches. 7 inches of new snow fell in the last 24 hours. Sensor history shows the snowpack has been building over the past week.",
   );
   const stationNow = buildResortFaq(makeResort(), WINTER).find((f) => /have right now\?$/.test(f.question))!;
-  assert.match(stationNow.answer, /^Testline Peak has a measured base depth of 62 inches\. 7 inches fell in the last 24 hours\./);
+  assert.match(stationNow.answer, /^The assigned NRCS station for Testline Peak shows a measured snow depth of 62 inches\. 7 inches fell in the last 24 hours\./);
 
   const manual = makeResort({ snotel_station_id: null, snow_report: makeSnow({ source: "manual", trails_open: null, trails_total: null, pct_of_normal: null }) });
   const [, other] = buildAboutParagraphs(manual, WINTER);
@@ -372,14 +372,14 @@ test("the right-now answer ends on the provenance of the report it quotes", () =
   const rightNow = (r: ResortWithData) => buildResortFaq(r, WINTER).find((f) => /have right now\?$/.test(f.question))!.answer;
   const bare = { trails_open: null, trails_total: null, pct_of_normal: null, swe_in: null };
 
-  // Station resort, station report: the wording that shipped before the audit, byte for byte.
+  // Station resort, station report: measured station depth.
   assert.equal(
     rightNow(makeResort({ snow_report: makeSnow(bare) })),
-    "Testline Peak has a measured base depth of 62 inches. 7 inches fell in the last 24 hours. The reading comes from the assigned NRCS station and updates every six hours.",
+    "The assigned NRCS station for Testline Peak shows a measured snow depth of 62 inches. 7 inches fell in the last 24 hours. The reading comes from the assigned NRCS station and updates every six hours.",
   );
   assert.equal(
     rightNow(makeResort()),
-    "Testline Peak has a measured base depth of 62 inches. 7 inches fell in the last 24 hours. Snow water equivalent is 112% of this station's 1991–2020 median for today's date. The reading comes from the assigned NRCS station and updates every six hours.",
+    "The assigned NRCS station for Testline Peak shows a measured snow depth of 62 inches. 7 inches fell in the last 24 hours. Snow water equivalent is 112% of this station's 1991–2020 median for today's date. The reading comes from the assigned NRCS station and updates every six hours.",
   );
 
   // A hand-entered, resort-published or pipeline row is neither a model estimate nor a station reading.
@@ -399,7 +399,7 @@ test("the right-now answer ends on the provenance of the report it quotes", () =
   const fallback = rightNow(makeResort({ snow_report: makeSnow({ ...bare, source: "open_meteo" }) }));
   assert.equal(
     fallback,
-    "A weather model puts Testline Peak's base depth at 62 inches. It estimates 7 inches of new snow in the last 24 hours. The figures are weather-model estimates, updated every six hours.",
+    "A weather model estimates Testline Peak's snow depth at 62 inches. It estimates 7 inches of new snow in the last 24 hours. The figures are weather-model estimates, updated every six hours.",
   );
   assert.doesNotMatch(fallback, /NRCS|station|reading|measured|sensor|fell/i);
 });
@@ -462,4 +462,103 @@ test("ratingBasisLine never contradicts the percent-of-normal tile above it", ()
   assert.equal(ratingBasisLine(noSwe), WITHHELD.replace("is withheld above", "is not shown above"));
   // The Fair-with-nothing-to-check line is untouched, with or without a station.
   assert.equal(ratingBasisLine(makeResort({ cond_rating: "fair", snow_report: makeSnow({ ...quiet, base_depth: 36, swe_in: 6, pct_of_normal: null }) })), "Conditions rating: Fair on base depth alone, with no percent of normal to check it against.");
+});
+
+// ── Task 1b: model zero, station/model vs resort base, provenance ──
+
+test("raw model 0 is never presented as a base regardless of station id or season, and leaves no dangling pronoun", () => {
+  const cases = [
+    { label: "no station", snotel_station_id: null },
+    { label: "station fallback", snotel_station_id: "1234:CO:SNTL" },
+  ];
+  for (const { label, snotel_station_id } of cases) {
+    const modelZero = makeResort({
+      snotel_station_id,
+      snow_report: makeSnow({
+        source: "open_meteo",
+        base_depth: 0,
+        new_snow_24h: 4,
+        swe_in: null,
+        pct_of_normal: null,
+        trend_7d: null,
+        trails_open: null,
+        trails_total: null,
+      }),
+    });
+    for (const now of [WINTER, SUMMER]) {
+      assert.doesNotMatch(buildResortMetaDescription(modelZero, now), /0″|0 inch/, `${label} meta`);
+      assert.doesNotMatch(buildResortSchemaDescription(modelZero), /0″|0 inch/, `${label} schema`);
+      const faq = buildResortFaq(modelZero, now);
+      const q1 = faq.find((f) => /have right now\?$/.test(f.question));
+      if (q1) assert.doesNotMatch(q1.answer, /0 inch|0″/, `${label} faq`);
+      const about = buildAboutParagraphs(modelZero, now);
+      assert.doesNotMatch(about.join(" "), /0 inch|0″/, `${label} about`);
+      if (now === WINTER) {
+        assert.equal(q1, undefined, `${label} in-season faq drops model-zero Q1`);
+        assert.match(about[1], /^The weather model estimates 4 inches of new snow/, `${label} no dangling 'It'`);
+      }
+    }
+    if (snotel_station_id) {
+      const [p1] = buildAboutParagraphs(modelZero, WINTER);
+      assert.match(p1, /weather-model estimate, not a station reading/, `${label} p1 notes model fallback`);
+      const q5 = buildResortFaq(modelZero, WINTER).find((f) => /snow data come from\?$/.test(f.question))!;
+      assert.match(q5.answer, /weather-model estimate \(Open-Meteo\), not a station reading/, `${label} q5 notes model fallback`);
+    }
+  }
+});
+
+test("station 0 is kept and station depth / model estimates use concise positive source attribution", () => {
+  const stationZero = makeResort({
+    snow_report: makeSnow({ base_depth: 0, new_snow_24h: 0, pct_of_normal: null, swe_in: null, trails_open: null, trails_total: null }),
+  });
+  assert.match(buildResortMetaDescription(stationZero, WINTER), /0″ SNOTEL depth/);
+  assert.match(buildResortSchemaDescription(stationZero), /0″ snow depth \(SNOTEL station\)/);
+  assert.match(buildAboutParagraphs(stationZero, WINTER)[1], /The measured snow depth at the assigned NRCS station is 0 inches\./);
+  assert.match(buildResortFaq(stationZero, WINTER)[0].answer, /assigned NRCS station for Testline Peak shows a measured snow depth of 0 inches\./);
+
+  const modelPos = makeResort({
+    snotel_station_id: null,
+    snow_report: makeSnow({ source: "open_meteo", base_depth: 68, new_snow_24h: 0, pct_of_normal: null, swe_in: null, trails_open: null, trails_total: null }),
+  });
+  assert.match(buildResortMetaDescription(modelPos, WINTER), /68″ est\. snow depth/);
+  assert.match(buildResortSchemaDescription(modelPos), /68″ snow depth \(model estimate\)/);
+  assert.match(buildAboutParagraphs(modelPos, WINTER)[1], /The weather model estimates snow depth at 68 inches\./);
+  assert.match(buildResortFaq(modelPos, WINTER)[0].answer, /A weather model estimates Testline Peak's snow depth at 68 inches\./);
+  assert.match(buildResortFaq(modelPos, SUMMER)[0].answer, /68 inches of snow depth —/);
+  for (const text of [
+    buildResortSchemaDescription(stationZero),
+    buildAboutParagraphs(stationZero, WINTER)[1],
+    buildResortFaq(stationZero, WINTER)[0].answer,
+    buildResortSchemaDescription(modelPos),
+    buildAboutParagraphs(modelPos, WINTER)[1],
+    buildResortFaq(modelPos, WINTER)[0].answer,
+    buildResortFaq(modelPos, SUMMER)[0].answer,
+  ]) {
+    assert.doesNotMatch(text, /not resort base|not a resort-reported base/);
+  }
+
+  const modelNeg = makeResort({
+    snotel_station_id: null,
+    snow_report: makeSnow({ source: "open_meteo", base_depth: -2, new_snow_24h: 0, pct_of_normal: null, swe_in: null, trails_open: null, trails_total: null }),
+  });
+  assert.doesNotMatch(buildResortMetaDescription(modelNeg, WINTER), /-2″|-2 inch/);
+  assert.doesNotMatch(buildResortSchemaDescription(modelNeg), /-2″|-2 inch/);
+  assert.doesNotMatch(buildAboutParagraphs(modelNeg, WINTER).join(" "), /-2 inch|-2″/);
+  assert.equal(buildResortFaq(modelNeg, WINTER).find((f) => /have right now\?$/.test(f.question)), undefined);
+});
+
+test("observed_date is preserved for station reports and ignored for model or orphan snotel rows", () => {
+  const dated = makeResort({ snow_report: makeSnow({ observed_date: "2026-01-14", trails_open: null, trails_total: null }) });
+  assert.match(buildAboutParagraphs(dated, WINTER)[1], /The station reading is for Jan 14\./);
+  assert.match(buildResortFaq(dated, WINTER)[0].answer, /The reading is for Jan 14\./);
+
+  const orphan = makeResort({ snotel_station_id: null, snow_report: makeSnow({ observed_date: "2026-01-14", pct_of_normal: null, swe_in: null, trails_open: null, trails_total: null }) });
+  assert.doesNotMatch(buildAboutParagraphs(orphan, WINTER)[1], /Jan 14|measured|sensor|fell|NRCS/i);
+  assert.doesNotMatch(buildResortFaq(orphan, WINTER)[0].answer, /Jan 14|measured|sensor|fell|NRCS/i);
+  assert.doesNotMatch(buildResortSchemaDescription(orphan), /SNOTEL station/);
+  assert.doesNotMatch(buildResortMetaDescription(orphan, WINTER), /SNOTEL/);
+
+  const modelDated = makeResort({ snotel_station_id: null, snow_report: makeSnow({ source: "open_meteo", observed_date: "2026-01-14", pct_of_normal: null, swe_in: null, trails_open: null, trails_total: null }) });
+  assert.doesNotMatch(buildAboutParagraphs(modelDated, WINTER)[1], /Jan 14/);
+  assert.doesNotMatch(buildResortFaq(modelDated, WINTER)[0].answer, /Jan 14/);
 });

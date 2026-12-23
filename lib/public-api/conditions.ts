@@ -62,7 +62,9 @@ export function buildResortConditions(resort: ResortWithData, options: Condition
   const now = options.now ?? new Date();
   const timeZone = resortTimeZone(resort);
   const localDate = resortLocalDay(resort, now);
-  const snow = serializeSnow(resort, options);
+  const snow = serializeSnow(resort, { ...options, now });
+  const official = snow?.officialDepth ?? null;
+  const exactOfficial = official && official.minIn === official.maxIn ? { value: official.minIn, observedAt: official.observedAt } : null;
   const report = resort.snow_report;
   const measuredNow = options.observationStations ? serializeStations(options.observationStations, now).measuredNow : [];
   const blended = options.forecast ? blendForPoint(options.forecast, "summit") : null;
@@ -87,6 +89,7 @@ export function buildResortConditions(resort: ResortWithData, options: Condition
     hasStation: Boolean(resort.snotel_station_id),
     opening: options.opening ?? null,
     operator: operatorReportFromRow(options.operator),
+    operatorBaseDepth: exactOfficial,
     timeZone,
     profile: { liftsTotal: num(resort.lifts_total), runsTotal: num(resort.runs_total) },
     measured: measuredNow.map((m) => ({ role: m.role, source: m.source, observedAt: m.observedAt, snowDepthIn: m.snowDepthIn, tempF: m.tempF, windMph: m.windMph })),
@@ -132,7 +135,7 @@ export function serializeConditions(resort: ResortWithData, options: ConditionsS
       sources: sourcesUsed(contract),
       // The snow-report fields carry the sync's write time as observedAt (their tiers measure "time since last
       // checked"); this block says which reading they rest on. Additive; schemaVersion stays 1.0.0.
-      snowReport: snow ? { source: snow.source, sourceKind: snow.sourceKind ?? null, fetchedAt: snow.reportedAt, observedAt: snow.observedAt ?? null } : null,
+      snowReport: snow ? { source: snow.source, sourceKind: snow.sourceKind ?? null, fetchedAt: snow.reportedAt, observedAt: snow.observedAt ?? null, ...(snow.modelValidAt ? { modelValidAt: snow.modelValidAt } : {}), officialDepth: snow.officialDepth ?? null } : null,
     },
     data: contract,
     measuredNow,

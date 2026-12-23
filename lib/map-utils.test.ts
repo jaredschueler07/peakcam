@@ -136,3 +136,26 @@ test("the screen-reader list says what the pin and the popup show", () => {
   // Off-season wins over any verdict.
   assert.equal(text(mapResort("alta", { ...snow(), lat: -33.4 }), score({ status: "OFF_SEASON" })), "Off-season.");
 });
+
+test("resortsToGeoJSON and mapListText hide nonpositive model base depth and invalid values while keeping station zero", () => {
+  const resorts = [
+    mapResort("model-zero", { snow_report: { base_depth: 0, new_snow_24h: 2, new_snow_48h: 4, source: "open_meteo", conditions: null } }),
+    mapResort("model-neg", { snow_report: { base_depth: -2, new_snow_24h: 2, new_snow_48h: 4, source: "open_meteo", conditions: null } }),
+    mapResort("station-zero", { snow_report: { base_depth: 0, new_snow_24h: 0, new_snow_48h: 0, source: "snotel", conditions: null } }),
+    mapResort("station-nan", { snow_report: { base_depth: Number.NaN, new_snow_24h: 0, new_snow_48h: 0, source: "snotel", conditions: null } }),
+  ];
+  const { features } = resortsToGeoJSON(resorts, DECEMBER);
+  assert.deepEqual(
+    features.map((f) => [f.properties.slug, f.properties.baseDepth]),
+    [
+      ["model-zero", null],
+      ["model-neg", null],
+      ["station-zero", 0],
+      ["station-nan", null],
+    ],
+  );
+  assert.equal(mapListText(resorts[0], DECEMBER), "fair conditions.");
+  assert.equal(mapListText(resorts[1], DECEMBER), "fair conditions.");
+  assert.equal(mapListText(resorts[2], DECEMBER), "fair conditions, 0 inch base.");
+  assert.equal(mapListText(resorts[3], DECEMBER), "fair conditions.");
+});

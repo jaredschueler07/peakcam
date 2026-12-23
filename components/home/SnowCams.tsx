@@ -12,6 +12,7 @@ import { camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
 import { openedCamBadge } from "@/lib/cam-health";
 import { trackCamPlayed } from "@/lib/posthog";
 import { isModelEstimate } from "@/lib/snow-source";
+import { depthDisplay } from "@/lib/depth-display";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 
 interface SnowCam {
@@ -103,6 +104,7 @@ function SnowCamCard({
   onLoad: () => void;
 }) {
   const snow = resort.snow_report;
+  const depth = depthDisplay(snow?.base_depth, snow?.source);
   const name = camDisplayName(cam);
   const [posterFailed, setPosterFailed] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
@@ -247,12 +249,13 @@ function SnowCamCard({
                 {snow.new_snow_24h}″
               </div>
             )}
-            {snow && snow.base_depth != null && (
-              <div className="font-mono text-bark text-[10.5px] tabular-nums mt-0.5">
-                {snow.base_depth}″ base
+            {depth.value != null && (
+              <div title={depth.title} className="font-mono text-bark text-[10.5px] tabular-nums mt-0.5">
+                {depth.formatted} {depth.label.toLowerCase()}
+                {depth.srNote && <span className="sr-only">{depth.srNote}</span>}
               </div>
             )}
-            {isModelEstimate(snow?.source) && (snow?.base_depth != null || (snow?.new_snow_24h ?? 0) > 0) && (
+            {isModelEstimate(snow?.source) && (depth.value != null || (snow?.new_snow_24h ?? 0) > 0) && (
               <ModelBadge className="block mt-0.5" />
             )}
           </div>

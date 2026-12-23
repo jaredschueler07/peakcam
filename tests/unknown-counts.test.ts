@@ -72,7 +72,7 @@ const COUNTED = { trails_open: 27, trails_total: 34, lifts_open: 11, lifts_total
 
 /** The labels of a stat strip, in order: each cell is a value element followed by its label element. */
 function labels(html: string, labelClass: RegExp): string[] {
-  return [...html.matchAll(new RegExp(`<(?:div|p) class="${labelClass.source}"[^>]*>([^<]*)</(?:div|p)>`, "g"))].map((m) => m[1]);
+  return [...html.matchAll(new RegExp(`<(?:div|p)(?:\\s+[^>]*?)?\\s+class="${labelClass.source}"[^>]*>([^<]*)(?:<span class="sr-only">[^<]*</span>)?</(?:div|p)>`, "g"))].map((m) => m[1]);
 }
 
 // ── Homepage resort card ─────────────────────────────────────
@@ -83,18 +83,18 @@ test("a resort card shows Runs only when the report carries the count", async ()
   const cardLabel = /font-mono text-\[10px\] [^"]*uppercase tracking-widest mt-0\.5/;
 
   const unknown = render(createElement(SummitResortCard, { resort: resort() }));
-  assert.deepEqual(labels(unknown, cardLabel), ["Base", "24H", "48H"]);
+  assert.deepEqual(labels(unknown, cardLabel), ["Station", "24H", "48H"]);
   assert.match(unknown, /class="grid grid-cols-3 gap-2 py-3 /);
   assert.doesNotMatch(visibleText(unknown), /Runs|Not reported/);
 
   const counted = render(createElement(SummitResortCard, { resort: resort({ snow_report: snow(COUNTED) }) }));
-  assert.deepEqual(labels(counted, cardLabel), ["Base", "24H", "48H", "Runs"]);
+  assert.deepEqual(labels(counted, cardLabel), ["Station", "24H", "48H", "Runs"]);
   assert.match(counted, /class="grid grid-cols-4 gap-2 py-3 /);
   assert.match(visibleText(counted), /27\/34 Runs/);
 
   // Half a count is not a count.
   const half = render(createElement(SummitResortCard, { resort: resort({ snow_report: snow({ trails_open: 27 }) }) }));
-  assert.deepEqual(labels(half, cardLabel), ["Base", "24H", "48H"]);
+  assert.deepEqual(labels(half, cardLabel), ["Station", "24H", "48H"]);
 });
 
 // ── Homepage "Best right now" strip ──────────────────────────
@@ -141,18 +141,18 @@ test("the map popup and the bottom sheet leave Trails out when it is unknown", a
   const sheet = (r: ResortWithData) => render(createElement(MapBottomSheet, { resort: r, onClose() {}, onViewResort() {} }));
 
   const popupUnknown = render(createElement(MapPopupCard, { resort: resort() }));
-  assert.deepEqual(labels(popupUnknown, eyebrow), ["Base", "24h"]);
+  assert.deepEqual(labels(popupUnknown, eyebrow), ["Station", "24h"]);
   assert.match(popupUnknown, /class="grid grid-cols-2 gap-2 py-2 /);
   const popupCounted = render(createElement(MapPopupCard, { resort: resort({ snow_report: snow(COUNTED) }) }));
-  assert.deepEqual(labels(popupCounted, eyebrow), ["Base", "24h", "Trails"]);
+  assert.deepEqual(labels(popupCounted, eyebrow), ["Station", "24h", "Trails"]);
   assert.match(popupCounted, /class="grid grid-cols-3 gap-2 py-2 /);
   assert.match(visibleText(popupCounted), /27\/34 Trails/);
 
   const sheetUnknown = sheet(resort());
-  assert.deepEqual(labels(sheetUnknown, eyebrow), ["Base", "24h", "48h"]);
+  assert.deepEqual(labels(sheetUnknown, eyebrow), ["Station", "24h", "48h"]);
   assert.match(sheetUnknown, /class="grid grid-cols-3 gap-2 py-3 /);
   const sheetCounted = sheet(resort({ snow_report: snow(COUNTED) }));
-  assert.deepEqual(labels(sheetCounted, eyebrow), ["Base", "24h", "48h", "Trails"]);
+  assert.deepEqual(labels(sheetCounted, eyebrow), ["Station", "24h", "48h", "Trails"]);
   assert.match(sheetCounted, /class="grid grid-cols-4 gap-2 py-3 /);
 
   for (const html of [popupUnknown, sheetUnknown]) assert.doesNotMatch(visibleText(html), /Trails|Not reported/);
@@ -172,7 +172,7 @@ test("the resort page has no Trails Open or Lifts Open tile without a count", as
   };
 
   const unknown = section(resort());
-  assert.match(unknown, /36″ Base Depth/);
+  assert.match(unknown, /36″ Station depth/);
   assert.doesNotMatch(unknown, /Trails Open|Lifts Open|Not reported/);
 
   const counted = section(resort({ snow_report: snow(COUNTED) }));

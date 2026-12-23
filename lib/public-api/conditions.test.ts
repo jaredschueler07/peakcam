@@ -167,7 +167,7 @@ test("Alta: operator lifts, station temperature and wind, the blended 48-hour fo
   assert.equal(doc.meta.newestObservationAt, hoursAgo(1));
   assert.equal(doc.measuredNow.length, 2);
   // One sentence, two clocks: the operator feed's own age ("1 h old") and the time since PeakCam last read the station ("checked 5 h ago").
-  assert.match(doc.sentence, /^As of 10:00 a\.m\. MT Dec 20, Alta Ski Area is open: 7 of 11 lifts open \(operator feed, 1 h old\); base 60 in\. \(SNOTEL, checked 5 h ago\), 6 in\. of new snow in 24 h \(SNOTEL\)\.$/);
+  assert.match(doc.sentence, /^As of 10:00 a\.m\. MT Dec 20, Alta Ski Area is open: 7 of 11 lifts open \(operator feed, 1 h old\); station depth 60 in\. \(SNOTEL, checked 5 h ago\), 6 in\. of new snow in 24 h \(SNOTEL\)\.$/);
   assert.ok(d.reasons.includes("base 60 in (snotel, recent, checked 5 h ago)"), d.reasons.join(" | "));
 });
 
@@ -181,7 +181,7 @@ test("Portillo: model-estimated fields, the resort's own day in Santiago, and th
   assert.equal(doc.data.percentOfNormal.source, "none");
   assert.equal(doc.data.snowQuality.source, "none");
   assert.deepEqual(doc.meta.sources, ["operator", "model", "profile"]);
-  assert.match(doc.sentence, /^As of Dec 20, Ski Portillo is closed for the season: closed Oct 5; base 20 in\. \(model estimate, checked 5 h ago\), 3 in\. of new snow in 24 h \(model estimate\)\.$/);
+  assert.match(doc.sentence, /^As of Dec 20, Ski Portillo is closed for the season: closed Oct 5; modeled depth 20 in\. \(model estimate, checked 5 h ago\), 3 in\. of new snow in 24 h \(model estimate\)\.$/);
   assert.equal(doc.meta.freshness.status, "recent");
 });
 
@@ -191,7 +191,7 @@ test("Portillo: model-estimated fields, the resort's own day in Santiago, and th
 test("meta.snowReport names the reading the snow fields rest on; tiers, confidence and the verdict are unchanged", () => {
   const altaWithDay = { ...ALTA, snow_report: report({ base_depth: 60, swe_in: 14, observed_date: "2026-12-19" }) };
   const doc = envelopeFor(altaWithDay);
-  assert.deepEqual(doc.meta.snowReport, { source: "snotel", sourceKind: "station", fetchedAt: hoursAgo(5), observedAt: "2026-12-19T23:59:59.000Z" });
+  assert.deepEqual(doc.meta.snowReport, { source: "snotel", sourceKind: "station", fetchedAt: hoursAgo(5), observedAt: "2026-12-19T23:59:59.000Z", officialDepth: null });
   // The field itself is untouched: observedAt is still PeakCam's last read, the tier still its age.
   assert.equal(doc.data.baseDepthIn.observedAt, hoursAgo(5));
   assert.equal(doc.data.baseDepthIn.observedAt, doc.meta.snowReport!.fetchedAt);
@@ -206,9 +206,9 @@ test("meta.snowReport names the reading the snow fields rest on; tiers, confiden
   assert.equal(quiet.data.recommendableToday, true);
 
   // Day not known: the block is there, the day is null. Model estimate: null by definition. No report: no block.
-  assert.deepEqual(envelopeFor(ALTA).meta.snowReport, { source: "snotel", sourceKind: "station", fetchedAt: hoursAgo(5), observedAt: null });
+  assert.deepEqual(envelopeFor(ALTA).meta.snowReport, { source: "snotel", sourceKind: "station", fetchedAt: hoursAgo(5), observedAt: null, officialDepth: null });
   // The feed word and the contract word differ (open_meteo vs model); sourceKind joins them.
-  assert.deepEqual(envelopeFor(PORTILLO).meta.snowReport, { source: "open_meteo", sourceKind: "model", fetchedAt: hoursAgo(5), observedAt: null });
+  assert.deepEqual(envelopeFor(PORTILLO).meta.snowReport, { source: "open_meteo", sourceKind: "model", fetchedAt: hoursAgo(5), observedAt: null, officialDepth: null });
   assert.equal(envelopeFor(PORTILLO).data.baseDepthIn.source, "model");
   assert.equal(envelopeFor(BIG_SKY).meta.snowReport, null);
 
@@ -251,7 +251,7 @@ test("operatorReportFromRow normalises numeric strings and nulls; buildResortCon
   assert.ok(contract.depthDisagreement);
   assert.equal(contract.depthDisagreement!.differencePct, 37);
   const s = conditionsStatusSentence(ALTA.name, contract, "2026-12-20");
-  assert.match(s.text, /base 60 in\. \(SNOTEL, checked 5 h ago\), the operator reports 95 in\./);
+  assert.match(s.text, /station depth 60 in\. \(SNOTEL, checked 5 h ago\), the operator reports 95 in\./);
 });
 
 // audit #10: a projection that has passed never opens a resort, and the status stays UNKNOWN; the sentence and the
@@ -262,7 +262,7 @@ test("a passed projection keeps status UNKNOWN and is named in the sentence, the
   assert.equal(keystone.data.status.source, "none");
   assert.equal(
     keystone.sentence,
-    "As of Dec 20, Keystone Resort has no confirmed operating status: it was projected to open Nov 15 and that has not been confirmed; base 42 in. (SNOTEL, checked 72 h ago), 6 in. of new snow in 24 h (SNOTEL).",
+    "As of Dec 20, Keystone Resort has no confirmed operating status: it was projected to open Nov 15 and that has not been confirmed; station depth 42 in. (SNOTEL, checked 72 h ago), 6 in. of new snow in 24 h (SNOTEL).",
   );
   assert.equal(projectionPassed(keystone.data, keystone.meta.localDate), true);
   assert.equal(projectionPassedNote(keystone.data, keystone.meta.localDate), "Projected Nov 15 · not confirmed");
@@ -286,7 +286,7 @@ test("a passed projection keeps status UNKNOWN and is named in the sentence, the
 test("pre-season and closed-today sentences name the date or the lift count", () => {
   const vail = envelopeFor(VAIL);
   // Dated by the resort's own day, not by the opening row's update time.
-  assert.equal(vail.sentence, "As of Dec 20, Vail Mountain has not opened for the season: confirmed opening Dec 26; base 42 in. (SNOTEL, checked 5 h ago), 6 in. of new snow in 24 h (SNOTEL).");
+  assert.equal(vail.sentence, "As of Dec 20, Vail Mountain has not opened for the season: confirmed opening Dec 26; station depth 42 in. (SNOTEL, checked 5 h ago), 6 in. of new snow in 24 h (SNOTEL).");
   assert.equal(vail.data.status.observedAt, null);
   assert.equal(vail.data.status.freshness.tier, "recent");
   const closed = serializeConditions(LOVELAND, { now: NOW, opening: OPENINGS["id-loveland"], operator: operatorRow("id-loveland", { lifts_open: 0, lifts_scheduled: 0, lifts_hold: 0, lifts_closed: 9, lifts_total: 9 }), observationStations: [] });
@@ -375,4 +375,156 @@ test("season.operatingStatus on the resort document is data.status.value on the 
     "china-peak": ["open", "CLOSED_TODAY", "confirmed_date"],
     "sunday-river": ["open", "OPEN", "operator_feed"],
   });
+});
+
+test("serializeConditions suppresses modeled zero across closed/off-season/unknown and preserves station zero", () => {
+  const closedModel = serializeConditions(
+    resort("model-closed", "Model Closed", {
+      snotel_station_id: null,
+      snow_report: report({ source: "open_meteo", base_depth: 0, swe_in: null, pct_of_normal: null }),
+    }),
+    { now: NOW, opening: opening("id-model-closed", { season: "2026", closing_date: "2026-10-05" }), observationStations: [] },
+  );
+  ResortConditionsSchema.parse(closedModel);
+  assert.equal(closedModel.data.status.value, "OFF_SEASON");
+  assert.equal(closedModel.data.baseDepthIn.value, null);
+  assert.equal(closedModel.data.baseDepthIn.source, "none");
+  assert.equal(Object.keys(closedModel.meta.freshness).length, 18);
+  assert.equal(closedModel.schemaVersion, "1.0.0");
+
+  const unknownModel = serializeConditions(
+    resort("model-unknown", "Model Unknown", {
+      snotel_station_id: null,
+      snow_report: report({ source: "open_meteo", base_depth: 0, swe_in: null, pct_of_normal: null }),
+    }),
+    { now: NOW, opening: null, operator: null, observationStations: [] },
+  );
+  assert.equal(unknownModel.data.status.value, "UNKNOWN");
+  assert.equal(unknownModel.data.baseDepthIn.value, null);
+  assert.equal(unknownModel.data.baseDepthIn.source, "none");
+
+  const stationZero = serializeConditions(
+    resort("station-zero", "Station Zero", {
+      snow_report: report({ source: "snotel", base_depth: 0, swe_in: 0, pct_of_normal: null }),
+    }),
+    { now: NOW, opening: null, operator: null, observationStations: [] },
+  );
+  ResortConditionsSchema.parse(stationZero);
+  assert.equal(stationZero.data.baseDepthIn.value, 0);
+  assert.equal(stationZero.data.baseDepthIn.source, "snotel");
+});
+
+test("serializeConditions exposes snow.officialDepth in meta.snowReport and uses exact point only for operatorBaseDepthIn", () => {
+  const officialAt = hoursAgo(4);
+  const range = { minIn: 30, maxIn: 52, observedAt: officialAt, label: "Mid-mountain base", url: "https://www.alta.com/snow-report" };
+  const exact = { minIn: 95, maxIn: 95, observedAt: officialAt, label: "Base stake", url: "https://www.alta.com/snow-report" };
+  const stale = { ...exact, observedAt: hoursAgo(40) };
+
+  const withRange = serializeConditions({ ...ALTA, snow_report: report({ base_depth: 60, swe_in: 14, official_depth: range }) }, { now: NOW, opening: OPENINGS["id-alta"], operator: OPERATORS["id-alta"], observationStations: STATIONS });
+  ResortConditionsSchema.parse(withRange);
+  assert.deepEqual(withRange.meta.snowReport?.officialDepth, range);
+  assert.equal(withRange.meta.snowReport?.observedAt, null);
+  assert.equal(withRange.data.operatorBaseDepthIn.value, null);
+  assert.equal(withRange.data.operatorBaseDepthIn.source, "none");
+  assert.equal(withRange.data.depthDisagreement, null);
+  assert.equal(withRange.data.status.observedAt, hoursAgo(1));
+  assert.equal(withRange.data.liftsOpen.observedAt, hoursAgo(1));
+
+  const withExact = serializeConditions({ ...ALTA, snow_report: report({ base_depth: 60, swe_in: 14, official_depth: exact }) }, { now: NOW, opening: OPENINGS["id-alta"], operator: OPERATORS["id-alta"], observationStations: STATIONS });
+  ResortConditionsSchema.parse(withExact);
+  assert.deepEqual(withExact.meta.snowReport?.officialDepth, exact);
+  assert.equal(withExact.data.operatorBaseDepthIn.value, 95);
+  assert.equal(withExact.data.operatorBaseDepthIn.source, "operator");
+  assert.equal(withExact.data.operatorBaseDepthIn.observedAt, officialAt);
+  assert.equal(withExact.data.operatorBaseDepthIn.freshness.tier, "recent");
+  assert.equal(withExact.data.liftsOpen.observedAt, hoursAgo(1));
+  assert.equal(withExact.data.status.observedAt, hoursAgo(1));
+  assert.equal(withExact.data.status.value, "OPEN");
+  assert.equal(withExact.data.depthDisagreement?.differencePct, 37);
+  assert.match(withExact.data.depthDisagreement!.note, /different locations/i);
+  assert.doesNotMatch(withExact.data.depthDisagreement!.note, /measured value leads|deepest stake/i);
+  assert.doesNotMatch(withExact.data.reasons.join(" "), /measured value leads/i);
+  assert.equal(Object.keys(withExact.meta.freshness).length, 18);
+
+  const feedWins = serializeConditions({ ...ALTA, snow_report: report({ base_depth: 60, swe_in: 14, official_depth: exact }) }, { now: NOW, opening: OPENINGS["id-alta"], operator: operatorRow("id-alta", { base_depth_in: 62 }), observationStations: [] });
+  assert.equal(feedWins.data.operatorBaseDepthIn.value, 62);
+  assert.equal(feedWins.data.operatorBaseDepthIn.observedAt, hoursAgo(1));
+  assert.deepEqual(feedWins.meta.snowReport?.officialDepth, exact);
+  assert.equal(feedWins.data.depthDisagreement, null);
+
+  const noOp = serializeConditions({ ...ALTA, snow_report: report({ base_depth: 60, swe_in: 14, official_depth: exact }) }, { now: NOW, opening: OPENINGS["id-alta"], operator: null, observationStations: [] });
+  assert.equal(noOp.data.status.value, "UNKNOWN");
+  assert.equal(noOp.data.liftsOpen.value, null);
+  assert.equal(noOp.data.operatorBaseDepthIn.value, 95);
+  assert.equal(noOp.data.operatorBaseDepthIn.observedAt, officialAt);
+  assert.equal(noOp.data.depthDisagreement?.differencePct, 37);
+
+  const withStale = serializeConditions({ ...ALTA, snow_report: report({ base_depth: 60, swe_in: 14, official_depth: stale }) }, { now: NOW, opening: OPENINGS["id-alta"], operator: OPERATORS["id-alta"], observationStations: [] });
+  assert.equal(withStale.meta.snowReport?.officialDepth, null);
+  assert.equal(withStale.data.operatorBaseDepthIn.value, null);
+  assert.equal(withStale.data.depthDisagreement, null);
+  assert.equal(envelopeFor(BIG_SKY).meta.snowReport, null);
+
+  const modelZero = serializeConditions(resort("mz", "Model Zero", { snotel_station_id: null, snow_report: report({ source: "open_meteo", base_depth: 0, swe_in: null, pct_of_normal: null, official_depth: exact }) }), { now: NOW, opening: null, operator: null, observationStations: [] });
+  assert.equal(modelZero.data.baseDepthIn.value, null);
+  assert.equal(modelZero.data.operatorBaseDepthIn.value, 95);
+  assert.equal(modelZero.data.depthDisagreement, null);
+  assert.deepEqual(modelZero.meta.snowReport?.officialDepth, exact);
+  assert.doesNotMatch(modelZero.data.reasons.join(" "), /valley-level/i);
+
+  const { officialDepth: _drop, ...preSnowReport } = withExact.meta.snowReport!;
+  void _drop;
+  assert.doesNotThrow(() => ResortConditionsSchema.parse({ ...withExact, meta: { ...withExact.meta, snowReport: preSnowReport } }));
+  const schema = buildJsonSchemas()["resort-conditions-v1"] as { properties: { schemaVersion: { const?: string }; meta: { properties: { snowReport: { anyOf?: Array<{ required?: string[]; properties?: Record<string, unknown> }> } } } } };
+  assert.equal(schema.properties.schemaVersion.const, "1.0.0");
+  const srObj = schema.properties.meta.properties.snowReport.anyOf?.find((b) => b.properties && "officialDepth" in b.properties);
+  assert.ok(srObj, "meta.snowReport.officialDepth is documented");
+  assert.ok(!srObj!.required?.includes("officialDepth"), "meta.snowReport.officialDepth stays optional");
+});
+
+test("meta.snowReport.modelValidAt is emitted only for open_meteo with a valid timezone timestamp and docs hedge location disagreement", () => {
+  const validLocal = "2026-12-20T05:00:00-07:00";
+  const validUtc = "2026-12-20T12:00:00.000Z";
+  const modelDoc = envelopeFor({
+    ...PORTILLO,
+    snow_report: report({ source: "open_meteo", swe_in: null, pct_of_normal: null, model_valid_at: validLocal }),
+  });
+  ResortConditionsSchema.parse(modelDoc);
+  assert.equal(modelDoc.meta.snowReport?.modelValidAt, validUtc);
+  assert.equal(modelDoc.meta.snowReport?.observedAt, null);
+  assert.equal(modelDoc.meta.snowReport?.fetchedAt, hoursAgo(5));
+  assert.equal(modelDoc.data.baseDepthIn.observedAt, hoursAgo(5));
+
+  const badDoc = envelopeFor({
+    ...PORTILLO,
+    snow_report: report({ source: "open_meteo", swe_in: null, pct_of_normal: null, model_valid_at: "not-a-date" }),
+  });
+  const stationDoc = envelopeFor({
+    ...ALTA,
+    snow_report: report({ observed_date: "2026-12-19", model_valid_at: validLocal }),
+  });
+  assert.equal("modelValidAt" in badDoc.meta.snowReport!, false);
+  assert.equal("modelValidAt" in stationDoc.meta.snowReport!, false);
+  assert.equal(stationDoc.meta.snowReport?.observedAt, "2026-12-19T23:59:59.000Z");
+
+  const schema = buildJsonSchemas()["resort-conditions-v1"] as { properties: { meta: { properties: { snowReport: { anyOf?: Array<{ required?: string[]; properties?: Record<string, { description?: string }> }> } } } } };
+  const srObj = schema.properties.meta.properties.snowReport.anyOf?.find((b) => b.properties && "modelValidAt" in b.properties);
+  assert.ok(srObj, "meta.snowReport.modelValidAt is documented");
+  assert.ok(!srObj!.required?.includes("modelValidAt"), "meta.snowReport.modelValidAt stays optional");
+
+  const openapi = buildOpenApiDocument() as {
+    paths: Record<string, { get: { description: string } }>;
+    components: { schemas: { DepthDisagreement: { description?: string }; ConditionsContract: { properties: { baseDepthIn: { description?: string } } } } };
+  };
+  assert.match(openapi.components.schemas.DepthDisagreement.description ?? "", /may reflect different locations/i);
+  assert.match(openapi.components.schemas.ConditionsContract.properties.baseDepthIn.description ?? "", /may reflect different locations/i);
+  assert.match(openapi.paths["/resorts/{slug}/conditions"].get.description, /may reflect different locations/i);
+  assert.match(openapi.paths["/resorts/{slug}/conditions"].get.description, /meta\.snowReport\.modelValidAt/);
+});
+
+test("meta.snowReport.modelValidAt rejects impossible ISO timestamps", () => {
+  for (const invalid of ["2026-02-30T12:00:00Z", "2026-02-29T12:00:00Z", "2026-04-31T12:00:00Z", "2026-12-20T12:00:00+25:00", "2026-12-20 12:00:00Z", "2026-12-20T12:00:00z"]) {
+    const doc = envelopeFor({ ...PORTILLO, snow_report: report({ source: "open_meteo", swe_in: null, pct_of_normal: null, model_valid_at: invalid }) });
+    assert.equal("modelValidAt" in doc.meta.snowReport!, false, invalid);
+  }
 });

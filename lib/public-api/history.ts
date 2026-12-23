@@ -105,8 +105,8 @@ export function buildResortHistory(resort: ResortWithData, data: ResortHistoryDa
 export function buildSeasonStats(resort: ResortWithData, data: ResortHistoryData, opts: HistoryOptions): SeasonStatsPublic {
   const baseUrl = opts.baseUrl ?? SITE_URL;
   const hemisphere = hemisphereOf(resort.lat);
-  const stats = seasonToDate(data.rows, data.normals, mountainDay(opts.now), hemisphere);
   const { source, station } = stationOf(resort, data);
+  const stats = seasonToDate(data.rows, data.normals, mountainDay(opts.now), hemisphere, source);
   const sentence = seasonSentence(stats, resort, { kind: source === "snotel" ? "snotel" : "model", stationName: station?.name ?? null });
   return {
     ...common(resort, opts),

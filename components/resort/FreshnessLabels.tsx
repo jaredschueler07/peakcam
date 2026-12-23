@@ -9,6 +9,7 @@
 
 import Link from "next/link";
 import type { ConditionsContract, Field, FreshnessTier } from "@/lib/conditions-contract";
+import { ESTIMATED_DEPTH_LABEL, OFFICIAL_DEPTH_LABEL, STATION_DEPTH_LABEL } from "@/components/resort/SnowDepthDisplay";
 
 const TIER_STYLE: Record<FreshnessTier, string> = {
   live: "bg-great/15 text-forest-dk border-great/50",
@@ -62,10 +63,23 @@ const ROWS: Array<{ key: keyof ConditionsContract; label: string; unit: string }
   { key: "forecastNext48hCm", label: "Next 48 h", unit: " cm" },
 ];
 
+function fieldLabel(row: { key: keyof ConditionsContract; label: string }, source: string, planned: boolean): string {
+  if (row.key === "liftsOpen" && planned) return "Lifts planned";
+  if (row.key === "baseDepthIn") {
+    if (source === "snotel" || source.startsWith("station:")) return STATION_DEPTH_LABEL;
+    if (source === "model" || source === "open_meteo") return ESTIMATED_DEPTH_LABEL;
+    if (source === "operator") return OFFICIAL_DEPTH_LABEL;
+  }
+  return row.label;
+}
+
 export function FreshnessLabels({ contract }: { contract: ConditionsContract }) {
   // Before first chair a feed's "open" count is the day's plan (lib/operator-day.ts FIRST_CHAIR_HOUR): label it so.
   const planned = contract.liftDay?.state === "scheduled";
-  const rows = ROWS.map((r) => ({ ...r, label: r.key === "liftsOpen" && planned ? "Lifts planned" : r.label, field: contract[r.key] as Field<number> })).filter((r) => r.field.value != null);
+  const rows = ROWS.map((r) => {
+    const field = contract[r.key] as Field<number>;
+    return { ...r, label: fieldLabel(r, field.source, planned), field };
+  }).filter((r) => r.field.value != null);
   if (!rows.length) return null;
   return (
     <ul className="mt-3 flex flex-wrap gap-2" aria-label="Where each number comes from and how fresh it is" data-testid="freshness-labels">

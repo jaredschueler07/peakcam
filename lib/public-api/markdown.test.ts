@@ -208,3 +208,23 @@ test("resortMarkdown renders the full document and the count-only variant", () =
   assert.match(noSnow, /No snow report on file for this resort\./);
   assert.match(noSnow, /## Cams \(0, 0 live\)\n\nNo cams on file\./);
 });
+
+test("snowSection renders officialDepth separately with inches range, label, timestamp and source link while keeping suppressed telemetry n/a", () => {
+  const lines = snowSection({
+    ...resort.snow!,
+    source: "open_meteo",
+    baseDepth: { value: null, unit: "in", source: "open_meteo", measuredAt: "2026-12-20T12:00:00.000Z" },
+    officialDepth: {
+      minIn: 12,
+      maxIn: 24,
+      observedAt: "2026-12-20T15:30:00.000Z",
+      label: "Resort | Official\nReport",
+      url: "https://example.com/report?a=1|2",
+    },
+  });
+  assert.ok(lines.includes("| Base depth | n/a |"));
+  const officialLine = lines.find((l) => l.startsWith("| Official base report |"));
+  assert.ok(officialLine, "Official base report row is rendered");
+  assert.equal(officialLine, "| Official base report | 12–24″ (Resort \\| Official Report, 2026-12-20 15:30 UTC) — https://example.com/report?a=1\\|2 |");
+  assert.ok(!snowSection(resort.snow).some((l) => l.includes("Official base report")));
+});

@@ -14,6 +14,7 @@ import type { ResortWithData, SnowTrend, SnowOutlook } from "@/lib/types";
 import { isOffSeason, OFF_SEASON_COLOR } from "@/lib/map-utils";
 import { headlineRating, type HeadlineScoreInput } from "@/lib/headline-rating";
 import { isModelEstimate } from "@/lib/snow-source";
+import { depthDisplay } from "@/lib/depth-display";
 import { HeadlineBadge } from "@/components/ui/Badge";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import { publishablePctOfNormal } from "@/lib/resort-copy";
@@ -76,7 +77,7 @@ export function SummitResortCard({ resort, score, favorited, onToggleFavorite, a
   const reducedMotion = useReducedMotion();
   const snow = resort.snow_report;
   const forecastTime = useForecastTime();
-  const baseDepth = snow?.base_depth ?? 0;
+  const depth = depthDisplay(snow?.base_depth, snow?.source);
   const snow24h = snow?.new_snow_24h ?? 0;
   const snow48h = snow?.new_snow_48h ?? 0;
   const trailsOpen = snow?.trails_open;
@@ -151,8 +152,11 @@ export function SummitResortCard({ resort, score, favorited, onToggleFavorite, a
             {/* Data strip — dashed bark rule top/bottom, mono numbers */}
             <div data-testid="resort-card-stats" className={`grid ${hasRuns ? "grid-cols-4" : "grid-cols-3"} gap-2 py-3 border-t border-b border-dashed border-bark/60`}>
               <div className="text-center">
-                <div className="font-mono font-bold text-lg text-ink tabular-nums">{snow?.base_depth != null ? `${baseDepth}″` : "—"}</div>
-                <div className="font-mono text-[10px] text-bark uppercase tracking-widest mt-0.5">Base</div>
+                <div className="font-mono font-bold text-lg text-ink tabular-nums">{depth.formatted}</div>
+                <div title={depth.title} className="font-mono text-[10px] text-bark uppercase tracking-widest mt-0.5">
+                  {depth.label}
+                  {depth.srNote && <span className="sr-only">{depth.srNote}</span>}
+                </div>
               </div>
               <div className="text-center">
                 <div className="font-mono font-bold text-lg text-ink tabular-nums">{snow?.new_snow_24h != null ? `${snow24h}″` : "—"}</div>

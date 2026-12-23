@@ -13,6 +13,12 @@ import { isModelEstimate, resortSentence } from "@/lib/quotable";
 import { stationFor } from "@/lib/stations";
 import { getLatestSnowpackDays } from "@/lib/supabase";
 import { withObservedDate } from "@/lib/provenance";
+import { freshOfficialDepth } from "@/lib/depth/public";
+import {
+  latestModifiedIso,
+  officialDepthAmenityFeature,
+  telemetryDepthMeta,
+} from "@/components/resort/SnowDepthDisplay";
 import { ResortAboutSection } from "@/components/resort/ResortAboutSection";
 import { ResortTabs } from "@/components/resort/ResortTabs";
 import { ResortDescription } from "@/components/resort/ResortDescription";
@@ -276,6 +282,8 @@ export default async function ResortPage({
   };
 
   const snow = resort.snow_report;
+  const snowMeta = snow ? telemetryDepthMeta(snow, Boolean(resort.snotel_station_id), station) : null;
+  const officialDepth = freshOfficialDepth(snow, now);
   const pageUrl = resortTabUrl(resort.slug, "overview");
   const ogImage = `${BASE_URL}/resorts/${resort.slug}/opengraph-image`;
   // `conditions` is "tags||narrative"; only the narrative half is prose.
@@ -283,11 +291,23 @@ export default async function ResortPage({
 
   // Build amenityFeature array for snow conditions
   const amenityFeature: object[] = [];
-  if (snow) {
-    // A weather-model number says so in its name; a station reading is unchanged.
+  const officialFeature = officialDepthAmenityFeature(officialDepth);
+  if (officialFeature) amenityFeature.push(officialFeature);
+  if (snow && snowMeta) {
     const est = isModelEstimate(snow.source) ? " (weather-model estimate)" : "";
-    if (snow.base_depth != null)
-      amenityFeature.push({ "@type": "LocationFeatureSpecification", name: `Base Depth${est}`, value: `${snow.base_depth} inches` });
+    const baseDescription =
+      snowMeta.kind === "station" && snowMeta.stationLabel
+        ? `${snowMeta.stationLabel}${snowMeta.observedDay ? `, observed ${snowMeta.observedDay}` : ""}.`
+        : snowMeta.kind === "model"
+          ? "Open-Meteo weather-model estimate."
+          : undefined;
+    if (snowMeta.baseDepth != null)
+      amenityFeature.push({
+        "@type": "LocationFeatureSpecification",
+        name: snowMeta.label,
+        value: `${snowMeta.baseDepth} inches`,
+        ...(baseDescription ? { description: baseDescription } : {}),
+      });
     if (snow.new_snow_24h != null)
       amenityFeature.push({ "@type": "LocationFeatureSpecification", name: `New Snow (24h)${est}`, value: `${snow.new_snow_24h} inches` });
     if (snow.new_snow_48h != null)
@@ -418,12 +438,13 @@ export default async function ResortPage({
   // updated_at, the moment this page's data-bearing content last changed.
   // `speakable` points at the freshness sentence (#resort-freshness in
   // ResortDetailPage), the one dated line written to be read aloud verbatim.
+  const dateModified = latestModifiedIso([snow?.updated_at, officialDepth?.observedAt]);
   const webPageLd = {
     "@context": "https://schema.org",
     "@type": "WebPage",
     url: pageUrl,
     name: `${resort.name} Snow Report & Webcams`,
-    ...(snow ? { dateModified: snow.updated_at } : {}),
+    ...(dateModified ? { dateModified } : {}),
     mainEntity: { "@id": pageUrl },
     speakable: { "@type": "SpeakableSpecification", cssSelector: ["#resort-freshness"] },
     ...(description ? { creditText: `Description source: ${description.source}` } : {}),
@@ -504,6 +525,8 @@ export default async function ResortPage({
         conditions={conditions}
         score={score}
         headlineScore={headlineScores[resort.id] ?? null}
+        station={station}
+        officialDepth={officialDepth}
         subnav={
           <>
             <ResortTabs slug={resort.slug} active="overview" />

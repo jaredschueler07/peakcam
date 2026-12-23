@@ -22,6 +22,7 @@ import type {
 import { headlineLines, leadingScore } from "./headline-text";
 import { CONDITIONS_RATING_LABEL, CONDITIONS_TODAY_LABEL } from "@/lib/rating-labels";
 import { camElevationText } from "@/lib/cam-name";
+import { formatOfficialDepth } from "@/lib/depth/public";
 import { pctOfNormalNullText } from "@/lib/resort-copy";
 
 // ── Source labels ────────────────────────────────────────────
@@ -134,6 +135,10 @@ export function snowProvenance(snow: SnowPublic): string {
   return `Latest report: ${sourceLabel(snow.source)}${station ? `, station ${station}` : ""}, ${formatInstant(snow.reportedAt)}.`;
 }
 
+function mdCell(value: string): string {
+  return value.replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ").trim();
+}
+
 /** `ratingLabel` names the conditions rating's row: "Conditions today" where a Snow Score leads the document. */
 export function snowSection(snow: SnowPublic | null, ratingLabel: string = CONDITIONS_RATING_LABEL): string[] {
   if (!snow) return ["No snow report on file for this resort."];
@@ -141,6 +146,12 @@ export function snowSection(snow: SnowPublic | null, ratingLabel: string = CONDI
     ["New snow 24 h", formatMeasurement(snow.newSnow24h)],
     ["New snow 48 h", formatMeasurement(snow.newSnow48h)],
     ["Base depth", formatMeasurement(snow.baseDepth)],
+    ...(snow.officialDepth
+      ? [[
+          "Official base report",
+          `${formatOfficialDepth(snow.officialDepth)} (${mdCell(snow.officialDepth.label)}, ${formatInstant(snow.officialDepth.observedAt)}) — ${mdCell(snow.officialDepth.url)}`,
+        ] as [string, string]]
+      : []),
     ["Snow water equivalent", formatMeasurement(snow.swe)],
     // A missing percentage says why (audit #6b): "n/a (no station)", "n/a (under 2 in. of SWE)".
     ["SWE % of normal", snow.pctOfNormal.value == null ? pctOfNormalNullText(snow.pctOfNormalStatus, "n/a") : formatMeasurement(snow.pctOfNormal)],
