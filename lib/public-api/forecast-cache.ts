@@ -52,6 +52,16 @@ export function shouldRefreshForecastEnvelope(
   return !isWithinTimestampWindow(envelope.fetchedAtMs, nowMs, refreshAfterMs);
 }
 
+function filterUsableRuns(stored: StoredForecast, nowMs: number, maxRunAgeMs: number): StoredForecast {
+  if (stored.runs.length === 0) return stored;
+  const usable = stored.runs.filter((run) => {
+    if (typeof run !== "object" || run === null || Array.isArray(run)) return false;
+    if (typeof run.issuedAt !== "string") return false;
+    return isWithinTimestampWindow(Date.parse(run.issuedAt), nowMs, maxRunAgeMs);
+  });
+  return usable.length === stored.runs.length ? stored : { runs: usable };
+}
+
 export function usableFallbackForecast(
   envelope: unknown,
   nowMs: number,
@@ -59,14 +69,8 @@ export function usableFallbackForecast(
 ): StoredForecast | null {
   if (!isForecastRunsEnvelope(envelope)) return null;
   if (!isWithinTimestampWindow(envelope.fetchedAtMs, nowMs, maxRunAgeMs)) return null;
-  if (envelope.stored.runs.length === 0) return null;
-  const usable = envelope.stored.runs.filter((run) => {
-    if (typeof run !== "object" || run === null || Array.isArray(run)) return false;
-    if (typeof run.issuedAt !== "string") return false;
-    return isWithinTimestampWindow(Date.parse(run.issuedAt), nowMs, maxRunAgeMs);
-  });
-  if (usable.length === 0) return null;
-  return usable.length === envelope.stored.runs.length ? envelope.stored : { runs: usable };
+  const filtered = filterUsableRuns(envelope.stored, nowMs, maxRunAgeMs);
+  return filtered.runs.length > 0 ? filtered : null;
 }
 
 export function createForecastRunsLoader(
@@ -88,12 +92,13 @@ export function createForecastRunsLoader(
 
   async function load(resortId: string): Promise<StoredForecast> {
     const cached = await getCachedEnvelope(resortId);
-    if (!shouldRefreshForecastEnvelope(cached, nowMs(), options.refreshAfterMs)) {
-      return cached.stored;
+    const cachedCheckNowMs = nowMs();
+    if (!shouldRefreshForecastEnvelope(cached, cachedCheckNowMs, options.refreshAfterMs)) {
+      return filterUsableRuns(cached.stored, cachedCheckNowMs, options.maxRunAgeMs);
     }
     try {
       const fresh = await loadEnvelopeSingleFlight(resortId);
-      return fresh.stored;
+      return filterUsableRuns(fresh.stored, nowMs(), options.maxRunAgeMs);
     } catch (error) {
       const fallback = usableFallbackForecast(cached, nowMs(), options.maxRunAgeMs);
       if (fallback) return fallback;

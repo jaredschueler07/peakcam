@@ -2,7 +2,7 @@ import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { PUBLIC_API_REVALIDATE_SECONDS } from "./headers";
-import { usableFallbackForecast } from "./forecast-cache";
+import { createForecastRunsLoader, usableFallbackForecast } from "./forecast-cache";
 
 type CachedEntry = {
   value: { kind: "FETCH"; data: { body?: string; headers: Record<string, string>; status: number; url: string }; revalidate: number };
@@ -360,7 +360,7 @@ test("entry past 2x window refreshes even if cache marks it non-stale, and malfo
 });
 
 test("future-dated cached fetchedAtMs (>15m ahead) cannot stay fresh or serve as fallback", async (t) => {
-  let now = BASE_TIME_MS;
+  const now = BASE_TIME_MS;
   t.mock.method(Date, "now", () => now);
   t.mock.method(console, "error", () => {});
   const ctx = createContext(() => now);
@@ -491,4 +491,99 @@ test("fallback drops null, malformed, >15m future, and >36h runs without throwin
     now + HOUR_MS,
   );
   await assert.rejects(() => ctx.run(() => loadResortForecast("resort-dirty-fallback")), (err: unknown) => (err as { message?: string })?.message === "db boom");
+});
+
+test("still-fresh cached envelopes and fresh reads honor run issue times without extra refreshes", async (t) => {
+  let now = BASE_TIME_MS;
+  t.mock.method(Date, "now", () => now);
+  const ctx = createContext(() => now);
+  const maxAgeMs = FORECAST_RUN_MAX_AGE_HOURS * HOUR_MS;
+  const agingIssuedAt = new Date(now - maxAgeMs + 5 * MINUTE_MS).toISOString();
+  const fetcher = mockForecastFetch(t, async (resortId) => ({
+    runs: [makeRun("run-aging", resortId, agingIssuedAt)],
+  }));
+
+  // Seed while run is 35h55m old: valid at seed time.
+  const seed = await ctx.run(() => loadResortForecast("resort-fresh-filter"));
+  await Promise.all(seed.pending);
+  assert.deepEqual(seed.value.runs.map((r) => r.id), ["run-aging"]);
+  assert.equal(fetcher.allRunCalls.length, 1);
+  const key = ctx.cache.onlyEntry().key;
+  const template = seed.value.runs[0]!;
+
+  // 10m later, envelope fetchedAtMs is still fresh (<30m), but run is now 36h05m old.
+  now = BASE_TIME_MS + 10 * MINUTE_MS;
+  const agedHit = await ctx.run(() => loadResortForecast("resort-fresh-filter"));
+  await Promise.all(agedHit.pending);
+  assert.deepEqual(agedHit.value, { runs: [] });
+  assert.equal(fetcher.allRunCalls.length, 1, "filtering expired runs on a fresh envelope must not trigger a refresh");
+
+  // Still-fresh envelope with mixed bad, expired, >15m future, boundary, and valid runs.
+  const runRecent = { ...template, id: "run-recent", issuedAt: new Date(now - 10 * HOUR_MS).toISOString() };
+  const runAtExpiry = { ...template, id: "run-at-36h", issuedAt: new Date(now - maxAgeMs).toISOString() };
+  const runAtFutureLimit = { ...template, id: "run-at-15m", issuedAt: new Date(now + MAX_FUTURE_SKEW_MS).toISOString() };
+  const runExpired = { ...template, id: "run-expired", issuedAt: new Date(now - maxAgeMs - 1).toISOString() };
+  const runFutureTooFar = { ...template, id: "run-future-bad", issuedAt: new Date(now + MAX_FUTURE_SKEW_MS + 1).toISOString() };
+  ctx.cache.setBody(
+    key,
+    {
+      fetchedAtMs: now - 5 * MINUTE_MS,
+      stored: {
+        runs: [
+          null,
+          "bad-entry",
+          [],
+          { ...template, id: "run-num-issued", issuedAt: now },
+          { ...template, id: "run-invalid-issued", issuedAt: "not-a-date" },
+          runFutureTooFar,
+          runExpired,
+          runRecent,
+          runAtExpiry,
+          runAtFutureLimit,
+        ],
+      },
+    },
+    now + HOUR_MS,
+  );
+  const mixedHit = await ctx.run(() => loadResortForecast("resort-fresh-filter"));
+  await Promise.all(mixedHit.pending);
+  assert.deepEqual(
+    mixedHit.value.runs.map((r) => r.id),
+    ["run-recent", "run-at-36h", "run-at-15m"],
+  );
+  assert.equal(fetcher.allRunCalls.length, 1);
+
+  // Legitimate empty result on a still-fresh envelope remains { runs: [] }.
+  ctx.cache.setBody(key, { fetchedAtMs: now - 5 * MINUTE_MS, stored: { runs: [] } }, now + HOUR_MS);
+  const emptyHit = await ctx.run(() => loadResortForecast("resort-fresh-filter"));
+  await Promise.all(emptyHit.pending);
+  assert.deepEqual(emptyHit.value, { runs: [] });
+  assert.equal(fetcher.allRunCalls.length, 1);
+
+  // Fresh foreground refresh branch also filters expired/malformed/>15m future runs and preserves { runs: [] }.
+  let freshPayload: { runs: unknown[] } = {
+    runs: [null, { ...template, id: "run-invalid", issuedAt: "not-a-date" }, runFutureTooFar, runExpired, runRecent, runAtExpiry, runAtFutureLimit],
+  };
+  let loaderCalls = 0;
+  const loader = createForecastRunsLoader(
+    async () => {
+      loaderCalls += 1;
+      return freshPayload as import("@/lib/forecast/store").StoredForecast;
+    },
+    () => async () => ({ stored: { runs: [] }, fetchedAtMs: now - HOUR_MS }),
+    { refreshAfterMs: 30 * MINUTE_MS, maxRunAgeMs: maxAgeMs, nowMs: () => now },
+  );
+  const freshMixed = await loader.load("resort-fresh-branch");
+  assert.deepEqual(freshMixed.runs.map((r) => r.id), ["run-recent", "run-at-36h", "run-at-15m"]);
+  assert.equal(loaderCalls, 1);
+
+  freshPayload = { runs: [] };
+  const freshEmpty = await loader.load("resort-fresh-branch");
+  assert.deepEqual(freshEmpty, { runs: [] });
+  assert.equal(loaderCalls, 2);
+
+  freshPayload = { runs: [null, runExpired, runFutureTooFar] };
+  const freshAllBad = await loader.load("resort-fresh-branch");
+  assert.deepEqual(freshAllBad, { runs: [] });
+  assert.equal(loaderCalls, 3);
 });
