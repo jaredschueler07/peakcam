@@ -168,7 +168,7 @@ export default async function ResortPage({
     ...resort.cams.filter((cam) => cam.is_active && !cam.auto_disabled && cam.embed_type === "link"),
   ].map((cam) => cam.id);
 
-  // Stored multi-model blend (P4; scripts/forecast-sync.ts every 6 h, read
+  // Stored multi-model blend (P4; scripts/forecast-sync.ts every 8 h, read
   // through the same 15-minute cache as /api/v1). The blend supplies the snow
   // amounts for every forecast surface on the page; NWS and Open-Meteo keep
   // supplying the narrative, temperatures and wind. A resort with no stored

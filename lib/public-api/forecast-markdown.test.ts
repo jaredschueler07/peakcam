@@ -64,7 +64,9 @@ test("forecast markdown says so when nothing is stored and when nothing is score
   const empty = serializeForecast(resort, { runs: [] }, { now: NOW });
   const accuracy = serializeForecastAccuracy({ slug: "x", name: "X" }, { scores: [], measuredDays: 0, truthBasis: "none" }, { now: NOW });
   const md = forecastMarkdown({ summit: empty, base: null, accuracy, pageUrl: "https://www.peakcam.io/resorts/alta/snow-forecast" });
+  assert.match(md, /fetched every 8 hours/);
   assert.match(md, /No current model run is stored/);
+  assert.match(md, /writes one every 8 hours/);
   assert.match(md, /No measured snow series at this resort/);
   assert.doesNotMatch(md, /## Every model/);
 });

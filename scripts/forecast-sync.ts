@@ -27,9 +27,9 @@
  *         --dry-run needs only NEXT_PUBLIC_SUPABASE_ANON_KEY to read resorts)
  * Writes: forecast_runs, forecast_daily (service role; migration 027)
  *
- * Volume: 148 resorts × ≤2 points = ≤296 Open-Meteo calls per run, 4 runs a
- * day ≈ 1,200 calls/day (≈ 2,600 at 320 resorts). Open-Meteo weights a
- * multi-model 14-day daily request as several "calls" — see the runbook.
+ * Volume: 318 active resorts × up to 2 points × 3 runs = at most 1,908 calls
+ * per day before retries. Open-Meteo weights a multi-model 14-day daily
+ * request as several "calls" — see the runbook.
  *
  * Attribution: Weather data by Open-Meteo.com (CC BY 4.0). Every surface
  * that serves these rows carries the credit (lib/public-api/forecast.ts).

@@ -20,7 +20,7 @@ import { AccuracyTable } from "@/components/forecast/AccuracyTable";
 // /resorts/{slug}/snow-forecast — the P4 multi-model blend at the summit and
 // base points, every model run (collapsed), and how the models have verified
 // here (parity plan P2 block 2). Rendered on demand with hourly ISR like the
-// history page rather than prerendered: the stored runs change every 6 h and
+// history page rather than prerendered: the stored runs change every 8 h and
 // 148 cold reads at build time is what starves Supabase. A slug the
 // catalogue does not know is a 404.
 export const revalidate = 3600;
@@ -99,7 +99,7 @@ export default async function ResortSnowForecastPage({ params }: { params: Promi
     ? summit.summary.total14dIn <= 0
       ? `No snow in the 14-day blend for ${resort.name}.`
       : `${summit.summary.total7dIn}″ in the next 7 days and ${summit.summary.total14dIn}″ over 14 at the ${summit.point}${summit.summary.peak ? `, the biggest day ${summit.summary.peak.in}″` : ""}, the median of ${summit.summary.models.length} models.`
-    : `No current model run is stored for ${resort.name}; the forecast job writes one every 6 hours.`;
+    : `No current model run is stored for ${resort.name}. The forecast job writes one every 8 hours.`;
 
   return (
     <>
@@ -180,7 +180,7 @@ export default async function ResortSnowForecastPage({ params }: { params: Promi
               <a href={FORECAST_CREDITS[0].url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-ink">
                 {FORECAST_CREDITS[0].text}
               </a>{" "}
-              ({FORECAST_CREDITS[0].license}). Updated every 6 hours.
+              ({FORECAST_CREDITS[0].license}). Updated every 8 hours.
             </p>
           </div>
         </section>

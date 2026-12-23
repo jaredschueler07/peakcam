@@ -92,7 +92,7 @@ export function ForecastStrip({ data }: { data: ForecastStripData }) {
       </ol>
 
       <p className="px-4 py-2 border-t border-dashed border-bark/40 text-[11px] text-bark">
-        Median of the models that reach each day; the pale band is the 25th–75th percentile across models. Updated every 6 hours.{" "}
+        Each day shows the median forecast. The pale band spans the 25th to 75th percentile across models. Updated every 8 hours.{" "}
         <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-ink">
           Weather data by Open-Meteo.com
         </a>{" "}

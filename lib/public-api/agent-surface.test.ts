@@ -640,3 +640,9 @@ test("official-depth schema and agent docs describe snow.officialDepth and model
   const openapi = buildOpenApiDocument() as { info: { description: string } };
   assert.match(openapi.info.description, /`snow\.officialDepth`/);
 });
+
+test("published forecast docs state the 8-hour forecast-sync cadence", () => {
+  const openapi = buildOpenApiDocument() as { paths: Record<string, { get: { description?: string } }> };
+  assert.match(openapi.paths["/resorts/{slug}/forecast"].get.description ?? "", /Runs are stored every 8 hours/);
+  assert.match(buildLlmsFull(), /fetched from Open-Meteo every 8 hours at the summit and base/);
+});

@@ -9,7 +9,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import { unstable_cache } from "next/cache";
-import { getAllResorts, getForecastRuns, getForecastScores, getLatestOperatorStatusIndex, getLatestScoresIndex, getNewestCamStillCapturedAt, getResortElevationIndex, getResortOpenings, getResortScoreHistory, getResortStationsIndex, getResortTimelapses, getSnowDepthHistory } from "@/lib/supabase";
+import { FORECAST_RUN_MAX_AGE_HOURS, getAllResorts, getForecastRuns, getForecastScores, getLatestOperatorStatusIndex, getLatestScoresIndex, getNewestCamStillCapturedAt, getResortElevationIndex, getResortOpenings, getResortScoreHistory, getResortStationsIndex, getResortTimelapses, getSnowDepthHistory } from "@/lib/supabase";
 import type { CamTimelapses } from "@/lib/cam-timelapse";
 import type { OperatorStatusRow, ResortScoreRow, ResortStationJoined, ResortWithData } from "@/lib/types";
 import { SCORE_HISTORY_DAYS } from "@/lib/score";
@@ -22,16 +22,29 @@ import { withObservedDates } from "@/lib/provenance";
 import type { ResortElevation, SerializeOptions } from "./serialize";
 import { PUBLIC_API_REVALIDATE_SECONDS } from "./headers";
 import { truthBasisFor, type AccuracyInput } from "./forecast";
+import { createForecastRunsLoader } from "./forecast-cache";
 
 // ── Stored forecasts (migration 027) ─────────────────────────
 // Keyed by resort id automatically; one cold read per resort per 15-minute
 // window, same tag as the catalogue so a manual purge clears both. The sync
-// job writes every 6 h, so the window loses nothing.
+// job publishes three forecast cycles daily, so the window loses nothing.
+//
+// Cached values carry `{ stored, fetchedAtMs }` under v2 so entries older
+// than 2 * PUBLIC_API_REVALIDATE_SECONDS trigger a deduplicated foreground
+// refresh instead of returning a stale cycle on the first request.
 
-const getForecastRunsCached = unstable_cache((resortId: string) => getForecastRuns(resortId), ["peakcam:public-api:forecast-runs:v1"], {
-  revalidate: PUBLIC_API_REVALIDATE_SECONDS,
-  tags: ["peakcam-resort-catalog"],
-});
+const forecastRunsLoader = createForecastRunsLoader(
+  (resortId: string) => getForecastRuns(resortId),
+  (loadEnvelope) =>
+    unstable_cache((resortId: string) => loadEnvelope(resortId), ["peakcam:public-api:forecast-runs:v2"], {
+      revalidate: PUBLIC_API_REVALIDATE_SECONDS,
+      tags: ["peakcam-resort-catalog"],
+    }),
+  {
+    refreshAfterMs: 2 * PUBLIC_API_REVALIDATE_SECONDS * 1000,
+    maxRunAgeMs: FORECAST_RUN_MAX_AGE_HOURS * 3_600_000,
+  },
+);
 
 const getForecastScoresCached = unstable_cache((resortId: string) => getForecastScores(resortId), ["peakcam:public-api:forecast-scores:v1"], {
   revalidate: PUBLIC_API_REVALIDATE_SECONDS,
@@ -72,7 +85,7 @@ export function loadResortScoreHistory(resortId: string, days: number = SCORE_HI
 
 /** The newest run per point and model for a resort; `{ runs: [] }` when none is current. Never throws past a missing table. */
 export function loadResortForecast(resortId: string): Promise<StoredForecast> {
-  return getForecastRunsCached(resortId);
+  return forecastRunsLoader.load(resortId);
 }
 
 export function loadResortForecastScores(resortId: string): Promise<ForecastScoreRow[]> {

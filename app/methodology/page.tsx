@@ -400,16 +400,16 @@ export default function MethodologyPage() {
 
         <H2 id="forecast">Forecast models and verification</H2>
         <p className="mb-4">
-          The snow forecast on every resort page is a blend, not one model&apos;s opinion. Every six
-          hours PeakCam asks Open-Meteo for the same fourteen days from up to nine numerical weather
-          models at two elevations per resort, summit and base: ECMWF IFS, NOAA GFS, Environment
-          Canada GEM, DWD ICON, JMA, Météo-France ARPEGE/AROME and the UK Met Office, plus NOAA&apos;s
-          NBM and HRRR for U.S. resorts. Each day&apos;s snowfall is the median across the models that
-          reach that day; the band around it is the 25th to 75th percentile, so a wide band means
-          the models disagree. The model count is shown per day because it falls with lead time:
-          HRRR covers two days, Météo-France four, ICON and UKMO seven, GEM ten, JMA and NBM eleven,
-          and only ECMWF and GFS reach day fourteen. A far-out day with two models deserves less
-          trust than tomorrow with nine, and the page says so.
+          The snow forecast on every resort page blends up to nine weather models. Every eight hours,
+          PeakCam fetches fourteen days from Open-Meteo at each resort&apos;s summit and base
+          elevations. It pulls ECMWF IFS, NOAA GFS, Environment Canada GEM, DWD ICON, JMA,
+          Météo-France ARPEGE/AROME, and the UK Met Office, plus NOAA&apos;s NBM and HRRR for U.S.
+          resorts. Each day&apos;s snowfall is the median across the models that reach that day. The
+          band spans the 25th to 75th percentile, so a wide band means the models disagree. The page
+          shows the model count each day because fewer models reach later dates. HRRR covers two
+          days, Météo-France four, ICON and UKMO seven, GEM ten, and JMA and NBM eleven. Only ECMWF
+          and GFS reach day fourteen. A far-out day with two models deserves less trust than tomorrow
+          with nine, and the page says so.
         </p>
         <p className="mb-4">
           The models are graded, every day, against what actually fell. For each resort with a SNOTEL

@@ -57,6 +57,8 @@ test("serializeForecast: falls back to the other point with a note, and is avail
   const empty = serializeForecast(RESORT, { runs: [] }, { now: NOW });
   assert.doesNotThrow(() => ForecastSchema.parse(empty));
   assert.equal(empty.available, false);
+  assert.match(empty.method, /fetched every 8 hours/);
+  assert.match(empty.note ?? "", /writes one every 8 hours/);
   assert.equal(empty.summary, null);
   assert.deepEqual(empty.daily, []);
   assert.deepEqual(empty.byModel, []);

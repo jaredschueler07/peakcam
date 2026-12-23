@@ -770,7 +770,7 @@ test("get_forecast: no stored run → NWS narrative with keyword amounts for a U
   const chile = (await call("get_forecast", { slug: "ski-portillo" })).structuredContent as { available: boolean; provider: string; note: string | null; periods: unknown[] };
   assert.equal(chile.available, false);
   assert.equal(chile.provider, "none");
-  assert.match(chile.note ?? "", /every 6 hours/);
+  assert.match(chile.note ?? "", /every 8 hours/);
   assert.deepEqual(chile.periods, []);
   assert.equal(calls.forecast, before, "no NWS call for a non-US resort");
 });

@@ -39,7 +39,7 @@ export const FORECAST_CREDITS: ForecastCreditPublic[] = [
 ];
 
 export const FORECAST_METHOD =
-  "Per day, the median snowfall across the models that reach that day (ECMWF IFS, GFS, GEM, ICON, JMA, Météo-France, UKMO, plus NBM and HRRR for US points), fetched every 6 hours from Open-Meteo at the resort's summit and base elevations; the low/high band is the 25th/75th percentile across models, so a wide band means the models disagree.";
+  "Each day shows the median snowfall across the models that reach that day. The blend covers ECMWF IFS, GFS, GEM, ICON, JMA, Météo-France, and UKMO, plus NBM and HRRR for US points. Forecasts are fetched every 8 hours from Open-Meteo at the resort's summit and base elevations. The low/high band spans the 25th to 75th percentile across models, so a wide band means the models disagree.";
 
 export const ACCURACY_METHOD =
   "For every day in the window with a measured value, the forecast for that day from each model's newest run issued 1, 3 and 7 days earlier is compared with the measured 24 h new snow (SNOTEL depth change clipped at zero, so settlement makes the measured value a floor). MAE is in cm; bias ratio is total forecast over total measured; the blend is graded by the same rule.";
@@ -141,7 +141,7 @@ export function serializeForecast(resort: Pick<ResortWithData, "slug" | "name">,
   };
   const hit = blendForPoint(stored, asked);
   if (!hit) {
-    return { ...base, available: false, note: "No current model run is stored for this resort; the forecast job writes one every 6 hours.", point: asked, points, summary: null, daily: [], byModel: [] };
+    return { ...base, available: false, note: "No current model run is stored for this resort. The forecast job writes one every 8 hours.", point: asked, points, summary: null, daily: [], byModel: [] };
   }
   return {
     ...base,

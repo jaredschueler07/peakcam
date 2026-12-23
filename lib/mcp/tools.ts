@@ -544,7 +544,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
         const note =
           resort.country === "US"
             ? "No stored model run for this resort yet and the National Weather Service did not answer; try again in a few minutes."
-            : "No stored model run for this resort yet; the forecast job writes one every 6 hours.";
+            : "No stored model run for this resort yet. The forecast job writes one every 8 hours.";
         return ok(`No forecast for ${resort.name}: ${note} Conditions and cams: ${canonicalUrl}`, {
           ...base, provider: "none", available: false, note, point: null, issuedAt: null, modelCount: 0, models: [], summary: null, days: [], periods: [],
         });

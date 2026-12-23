@@ -6,7 +6,7 @@ import type { ForecastPoint } from "@/lib/forecast/open-meteo-models";
 // GET /api/v1/resorts/{slug}/forecast[?point=summit|base] — the blended
 // 14-day snow forecast (per-day median across models with the 25th/75th
 // percentile band) plus every contributing model run, from the runs
-// scripts/forecast-sync.ts stores every 6 h. Caching: same story as the
+// scripts/forecast-sync.ts stores every 8 h. Caching: same story as the
 // sibling routes — OPTIONS makes the handler non-static, so the 15-minute
 // policy is Cache-Control plus the Data Cache behind loadResortForecast().
 // Open-Meteo's CC BY 4.0 credit rides in X-Attribution and the body's credits.

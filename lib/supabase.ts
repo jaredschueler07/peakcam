@@ -779,7 +779,7 @@ export async function getResortElevationFt(resortId: string): Promise<number | n
 // Stored forecasts (migration 027; written by scripts/forecast-sync.ts)
 // ─────────────────────────────────────────────────────────────
 
-/** Runs issued inside this window count as "current"; the sync runs every 6 h, so 36 h tolerates a missed run or two. */
+/** Runs issued inside this window count as "current". The sync runs every 8 h, so 36 h tolerates a missed run or two. */
 export const FORECAST_RUN_MAX_AGE_HOURS = 36;
 
 /**
