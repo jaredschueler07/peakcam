@@ -164,6 +164,47 @@ test("status: stale legacy pipeline, manual, or resort rows do not degrade per-s
   assert.deepEqual(Object.keys(doc.checks.snowReports.bySourceAgeHours ?? {}), ["snotel", "open_meteo"]);
 });
 
+test("status: surfaces concurrent model stall, failing cams, and stale stills and recovers each independently", () => {
+  const fixture = ({ modelStale = false, camFailed = false, stillStale = false } = {}) =>
+    catalog(
+      [
+        resort("breckenridge", "Breckenridge", { cams: [cam(), cam(camFailed ? { consecutive_failures: 3, last_probe_ok: false } : {})] }),
+        resort("ski-portillo", "Ski Portillo", {
+          state: "Chile", country: "CL", snotel_station_id: null,
+          snow_report: report({ source: "open_meteo", ...(modelStale ? { updated_at: "2026-12-19T12:00:00Z" } : {}) }),
+          cams: [cam({ last_checked_at: null })],
+        }),
+      ],
+      NOW,
+      stillStale ? "2026-12-20T14:00:00Z" : undefined,
+    );
+
+  for (const modelStale of [true, false]) {
+    for (const camFailed of [true, false]) {
+      for (const stillStale of [true, false]) {
+        const label = `modelStale=${modelStale} camFailed=${camFailed} stillStale=${stillStale}`;
+        const doc = StatusSchema.parse(buildStatus(fixture({ modelStale, camFailed, stillStale })));
+        const { snowReports, cams, camStills } = doc.checks;
+
+        assert.equal(snowReports.status, modelStale ? "degraded" : "ok", `${label}: snowReports`);
+        assert.equal(cams.status, camFailed ? "degraded" : "ok", `${label}: cams`);
+        assert.equal(camStills.status, stillStale ? "degraded" : "ok", `${label}: camStills`);
+        assert.equal(doc.status, modelStale || camFailed || stillStale ? "degraded" : "ok", `${label}: status`);
+
+        assert.equal(cams.unchecked, 1, `${label}: cams.unchecked`);
+        assert.equal(cams.liveRatio, camFailed ? 0.5 : 1, `${label}: cams.liveRatio`);
+        assert.equal(snowReports.staleResorts, modelStale ? 1 : 0, `${label}: snowReports.staleResorts`);
+
+        const issueCount = Number(modelStale) + Number(camFailed) + Number(stillStale);
+        assert.equal(doc.issues.length, issueCount, `${label}: issues.length`);
+        assert.equal(doc.issues.some((s) => /open[_ -]meteo/i.test(s)), modelStale, `${label}: model issue`);
+        assert.equal(doc.issues.some((s) => /\bcams\b/i.test(s)), camFailed, `${label}: cams issue`);
+        assert.equal(doc.issues.some((s) => /\bstills?\b/i.test(s)), stillStale, `${label}: stills issue`);
+      }
+    }
+  }
+});
+
 // ── search index ─────────────────────────────────────────────
 
 test("search index: alphabetical, with aliases, coordinates and canonical URLs", () => {
