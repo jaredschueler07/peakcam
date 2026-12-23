@@ -343,3 +343,95 @@ test("NWS forecast destinations are built from grid coordinates, never point-res
   assert.equal(await resolveGridPoint(39.7, -105.8), null);
   assert.equal(calls.length, 6);
 });
+
+test("getWeatherForecast and getHourlyForecast retry transient failures and log permanent failures concisely", async (t) => {
+  const { publicHttps } = await import("./public-https");
+  const { getWeatherForecast, getHourlyForecast } = await import("./weather");
+  const warnings: string[] = [];
+  t.mock.method(console, "warn", (...args: unknown[]) => {
+    warnings.push(args.map(String).join(" "));
+  });
+
+  const pointsBody = JSON.stringify({ properties: { gridId: "BOU", gridX: 5, gridY: 12 } });
+  const forecastBody = JSON.stringify({
+    properties: {
+      periods: [{
+        name: "Today",
+        startTime: "2026-12-23T06:00:00-07:00",
+        isDaytime: true,
+        temperature: 26,
+        temperatureUnit: "F",
+        shortForecast: "Snow Showers",
+        windSpeed: "10 mph",
+        windDirection: "W",
+        probabilityOfPrecipitation: { value: 60 },
+      }],
+    },
+  });
+  const hourlyBody = JSON.stringify({
+    properties: {
+      periods: [{
+        startTime: "2026-12-23T09:00:00-07:00",
+        temperature: 22,
+        windSpeed: "12 mph",
+        windDirection: "NW",
+        shortForecast: "Light Snow",
+        probabilityOfPrecipitation: { value: 50 },
+      }],
+    },
+  });
+
+  let forecastAttempts = 0;
+  let hourlyAttempts = 0;
+  let pointsAttempts = 0;
+  let mode: "recover" | "404" = "recover";
+
+  t.mock.method(publicHttps, "request", async (url: URL) => {
+    if (url.pathname.startsWith("/points/")) {
+      pointsAttempts += 1;
+      if (mode === "recover" && pointsAttempts === 1) return { status: 502, text: "" };
+      return { status: 200, text: pointsBody };
+    }
+    if (url.pathname.endsWith("/forecast/hourly")) {
+      hourlyAttempts += 1;
+      if (mode === "404") return { status: 404, text: "" };
+      if (hourlyAttempts === 1) {
+        const err = new Error("timed out");
+        err.name = "TimeoutError";
+        throw err;
+      }
+      return { status: 200, text: hourlyBody };
+    }
+    if (url.pathname.endsWith("/forecast")) {
+      forecastAttempts += 1;
+      if (mode === "404") return { status: 404, text: "" };
+      if (forecastAttempts === 1) return { status: 503, text: "" };
+      return { status: 200, text: forecastBody };
+    }
+    return { status: 404, text: "" };
+  });
+
+  const forecast = await getWeatherForecast(39.7, -105.8, { "2026-12-23": 4 });
+  assert.equal(forecast?.length, 1);
+  assert.equal(forecast?.[0].snowInches, 4);
+  assert.equal(forecast?.[0].snowSource, "blend");
+  assert.equal(pointsAttempts, 2, "transient 502 on /points retries once");
+  assert.equal(forecastAttempts, 2, "transient 503 on /forecast retries once");
+
+  const hourly = await getHourlyForecast(39.7, -105.8);
+  assert.equal(hourly?.length, 1);
+  assert.equal(hourly?.[0].temperature, 22);
+  assert.equal(hourlyAttempts, 2, "transient timeout on /forecast/hourly retries once");
+  assert.equal(warnings.length, 0, "recovered retries should not emit warnings");
+
+  mode = "404";
+  const forecastBefore = forecastAttempts;
+  const hourlyBefore = hourlyAttempts;
+  assert.equal(await getWeatherForecast(39.7, -105.8), null);
+  assert.equal(await getHourlyForecast(39.7, -105.8), null);
+  assert.equal(forecastAttempts, forecastBefore + 1, "permanent 404 must not retry");
+  assert.equal(hourlyAttempts, hourlyBefore + 1, "permanent 404 must not retry");
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[0], /404/);
+  assert.match(warnings[1], /404/);
+});

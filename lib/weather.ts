@@ -7,9 +7,15 @@ import type { WeatherPeriod, HourlyWeather, ForecastPeriod } from "./types";
 // ─────────────────────────────────────────────────────────────
 
 import { unstable_cache } from "next/cache";
-import { keyedSingleFlight } from "./keyed-single-flight";
 import { NWS_TIMEOUT_MS, NWS_USER_AGENT } from "./nws-config";
-import { publicHttps } from "./public-https";
+import {
+  NWS_FORECAST_REVALIDATE_SECONDS,
+  NWS_ORIGIN,
+  NWS_POINTS_REVALIDATE_SECONDS,
+  createNwsClient,
+  formatNwsError,
+  parseNwsUrl,
+} from "./weather-nws";
 
 export { NWS_TIMEOUT_MS, NWS_USER_AGENT };
 
@@ -84,28 +90,31 @@ interface NWSPeriod {
   probabilityOfPrecipitation?: { value: number | null };
 }
 
-const NWS_ORIGIN = "https://api.weather.gov";
-const NWS_PATH = /^\/(?:points\/-?\d{1,3}\.\d{4},-?\d{1,3}\.\d{4}|gridpoints\/[A-Z0-9]{3}\/\d{1,4},\d{1,4}(?:\/forecast(?:\/hourly)?)?)$/;
+const nwsClient = createNwsClient();
 
-const loadNws = keyedSingleFlight(async (href: string) => {
-  const url = new URL(href);
-  if (url.origin !== NWS_ORIGIN || url.username || url.password || url.search || url.hash || !NWS_PATH.test(url.pathname)) {
-    throw new Error("Invalid NWS endpoint");
-  }
-  const { status, text } = await publicHttps.request(url, {
-    signal: AbortSignal.timeout(NWS_TIMEOUT_MS),
-    headers: { "User-Agent": NWS_USER_AGENT },
-    maxBytes: 2_000_000,
-  });
-  if (status !== 200) throw new Error("NWS response unavailable");
-  return JSON.parse(text);
-}, (href) => href);
+// The socket-level transport bypasses Next's fetch cache. Keep 24h reuse for
+// static /points lookups and hourly reuse for forecast/hourly/grid across ISR
+// requests, while letting standalone syncs run outside Next. Wrap nwsClient.load
+// directly (it always throws on failure) so unstable_cache never caches null
+// and Next keeps serving stale entries on revalidation error.
+const getNwsPointsCached = process.env.NEXT_RUNTIME === "nodejs"
+  ? unstable_cache(nwsClient.load, ["peakcam:nws:points:v1"], { revalidate: NWS_POINTS_REVALIDATE_SECONDS })
+  : nwsClient.load;
 
-// The socket-level transport bypasses Next's fetch cache. Keep hourly reuse
-// across ISR requests, but let the standalone sync run outside Next.
-export const getNwsDocument = process.env.NEXT_RUNTIME === "nodejs"
-  ? unstable_cache(loadNws, ["peakcam:nws:v1"], { revalidate: 3600 })
-  : loadNws;
+const getNwsForecastCached = process.env.NEXT_RUNTIME === "nodejs"
+  ? unstable_cache(nwsClient.load, ["peakcam:nws:v1"], { revalidate: NWS_FORECAST_REVALIDATE_SECONDS })
+  : nwsClient.load;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function getNwsDocument(href: string): Promise<any> {
+  const url = parseNwsUrl(href);
+  return (url.pathname.startsWith("/points/") ? getNwsPointsCached : getNwsForecastCached)(url.href);
+}
+
+function logNwsFallback(endpoint: "forecast" | "hourly", lat: number, lng: number, err: unknown): void {
+  const coords = Number.isFinite(lat) && Number.isFinite(lng) ? `${lat.toFixed(4)},${lng.toFixed(4)}` : "invalid";
+  console.warn(`[PeakCam] NWS ${endpoint} unavailable for ${coords}: ${formatNwsError(err)}`);
+}
 
 /** Use only the office and integer grid coordinates, never response URLs. */
 export async function resolveGridPoint(lat: number, lng: number) {
@@ -227,7 +236,8 @@ export async function getWeatherForecast(
     const days = parseNwsForecastPeriods(periods, blendByDate);
 
     return days.length > 0 ? days : null;
-  } catch {
+  } catch (err) {
+    logNwsFallback("forecast", lat, lng, err);
     return null;
   }
 }
@@ -282,7 +292,8 @@ export async function getHourlyForecast(
     );
 
     return hourly.length > 0 ? hourly : null;
-  } catch {
+  } catch (err) {
+    logNwsFallback("hourly", lat, lng, err);
     return null;
   }
 }

@@ -209,9 +209,14 @@ async function fetchResortHistory(resortId: string, stationId: string | null, si
   return { rows: deriveNewSnow(normalizeRows(rows)), normals, monthly };
 }
 
+const fetchResortHistorySingleFlight = keyedSingleFlight(
+  (resortId: string, stationId: string | null, since: string) => fetchResortHistory(resortId, stationId, since),
+  (resortId, stationId, since) => JSON.stringify([resortId, stationId, since]),
+);
+
 // Keyed by (resortId, stationId, since); the daily rows grow by one a day, so
 // 15 minutes loses nothing. Same tag as the catalogue for a manual purge.
-const getResortHistoryCached = unstable_cache(fetchResortHistory, ["peakcam:public-api:history:v1"], {
+const getResortHistoryCached = unstable_cache((resortId: string, stationId: string | null, since: string) => fetchResortHistorySingleFlight(resortId, stationId, since), ["peakcam:public-api:history:v1"], {
   revalidate: 900,
   tags: ["peakcam-resort-catalog"],
 });

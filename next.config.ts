@@ -167,6 +167,28 @@ function discoveryLinkHeader(markdownPath: string): string {
  */
 const PARKED_DROP_IN_DESTINATION = "/__parked__/drop-in";
 
+/**
+ * Confirmed 404 resort-slug aliases mapped to their active canonical slugs in
+ * data/resorts.csv. Applied strictly to the overview and the canonical subroute
+ * family from lib/resort-pages.ts (excluding parked or non-HTML endpoints).
+ */
+const RESORT_SLUG_ALIASES: ReadonlyArray<readonly [alias: string, canonical: string]> = [
+  ["mammoth-mountain", "mammoth"],
+  ["mt-rose-ski-tahoe", "mt-rose"],
+  ["summit-at-snoqualmie", "snoqualmie"],
+];
+const CANONICAL_RESORT_SUBROUTES = ["snow-report", "webcams", "snow-forecast", "history"] as const;
+const RESORT_ALIAS_REDIRECTS = RESORT_SLUG_ALIASES.flatMap(([alias, canonical]) =>
+  ["", ...CANONICAL_RESORT_SUBROUTES].map((subroute) => {
+    const suffix = subroute ? `/${subroute}` : "";
+    return {
+      source: `/resorts/${alias}${suffix}`,
+      destination: `/resorts/${canonical}${suffix}`,
+      permanent: true,
+    };
+  }),
+);
+
 const nextConfig: NextConfig = {
   // No `x-powered-by: Next.js` on every response; it is framework
   // fingerprinting with no benefit to the site.
@@ -270,6 +292,7 @@ const nextConfig: NextConfig = {
       // /connect was the setup page for the public MCP server, retired
       // 2026-11-21. Old links land on the homepage instead of a 404.
       { source: "/connect", destination: "/", permanent: true },
+      ...RESORT_ALIAS_REDIRECTS,
     ];
   },
   async rewrites() {
