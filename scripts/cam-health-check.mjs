@@ -20,10 +20,12 @@
  *   ipcamlive   the provider's stream-state endpoint
  *   brownrice   the snapshot must not say "Invalid webcam name", then the
  *               HTTP status of the embed page
+ *   WetMet UID  the exact player and its HLS playlist
+ *   Las Leñas   recent decoded still plus an available StreamCastHD player
  *   other       HTTP status of the embed page
  * A probe that cannot reach a verdict (network trouble, an interstitial, a
- * field that is not there) falls back to the older, weaker check and never
- * counts as a failure on its own.
+ * field that is not there) falls back to a simpler check or preserves the
+ * previous verdict. Missing evidence alone never counts as a failure.
  */
 
 import path from "node:path";
@@ -521,6 +523,78 @@ export function brownriceVerdict({ ok, contentType = "", body = null }) {
   return /invalid webcam name/i.test(text) ? "invalid_name" : "unknown";
 }
 
+// ─── WetMet UID wrapper ─────────────────────────────────────────────────
+// frame.php?uid=<32 hex> answers 200 even when its HLS vurl playlist is 404.
+
+export const WETMET_NO_STREAM = "wetmet: no stream";
+const WETMET_WRAPPER_RE = /^https:\/\/api\.wetmet\.net\/widgets\/stream\/frame\.php\?uid=[0-9a-f]{32}$/;
+const WETMET_PLAYLIST_RE = /^https:\/\/(wmso-us-ea1|wms-prod-3|wms-prod-5)\.wetmet\.net\/live\/\d{3}-\d{2}-\d{2}\/playlist\.m3u8(?:\?[^\s#\\]*)?$/;
+const WETMET_TIMEOUT_MS = 5_000;
+
+const wetmetSkip = (error, status = 0) => ({ ok: false, status, inconclusive: true, retryable: false, error });
+const wetmetErr = (stage, err) =>
+  wetmetSkip(`wetmet: ${stage} ${/byte limit/i.test(String(err?.message ?? "")) ? "response too large" : classifyFetchError(err).kind}`);
+const isRedirect = (resp, url) =>
+  resp.redirected || resp.type === "opaqueredirect" || (resp.status >= 300 && resp.status < 400) || (resp.url && resp.url !== url);
+async function cancelBody(resp) { try { await resp.body?.cancel?.(); } catch {} }
+
+function wetmetPlaylistUrl(html) {
+  const raw = html.match(/\bvurl\s*=\s*(['"])([^'"]+)\1/)?.[2];
+  if (!raw) return { error: "wetmet: missing vurl" };
+  if (!WETMET_PLAYLIST_RE.test(raw) || [...raw].some((ch) => ch.charCodeAt(0) <= 0x20 || ch.charCodeAt(0) === 0x7f)) {
+    return { error: "wetmet: unsupported playlist URL" };
+  }
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:" || u.username || u.password || u.port || u.hash) return { error: "wetmet: unsupported playlist URL" };
+    return { url: u.href };
+  } catch { return { error: "wetmet: unsupported playlist URL" }; }
+}
+
+function isValidWetmetHls(text) {
+  const lines = typeof text === "string" ? text.replace(/^\uFEFF/, "").trimStart().split(/\r?\n/).map((l) => l.trim()).filter(Boolean) : [];
+  if (lines[0] !== "#EXTM3U") return false;
+  let sawEntry = false, hasMedia = false;
+  for (const line of lines.slice(1)) {
+    if (/^#EXT-X-(KEY|SESSION-KEY|BYTERANGE):/.test(line)) return false;
+    if (line.startsWith("#EXT-X-STREAM-INF:") || line.startsWith("#EXTINF:")) sawEntry = true;
+    else if (!line.startsWith("#")) { if (/[<>]/.test(line)) return false; if (sawEntry) hasMedia = true; }
+  }
+  return hasMedia;
+}
+
+async function fetchWetmet(stage, url, accept, maxBytes, timeoutMs, fetchImpl, { missingOk = false, htmlOnly = false } = {}) {
+  try {
+    const resp = await fetchImpl(url, {
+      method: "GET",
+      headers: { ...HEADERS, Accept: accept },
+      redirect: "manual",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (isRedirect(resp, url)) { await cancelBody(resp); return { skip: wetmetSkip(`wetmet: ${stage} redirect`, resp.status) }; }
+    if (missingOk && (resp.status === 404 || resp.status === 410)) {
+      await cancelBody(resp);
+      return { skip: { ok: false, status: resp.status, error: WETMET_NO_STREAM, retryable: false, noStream: true } };
+    }
+    if (resp.status !== 200) { await cancelBody(resp); return { skip: wetmetSkip(`wetmet: ${stage} HTTP ${resp.status}`, resp.status) }; }
+    const ct = (resp.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    const badCt = htmlOnly ? ct !== "text/html" && ct !== "application/xhtml+xml" : ct === "text/html" || ct === "application/xhtml+xml" || ct === "application/json";
+    if (badCt) { await cancelBody(resp); return { skip: wetmetSkip(`wetmet: ${stage} unexpected content-type`, resp.status) }; }
+    return { text: await readTextCapped(resp, { maxBytes, throwOnOverflow: true }) };
+  } catch (err) { return { skip: wetmetErr(stage, err) }; }
+}
+
+async function probeWetmet(embedUrl, timeout, fetchImpl) {
+  const stepMs = Number.isFinite(timeout) && timeout > 0 ? Math.min(timeout, WETMET_TIMEOUT_MS) : WETMET_TIMEOUT_MS;
+  const page = await fetchWetmet("wrapper", embedUrl, "text/html,application/xhtml+xml", 256 * 1024, stepMs, fetchImpl, { htmlOnly: true });
+  if (page.skip) return page.skip;
+  const target = wetmetPlaylistUrl(page.text);
+  if (!target.url) return wetmetSkip(target.error, 200);
+  const hls = await fetchWetmet("playlist", target.url, "application/vnd.apple.mpegurl,application/x-mpegurl,text/plain,*/*", 64 * 1024, stepMs, fetchImpl, { missingOk: true });
+  if (hls.skip) return hls.skip;
+  return isValidWetmetHls(hls.text) ? { ok: true, status: 200 } : wetmetSkip("wetmet: invalid playlist", 200);
+}
+
 /**
  * Pure. Whether a failed check moves the auto-disable counter.
  * Seasonal darkness is not a fault: an ipcamlive stream with no signal, a
@@ -560,7 +634,7 @@ export async function fetchAllPaged(fetchPage, pageSize = CAMS_PAGE_SIZE, maxPag
 }
 
 async function fetchAllCams() {
-  const url = `${SUPABASE_URL}/rest/v1/cams?select=id,name,resort_id,embed_type,embed_url,youtube_id,is_active,auto_disabled,consecutive_failures&order=id`;
+  const url = `${SUPABASE_URL}/rest/v1/cams?select=id,name,resort_id,embed_type,embed_url,youtube_id,is_active,auto_disabled,consecutive_failures,still_captured_at&order=id`;
   // Use the service role key (bypasses RLS) rather than the anon key: the
   // "Public cams read" RLS policy restricts anon reads to is_active=true,
   // which would hide auto-disabled cams from every future run and make
@@ -828,10 +902,22 @@ export async function checkCamOnce(cam, timeout, { fetchImpl = fetch, loadBigWhi
     if (verdict === "invalid_name") return { ok: false, status, error: BROWNRICE_INVALID_NAME, retryable: false, noStream: true };
   }
 
+  if (cam.embed_type === "iframe" && WETMET_WRAPPER_RE.test(cam.embed_url)) return probeWetmet(cam.embed_url, timeout, fetchImpl);
+
+  // The Las Leñas player can return 200 with audio alone. Require a recent decoded still for recovery.
+  if (cam.embed_type === "iframe" && cam.embed_url === "https://tv.streamcasthd.com/live-stream-video-widget/laslenas") {
+    const capturedAt = typeof cam.still_captured_at === "string" ? Date.parse(cam.still_captured_at) : NaN;
+    const ageMs = now().getTime() - capturedAt;
+    if (!Number.isFinite(ageMs) || ageMs < 0 || ageMs > 7_200_000) {
+      const why = !Number.isFinite(ageMs) ? "missing/invalid" : ageMs < 0 ? "future" : "stale (>2h)";
+      return { ok: false, status: 0, inconclusive: true, retryable: false, error: `streamcasthd: ${why} still_captured_at` };
+    }
+  }
+
   // iframe / link — GET request with proper headers
   const camstreamer = isCamstreamerUrl(cam.embed_url);
   try {
-    const resp = await fetch(cam.embed_url, {
+    const resp = await fetchImpl(cam.embed_url, {
       method: "GET",
       headers: camstreamer ? { ...HEADERS, ...YOUTUBE_HEADERS, Referer: HEADERS.Referer } : HEADERS,
       redirect: "follow",

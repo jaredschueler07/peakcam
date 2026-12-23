@@ -17,6 +17,8 @@ Scheduled capture and sync jobs write to the database. Their credentials must st
 - Check public HTTPS destinations, DNS, TLS and each redirect in `lib/public-https.ts` and `scripts/camera-media.ts`. Keep credentials off redirects and constrain playlists in `lib/cam-status/brownrice.ts`.
 - For rotating Big White images, require the reviewed camera, matching panel and fixed HTTPS host in `lib/big-white.mjs` and `app/cam-frames/big-white/[camera]/route.ts`. If the listing is unavailable, `scripts/cam-health-check.mjs` must leave the last probe and failure count unchanged.
 - Cap response bytes, encodings, and timeouts, decoding media in the networkless sandbox in `scripts/media-sandbox.ts`.
+- Restrict WetMet UID checks to the approved player and playlist origins. Bound response size and duration. Reject redirects and skip media segments. Only a playlist 404 or 410 establishes a missing stream. Preserve prior results on ambiguous responses.
+- For Las Leñas, require both a reachable player and a frame decoded in the sandbox within the past two hours. Leave status unchanged when the frame time is absent, invalid, stale or in the future.
 
 ## Weather and Snow
 

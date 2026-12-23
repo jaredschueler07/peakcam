@@ -235,6 +235,9 @@ value below zero. The site and the API call a checked row `live` at `0` unless `
 | camstreamer `…/embed/<id>` | the YouTube stream the embed page currently serves is live | `camstreamer → youtube: …` |
 | ipcamlive player | the provider's stream-state endpoint reports a stream | `ipcamlive: no stream` |
 | Brownrice player (`player.brownrice.com`, `liveN.brownrice.com`) | the snapshot `player.brownrice.com/snapshot/<stream>` is not the provider's "Invalid webcam name." page, and the player page answers below 400 | `brownrice: invalid webcam name`, or the HTTP/TLS error |
+| WetMet UID iframe | the player returns a valid HLS playlist on an approved host | Playlist HTTP 404 or 410 means no stream. Apply the seasonal rule. Skip writes for redirects, timeouts and unrecognized responses. |
+| Las Leñas StreamCastHD | the player responds and the sandbox decoded a frame within the last two hours | Preserve the previous result when the capture time is missing, invalid, stale or in the future. |
+| Big White | current named JPEGs from the canonical official list | unavailable list or missing match keeps prior result |
 | other `iframe` / `link` | HTTP status below 400 | the HTTP/TLS error |
 
 - **A probe that cannot reach a verdict never counts.** If the YouTube watch page cannot be
@@ -261,6 +264,10 @@ value below zero. The site and the API call a checked row `live` at `0` unless `
   of rows whose YouTube liveness was unknown. A run with a few hundred "liveness unknown" means
   YouTube is turning the job away, not that the cams are fine.
 - YouTube rows are paced about one a second, so a run takes several minutes longer than before.
+- **Video and image checks.** WetMet UID probes limit bytes and duration and stop at the playlist.
+  WetMet players using the `ruc` parameter keep their regular page check. Las Leñas has served
+  audio alone on a working page. A passing image probe only confirms the image was available.
+  The `peakcam-resort-catalog` tag refreshes the webcam page and its Markdown version.
 
 ### Reading an Open-Meteo failure in the sync logs
 

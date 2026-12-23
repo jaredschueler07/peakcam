@@ -163,8 +163,8 @@ mt-bachelor,Snow Stake,,youtube,https://www.youtube.com/embed/jF9f7hsdlJg,jF9f7h
 mt-bachelor,Cloudchaser,,youtube,https://www.youtube.com/embed/kVkLyuigAwA,kVkLyuigAwA,false
 mt-bachelor,Pine Marten,,youtube,https://www.youtube.com/embed/qjfPiDu9F50,qjfPiDu9F50,false
 mt-hood-meadows,Top of Blue,,iframe,https://api.wetmet.net/widgets/stream/frame.php?uid=c878c340832e23aab90526673b71cc17,,true
-mt-hood-meadows,Blue #2,,iframe,https://api.wetmet.net/widgets/stream/frame.php?uid=1be5f08dfca10d15d5e4ec9627c17c7c,,true
-mt-hood-meadows,Bottom Vista,,iframe,https://api.wetmet.net/widgets/stream/frame.php?uid=eec27f8164fc1105656ea4d46df4cd37,,true
+mt-hood-meadows,Bottom of Vista,,iframe,https://api.wetmet.net/widgets/stream/frame.php?uid=1be5f08dfca10d15d5e4ec9627c17c7c,,true
+mt-hood-meadows,Top of Vista,,iframe,https://api.wetmet.net/widgets/stream/frame.php?uid=eec27f8164fc1105656ea4d46df4cd37,,true
 timberline,Lodge,,image,https://timberlinelodge.com/snowcameras/lodge.jpg,,true
 timberline,Snow Stake,,image,https://timberlinelodge.com/snowcameras/snowstake.jpg,,true
 timberline,Palmer,,image,https://timberlinelodge.com/snowcameras/palmerbottom.jpg,,true
