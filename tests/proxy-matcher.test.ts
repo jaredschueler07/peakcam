@@ -12,6 +12,9 @@ const runsOn = (path: string) => matchers.some((re) => re.test(path));
 test("proxy refreshes the session where a server reads it", () => {
   for (const path of [
     "/account",
+    "/account/delete",
+    "/api/account/deletion",
+    "/api/mobile/conditions-admin",
     "/auth",
     "/auth/callback",
     "/auth/update-password",
@@ -44,6 +47,8 @@ test("proxy stays off public pages and the anonymous API", () => {
     "/llms.txt",
     "/opengraph-image",
     "/accounting",
+    "/api/mobile/conditions",
+    "/api/mobile/conditions/",
     "/api/v1/resorts",
     "/api/v1/resorts/alta/conditions",
     "/api/mcp",

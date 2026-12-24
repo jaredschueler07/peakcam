@@ -30,6 +30,13 @@ export default async function AccountPage() {
     </div>
     <UpdatePassword embedded />
     <section className="rounded-2xl border border-ink bg-cream-50 p-5"><h2 className="font-display text-2xl font-bold">Sessions</h2><p className="my-3 text-sm text-bark">Sign out on this device, or end your sessions on other devices too.</p><AccountSignOut /></section>
+    <section className="rounded-2xl border border-ink bg-cream-50 p-5">
+      <h2 className="font-display text-2xl font-bold">Delete account</h2>
+      <p className="mt-3 text-sm text-bark">Review what will be removed and how to request deletion.</p>
+      <Link href="/account/delete" className="inline-flex min-h-11 items-center font-bold text-alpen-dk underline">
+        Review account deletion
+      </Link>
+    </section>
     <Link href="/dashboard" className="inline-flex min-h-11 items-center text-sm font-bold underline">Back to My Peak</Link>
   </main></>;
 }

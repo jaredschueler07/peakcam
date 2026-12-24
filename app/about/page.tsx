@@ -180,11 +180,13 @@ export default function About() {
             </p>
 
             <p className="mt-4">
-              Questions, or want your data deleted? Email{" "}
+              To remove your sign-in and synced data,{" "}
+              <Link href="/account/delete" className="font-medium text-alpen-dk underline">
+                request account deletion
+              </Link>. For questions or help deleting other data, email{" "}
               <a href="mailto:hello@peakcam.io" className="text-alpen-dk hover:underline">
                 hello@peakcam.io
-              </a>{" "}
-              and we&apos;ll take care of it.
+              </a>.
             </p>
           </section>
 
