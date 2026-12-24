@@ -74,3 +74,41 @@ test('sign-in errors are actionable without reflecting private provider details'
   await expect(page.locator('main').getByRole('alert')).toContainText('email or password is incorrect');
   await expect(page.locator('main').getByRole('alert')).not.toContainText('Private backend');
 });
+
+test('account deletion explains the email fallback without a session', async ({ page }) => {
+  await page.goto('/account/delete');
+  await expect(page.getByRole('heading', { name: 'Delete your PeakCam account' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Sign in to PeakCam' })).toHaveAttribute('href', '/auth?next=%2Faccount%2Fdelete');
+  await expect(page.getByRole('link', { name: 'hello@peakcam.io' }).first()).toHaveAttribute('href', 'mailto:hello@peakcam.io');
+  await expect(page.getByRole('button', { name: 'Request deletion' })).toHaveCount(0);
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+});
+
+test('account deletion needs a separate review and confirmation and restores its receipt', async ({ page }) => {
+  await signIn(page);
+  const account = { account_id: '11111111-1111-4111-8111-111111111111', processing_days: 5 };
+  let submissions = 0;
+  await page.route('**/api/account/deletion', async route => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      expect(request.postDataJSON()).toEqual({ ...account, confirm: true });
+      submissions++;
+    }
+    await route.fulfill({ json: { ...account, requested_at: submissions ? '2026-12-22T12:10:00Z' : null } });
+  });
+  await page.getByRole('link', { name: 'Review account deletion' }).click();
+  const review = page.getByRole('button', { name: 'Review deletion request' });
+  await review.click();
+  await expect(page.getByText(/Allow up to 5 days for permanent deletion/)).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(review).toBeVisible();
+  expect(submissions).toBe(0);
+  await review.click();
+  await page.getByRole('button', { name: 'Request deletion', exact: true }).click();
+  const receipt = page.getByText(/Request received on/);
+  await expect(receipt).toBeVisible();
+  await page.reload();
+  await review.click();
+  await expect(receipt).toBeVisible();
+  expect(submissions).toBe(1);
+});
