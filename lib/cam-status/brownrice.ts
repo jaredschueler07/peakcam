@@ -20,6 +20,17 @@ export function playerScript(html: string, camera: string): string | null {
   return null;
 }
 export function streamURL(script: string, camera: string): string | null {
+  // Current embeds use a new 20-hex identifier on each page load. Read only their
+  // explicit playlist assignment. Never treat arbitrary script text as a URL.
+  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(camera)) return null;
+  const published = /^[ \t]*camera_[0-9a-f]{20}\[["']playlistUrl["']\][ \t]*=[ \t]*["']([^"'\s]{1,512})["'];?[ \t]*$/m.exec(script)?.[1];
+  if (published) {
+    const origin = /^https:\/\/(?:live\d{1,3}\.brownrice\.com(?::444)?|streamer\d{1,3}\.brownrice\.com)\//.exec(published)?.[0];
+    if (!origin) return null;
+    const stem = origin + camera + "/" + camera;
+    const paths = [".stream/main_playlist.m3u8", ".stream_360p/playlist.m3u8", ".stream_aac/playlist.m3u8"];
+    return paths.some(path => published === stem + path) ? published : null;
+  }
   const field = (name: string) => new RegExp(`camera\\[['"]${name}['"]\\]\\s*=\\s*['"]([^'"]*)['"]`).exec(script)?.[1];
   if (field("name") !== camera) return null;
   const base = providerURL(field("streamurl") ?? "");
