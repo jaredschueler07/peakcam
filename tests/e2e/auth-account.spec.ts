@@ -76,7 +76,11 @@ test('sign-in errors are actionable without reflecting private provider details'
 });
 
 test('account deletion explains the email fallback without a session', async ({ page }) => {
-  await page.goto('/account/delete');
+  const response = await page.goto('/account/delete');
+  const headers = response?.headers();
+  expect(headers?.['content-security-policy']).toContain("frame-ancestors 'self'");
+  expect(headers?.['content-security-policy-report-only']).not.toContain('frame-ancestors');
+  expect(headers?.['x-frame-options']).toBe('SAMEORIGIN');
   await expect(page.getByRole('heading', { name: 'Delete your PeakCam account' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Sign in to PeakCam' })).toHaveAttribute('href', '/auth?next=%2Faccount%2Fdelete');
   await expect(page.getByRole('link', { name: 'hello@peakcam.io' }).first()).toHaveAttribute('href', 'mailto:hello@peakcam.io');
