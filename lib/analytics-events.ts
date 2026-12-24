@@ -18,8 +18,8 @@ export const EVENTS = {
   ALERT_CONFIRMED: "alert_confirmed",
   AUTH_SIGNUP_STARTED: "auth_signup_started",
   // The form was submitted and Supabase accepted it; the account is NOT
-  // confirmed yet. AUTH_SIGNUP_COMPLETED fires from the email-confirm
-  // callback (SignupWelcomeTracker) once the user actually lands signed in.
+  // confirmed yet. AUTH_SIGNUP_COMPLETED fires on /auth (SignupWelcomeTracker)
+  // once the user presses "Confirm my email" on the page the link opens.
   AUTH_SIGNUP_SUBMITTED: "auth_signup_submitted",
   AUTH_SIGNUP_COMPLETED: "auth_signup_completed",
   // /auth/callback could not exchange the code and sent the user to

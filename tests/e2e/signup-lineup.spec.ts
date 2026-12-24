@@ -316,12 +316,35 @@ test("keyboard reaches the chooser and Escape restores focus", async ({ page }) 
   await expect(page.getByRole("button", { name: "Choose my mountains", exact: true })).toBeFocused();
 });
 
+test("a new visitor can submit an email signup from the hub prompt", async ({ page }) => {
+  await page.goto("/ski-cams/colorado");
+  const auth = await stageTwoMountains(page);
+  const create = auth.getByRole("button", { name: "Create account", exact: true });
+  await expect(create).toBeDisabled();
+  await auth.getByLabel("Email address", { exact: true }).fill("fixture@example.invalid");
+  await auth.getByLabel("Password", { exact: true }).fill("Fixture-password-2026");
+  await expect(create).toBeEnabled();
+  // A double press must not create two requests: the second email would
+  // replace the link in the first.
+  await create.dblclick();
+
+  await expect(auth.getByRole("heading", { name: "Check your email" })).toBeVisible();
+  const signups = (await requests(page)).filter((request) => request.path === "/auth/v1/signup");
+  expect(signups).toHaveLength(1);
+  expect(signups[0].method).toBe("POST");
+  // The chosen mountains wait for the sign-in that follows confirmation.
+  expect(await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEY)).not.toBeNull();
+  expect(externalAnalytics).toEqual([]);
+});
+
 test("a confirmation link in a new tab leaves the lineup pending until explicit sign-in", async ({ page, context }) => {
   await page.goto("/ski-cams/colorado");
   await stageTwoMountains(page);
 
   const tab = await context.newPage();
   await tab.goto("/auth/callback?token_hash=fresh-confirm&type=signup&next=%2Fski-cams%2Fcolorado");
+  // Opening the link confirms nothing; the press does.
+  await tab.getByRole("button", { name: "Confirm my email", exact: true }).click();
 
   // Let the one-time signup marker finish its router.replace before typing.
   // A second navigation during hydration can reload the development bundle.

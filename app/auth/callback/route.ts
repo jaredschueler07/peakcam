@@ -1,6 +1,9 @@
-// Signup hashes only confirm an address. Session issuance requires a
-// browser-bound PKCE code (Google, recovery, invite or email change).
+// Signup hashes only confirm an address, and only on POST: GET shows a page
+// with a button, so a mail scanner opening the link cannot spend it. Session
+// issuance requires a browser-bound PKCE code (Google, recovery, invite or
+// email change).
 import { NextResponse, type NextRequest } from "next/server";
+import { confirmPageHtml, isTokenHash } from "@/lib/auth-confirm-page";
 import { confirmSignup } from "@/lib/auth-email-confirmation";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { safeNext } from "@/lib/safe-redirect";
@@ -53,6 +56,36 @@ function resolveNext(raw: string | null, origin: string): string {
   return safeNext(raw);
 }
 
+/** For answers whose address holds a one-time hash. */
+const PRIVATE_HEADERS = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
+
+/**
+ * The visitor pressed "Confirm my email" on the page GET returned. 303 so the
+ * browser follows with a GET. No origin check: no session is read or written,
+ * and whoever holds the hash could confirm the address from anywhere.
+ */
+export async function POST(request: NextRequest) {
+  const { origin } = new URL(request.url);
+  const form = await request.formData().catch(() => null);
+  const field = (name: string) => {
+    const value = form?.get(name);
+    return typeof value === "string" ? value : null;
+  };
+  const tokenHash = field("token_hash");
+  const next = resolveNext(field("next"), origin);
+  const target = new URL("/auth", origin);
+  const result = isTokenHash(tokenHash) && field("type") === "signup" ? await confirmSignup(tokenHash) : null;
+  if (result) {
+    target.searchParams.set("confirmed", "1");
+    if (isFreshSignup(result.confirmedAt)) target.searchParams.set(WELCOME_PARAM, WELCOME_SIGNUP);
+  } else {
+    target.searchParams.set("error", "auth_failed");
+    target.searchParams.set("reason", "verify_failed");
+  }
+  if (next !== "/") target.searchParams.set("next", next);
+  return NextResponse.redirect(target, { status: 303, headers: PRIVATE_HEADERS });
+}
+
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
@@ -79,15 +112,10 @@ export async function GET(request: NextRequest) {
   if (searchParams.has("token_hash")) {
     // Never fall through to the cookie-writing path for mixed credentials.
     failure = "verify_failed";
-    if (tokenHash && type === "signup" && !searchParams.has("code")) {
-      const result = await confirmSignup(tokenHash);
-      if (result) {
-        const signIn = new URL("/auth", origin);
-        signIn.searchParams.set("confirmed", "1");
-        if (next !== "/") signIn.searchParams.set("next", next);
-        if (isFreshSignup(result.confirmedAt)) signIn.searchParams.set(WELCOME_PARAM, WELCOME_SIGNUP);
-        return NextResponse.redirect(signIn, { headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
-      }
+    if (isTokenHash(tokenHash) && type === "signup" && !searchParams.has("code")) {
+      return new NextResponse(confirmPageHtml(tokenHash, next), {
+        headers: { "Content-Type": "text/html; charset=utf-8", ...PRIVATE_HEADERS },
+      });
     }
   } else if (code && !hasCodeVerifierCookie(request)) {
     failure = "missing_code_verifier";
