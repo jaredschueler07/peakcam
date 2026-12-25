@@ -37,19 +37,19 @@
  * Reads:  .env.local (NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY).
  *         A dry run needs no service key: it reads the catalogue with the
  *         anon key when present, else from data/resorts.csv.
- * Writes: operator_status (service role). Once migration 038 is applied:
+ * Writes: operator_status (service role). Once migration 046 is applied:
  *         resort_openings.verified_open and verified_open_evidence when the
  *         feed shows a resort's first day of verified PUBLIC skiing
  *         (lib/feed-opening.ts detectVerifiedOpening: public lifts only, never
  *         before the announced public date, stale pages refused); lifts that
  *         turned before the public date are printed as REVIEW lines for a
- *         person. Before 038: resort_openings.feed_open and feed_open_evidence
+ *         person. Before 046: resort_openings.feed_open and feed_open_evidence
  *         (migration 037), the first sustained lift day of the season.
  *         `--no-feed-openings` skips the pass; a dry run prints what it
  *         would store.
  * Calls:  POST {SITE_URL}/api/alerts/feed-openings (Bearer CRON_SECRET from
  *         .env.local) on a run where some synced resort's verified_open
- *         (before 038: feed_open) is its local today, so its opening-alert subscribers get the same-day
+ *         (before 046: feed_open) is its local today, so its opening-alert subscribers get the same-day
  *         opening email. The route decides who is mailed from the database
  *         (lib/alerts/feed-opening-email.ts: same local day only, before the
  *         lifts close, once per resort per season) and the call carries no
@@ -196,7 +196,7 @@ interface StoredReading {
   lifts_scheduled: number | null;
   lifts_total: number | null;
   source_url: string | null;
-  /** payload->lifts, read only once migration 038 is applied: the per-lift map lib/lift-access.ts sorts. */
+  /** payload->lifts, read only once migration 046 is applied: the per-lift map lib/lift-access.ts sorts. */
   lifts?: Record<string, unknown> | null;
 }
 
@@ -204,7 +204,7 @@ function readHeaders(): Record<string, string> {
   return supabaseHeaders(SERVICE_KEY ?? ANON_KEY ?? "");
 }
 
-/** PostgREST's "column does not exist": a migration (037 or 038) has not been applied. */
+/** PostgREST's "column does not exist": a migration (037 or 046) has not been applied. */
 async function isMissingColumn(res: Response, column: string): Promise<boolean> {
   if (res.status !== 400) return false;
   const body = await res.text();
@@ -213,7 +213,7 @@ async function isMissingColumn(res: Response, column: string): Promise<boolean> 
 
 /**
  * Every resort_openings row with the feed columns and which pass to run:
- * "verified" once migration 038 is applied, "feed" with only 037, null when
+ * "verified" once migration 046 is applied, "feed" with only 037, null when
  * neither is.
  */
 async function fetchOpeningsForFeed(): Promise<{ rows: OpeningsRow[]; mode: "verified" | "feed" } | null> {
@@ -314,7 +314,7 @@ async function recordFeedOpenings(resorts: ResortRow[], now: Date): Promise<stri
     for (const resort of real) {
       const timeZone = resortTimeZone({ state: resort.state ?? "", country: resort.country ?? "", lng: resort.lng ?? -105, lat: resort.lat });
       if (openings.mode === "verified") {
-        // Migration 038: only verified public skiing is stored, and only it is mailed.
+        // Migration 046: only verified public skiing is stored, and only it is mailed.
         const row = byResort.get(resort.id) ?? null;
         if (row?.verified_open === localDay(now, timeZone)) {
           // Stored earlier today: still today's opening if it is mailable (the route dedupes and filters again).

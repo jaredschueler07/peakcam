@@ -1,7 +1,9 @@
 -- ─────────────────────────────────────────────────────────────
--- Migration 038 — verified public openings.
+-- Migration 046 — verified public openings. (Drafted as 038; renumbered
+-- Dec 25 because 039-045 were applied on Dec 23. No other migration touches
+-- resort_openings, and nothing here depends on 039-045.)
 -- IN REVIEW (draft PR #191). Not applied. Apply only with the coordinated
--- release in docs/ops/038-verified-openings-release.md.
+-- release in docs/ops/046-verified-openings-release.md.
 --
 -- WHY. A saved date alone turned a resort "open" on the site and could send
 -- its opening-day email:
@@ -66,14 +68,14 @@
 --   checks at the end abort the whole migration if a listed row changed since,
 --   or if any 2026-27 date on or before 2026-12-14 was left unverified
 --   without being named in the unverified list (empty today), rather than
---   demoting a resort silently. Run docs/ops/038-precheck.sql (read-only)
+--   demoting a resort silently. Run docs/ops/046-precheck.sql (read-only)
 --   first.
 --
 -- SEED. scripts/seed-resort-openings.mjs upserts with merge-duplicates and
 -- sends only the CSV's columns, so a re-seed leaves these columns alone.
 --
 -- APPLY. By hand (SQL Editor / MCP apply_migration); idempotent. Rollback:
--- docs/ops/038-verified-openings-rollback.sql.
+-- docs/ops/046-verified-openings-rollback.sql.
 -- ─────────────────────────────────────────────────────────────
 
 alter table public.resort_openings
@@ -98,7 +100,7 @@ comment on column public.resort_openings.verified_open is
 comment on column public.resort_openings.verified_open_basis is
   'first_day: verified_open is the first day of public skiing. open_by: public skiing shown that day, first day unknown (never mailed, shown as "open since at least").';
 comment on column public.resort_openings.verified_open_source is
-  'operator_feed (scripts/operator-sync.ts), day_of_check (a person, same day, via seed-resort-openings) or backfill (migration 038). Only operator_feed and day_of_check first_day rows are mailed, on the day itself.';
+  'operator_feed (scripts/operator-sync.ts), day_of_check (a person, same day, via seed-resort-openings) or backfill (migration 046). Only operator_feed and day_of_check first_day rows are mailed, on the day itself.';
 comment on column public.resort_openings.verified_open_evidence is
   'What verified verified_open: the feed readings, the person''s source, or the backfill''s evidence.';
 
@@ -237,7 +239,7 @@ update public.resort_openings o
    set verified_open = v.day,
        verified_open_basis = v.basis,
        verified_open_source = 'backfill',
-       verified_open_evidence = 'Migration 038 backfill: ' || v.evidence
+       verified_open_evidence = 'Migration 046 backfill: ' || v.evidence
   from migration_038_backfill v
   join public.resorts r on r.slug = v.slug
  where o.resort_id = r.id
@@ -264,7 +266,7 @@ begin
     left join public.resort_openings o on o.resort_id = r.id and o.season = '2026-27'
    where o.verified_open is distinct from v.day;
   if changed is not null then
-    raise exception 'migration 038: these rows changed since 2026-12-15 15:41 UTC and were not backfilled: %. Re-run the precheck and rebuild the list.', changed;
+    raise exception 'migration 046: these rows changed since 2026-12-15 15:41 UTC and were not backfilled: %. Re-run the precheck and rebuild the list.', changed;
   end if;
 
   select string_agg(r.slug, ', ' order by r.slug) into left_out
@@ -275,7 +277,7 @@ begin
      and coalesce(o.confirmed_open, o.feed_open) <= date '2026-12-14'
      and r.slug not in (select slug from migration_038_unverified);
   if left_out is not null then
-    raise exception 'migration 038: opening dates on file before 2026-12-15 with no verified day: %. Check them, then add them to the backfill list or to the unverified list.', left_out;
+    raise exception 'migration 046: opening dates on file before 2026-12-15 with no verified day: %. Check them, then add them to the backfill list or to the unverified list.', left_out;
   end if;
 end $$;
 

@@ -194,7 +194,7 @@ export function feedOpeningEvidence(found: FeedOpening, timeZone: string, source
 }
 
 // ─────────────────────────────────────────────────────────────
-// Verified public openings (migration 038).
+// Verified public openings (migration 046).
 //
 // WHY. A stored `feed_open` (above) was enough to show a resort open and to
 // mail its opening-day subscribers. Three kinds of lift day fooled it:
@@ -240,7 +240,7 @@ export function feedOpeningEvidence(found: FeedOpening, timeZone: string, source
 // ─────────────────────────────────────────────────────────────
 
 /**
- * Migration 038: the verified days that may be mailed. Only a first day the
+ * Migration 046: the verified days that may be mailed. Only a first day the
  * feed or a person saw on the day ('operator_feed', 'day_of_check'); never the
  * migration's 'backfill' and never an 'open_by' day, so nothing is mailed
  * retroactively. Here, not in lib/alerts, so scripts/operator-sync.ts can

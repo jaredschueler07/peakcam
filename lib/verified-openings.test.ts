@@ -1,4 +1,4 @@
-// Migration 038 (verified public openings): the rules that keep a saved date,
+// Migration 046 (verified public openings): the rules that keep a saved date,
 // a projection, a town gondola or a passholder day from opening a resort, and
 // the fixtures for the resorts that showed each problem in December 2026:
 // Telluride (town gondola, Dec 5), Mt. Bachelor (passholder day Dec 12 before
@@ -209,15 +209,15 @@ test("parseLiftieResort: Telluride's town gondola is excluded, and the provider'
   assert.deepEqual(report.stats, { open: 0, hold: 0, scheduled: 0, closed: 4, total: 4 });
 });
 
-// ── The opening row after 038 ────────────────────────────────
+// ── The opening row after 046 ────────────────────────────────
 
 function opening(over: Partial<ResortOpening> = {}): ResortOpening {
   return { id: "o", resort_id: "r", season: "2026-27", projected_open: null, confirmed_open: null, closing_date: null, source_url: null, notes: null, updated_at: "2026-10-01T00:00:00Z", ...over };
 }
-/** A row as the database returns it once migration 038 is applied. */
+/** A row as the database returns it once migration 046 is applied. */
 const v038 = (over: Partial<ResortOpening> = {}) => opening({ verified_open: null, ...over });
 
-test("before 038 nothing changes: a passed confirmed date or feed day still opens the resort", () => {
+test("before 046 nothing changes: a passed confirmed date or feed day still opens the resort", () => {
   const legacy = opening({ confirmed_open: "2026-12-04" });
   assert.equal(hasVerification(legacy), false);
   assert.equal(openingStatus(legacy, "2026-12-06"), "open");
@@ -275,16 +275,16 @@ test("Taos (announced Nov 26, verified Nov 27): the season starts on the verifie
   assert.equal(isOpeningToday(row, "2026-11-27"), true);
 });
 
-test("Mt. Bachelor: a stored feed day before the public date does not open it after 038", () => {
+test("Mt. Bachelor: a stored feed day before the public date does not open it after 046", () => {
   const legacy = opening({ confirmed_open: "2026-12-14", feed_open: "2026-12-12" });
-  assert.equal(openingStatus(legacy, "2026-12-12"), "open", "the pre-038 rule this fix replaces");
+  assert.equal(openingStatus(legacy, "2026-12-12"), "open", "the pre-046 rule this fix replaces");
   const row = v038({ confirmed_open: "2026-12-14", feed_open: "2026-12-12" });
   assert.equal(openingStatus(row, "2026-12-12"), "confirmed");
   assert.equal(upcomingOpeningDay(row, "2026-12-12"), "2026-12-14");
   assert.equal(openingStatus(v038({ confirmed_open: "2026-12-14", feed_open: "2026-12-12", verified_open: "2026-12-14" }), "2026-12-14"), "open");
 });
 
-test("a projection alone never opens a resort, before or after 038", () => {
+test("a projection alone never opens a resort, before or after 046", () => {
   for (const row of [opening({ projected_open: "2026-12-01" }), v038({ projected_open: "2026-12-01" })]) {
     assert.equal(openingStatus(row, "2026-12-15"), "projected");
     assert.equal(isOpeningToday(row, "2026-12-01"), false);
@@ -293,7 +293,7 @@ test("a projection alone never opens a resort, before or after 038", () => {
   }
 });
 
-// ── Status with a live feed after 038 ────────────────────────
+// ── Status with a live feed after 046 ────────────────────────
 
 const report = (over: Partial<OperatorReport>): OperatorReport => ({
   source: "liftie",
@@ -321,7 +321,7 @@ test("Mt. Bachelor, Dec 12: lifts running before the confirmed public date read 
   assert.equal(s.operatingStatus, "PRE_SEASON");
   assert.equal(s.season, "closed");
   assert.match(s.result.reasons.join(" "), /passholder, early-access or staff day/);
-  // Pre-038 the same feed opened it (the behaviour this replaces).
+  // Pre-046 the same feed opened it (the behaviour this replaces).
   const legacy = deriveStatus({ opening: opening({ confirmed_open: "2026-12-14" }), hemisphere: "north", localDate: "2026-12-12", operator, now, timeZone: PACIFIC });
   assert.equal(legacy.status, "OPEN");
 });
@@ -367,7 +367,7 @@ test("only the verified day is mailed: Blue Mountain on Dec 10 after the day-of 
   assert.equal(late.mail, false, "a day found afterwards mails nobody");
   const south = verifiedOpeningMailVerdict({ resort_id: "r", season: "2026-27", verified_open: "2026-12-10", ...DAY_OF, resorts: RESORT({ lat: -33, lng: -70, state: null, country: "CL" }) }, now);
   assert.equal(south.mail, false);
-  // The same day written by the migration 038 backfill, or as an open-by day, mails nobody even on that day.
+  // The same day written by the migration 046 backfill, or as an open-by day, mails nobody even on that day.
   for (const over of [{ verified_open_source: "backfill" }, { verified_open_basis: "open_by" }, { verified_open_basis: null }] as const) {
     const v = verifiedOpeningMailVerdict({ resort_id: "r", season: "2026-27", verified_open: "2026-12-10", ...DAY_OF, ...over, resorts: RESORT() }, now);
     assert.equal(v.mail, false, JSON.stringify(over));

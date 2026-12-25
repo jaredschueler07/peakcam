@@ -25,7 +25,7 @@
  * so a projection must stay in `projected_open` until the resort announces —
  * and a retracted announcement must leave the CSV, or the cron still mails.
  *
- * Migration 038 changes that: once resort_openings has `verified_open`, a
+ * Migration 046 changes that: once resort_openings has `verified_open`, a
  * confirmed date only says what the resort announced, and the site opens a
  * resort (and mails its subscribers) on `verified_open`, the first day public
  * skiing was actually seen. The CSV may then carry an optional eighth column,
@@ -144,7 +144,7 @@ export function toOpeningRecord(resortId, row) {
 }
 
 /**
- * The verified first public day a CSV line records (migration 038), or null
+ * The verified first public day a CSV line records (migration 046), or null
  * when the line has no `verified_open` cell or leaves it empty. Throws on a
  * malformed date and on a day after `today`: a date that has not happened
  * yet is an announcement and belongs in confirmed_open.
@@ -211,7 +211,7 @@ async function fetchResortIds(slugs) {
   return out;
 }
 
-/** Writes one verified first public day; false when migration 038 is not applied. */
+/** Writes one verified first public day; false when migration 046 is not applied. */
 async function storeVerifiedOpening(resortId, verified) {
   const url = `${SUPABASE_URL}/rest/v1/resort_openings?resort_id=eq.${encodeURIComponent(resortId)}`;
   const res = await fetch(url, {
@@ -332,7 +332,7 @@ async function main() {
     let stored = 0;
     for (const v of verified) {
       if (!(await storeVerifiedOpening(v.resortId, v.value))) {
-        console.warn(`  ⚠  verified_open not written: migration 038 is not applied (${verified.length} verified days in the CSV).`);
+        console.warn(`  ⚠  verified_open not written: migration 046 is not applied (${verified.length} verified days in the CSV).`);
         break;
       }
       stored++;

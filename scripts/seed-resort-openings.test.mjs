@@ -69,7 +69,7 @@ test("parseCsv keeps quoted commas inside a field and trims every cell", () => {
   assert.deepEqual(parseCsv("slug,season\n"), [], "a header alone is no rows");
 });
 
-test("toVerifiedOpening (migration 038): a person-verified first public day, never a future one, and an empty cell changes nothing", () => {
+test("toVerifiedOpening (migration 046): a person-verified first public day, never a future one, and an empty cell changes nothing", () => {
   const row = { slug: "whitewater", confirmed_open: "2026-12-11", closing_date: "", source_url: "https://whitewatermountainresort.com/conditions/" };
   // No column, or an empty cell: the database's verified_open (perhaps the lift feed's) is left alone.
   assert.equal(toVerifiedOpening(row, "2026-12-15"), null);

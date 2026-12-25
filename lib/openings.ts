@@ -41,26 +41,26 @@ export interface ResortOpening {
   /** What the feed showed on that day, for a person to check (migration 037). */
   feed_open_evidence?: string | null;
   /**
-   * The resort-local day public skiing was verified (migration 038): a lift
+   * The resort-local day public skiing was verified (migration 046): a lift
    * feed showing public lifts running on or after the resort's announced
    * public opening (scripts/operator-sync.ts, lib/feed-opening.ts), or a
    * person's day-of check. Once the column exists, this is the only thing
    * that starts the season for the status: a passed `confirmed_open` alone
    * reads "confirmed" with `dateUnverified`, never "open". `undefined` (the
-   * column is not there yet) keeps the pre-038 rules, so a deploy ahead of
+   * column is not there yet) keeps the pre-046 rules, so a deploy ahead of
    * the migration changes nothing.
    */
   verified_open?: string | null;
-  /** What verified it: the feed's readings or the person's source, for a person to check (migration 038). */
+  /** What verified it: the feed's readings or the person's source, for a person to check (migration 046). */
   verified_open_evidence?: string | null;
   /**
-   * Migration 038: 'first_day' when `verified_open` is the first day of public
+   * Migration 046: 'first_day' when `verified_open` is the first day of public
    * skiing, 'open_by' when public skiing is shown by that day but the first
    * day is not known. An open-by day starts the season for the status but is
    * never shown or mailed as the opening day.
    */
   verified_open_basis?: "first_day" | "open_by" | null;
-  /** Migration 038: 'operator_feed', 'day_of_check' or 'backfill'. Only the first two are mailed. */
+  /** Migration 046: 'operator_feed', 'day_of_check' or 'backfill'. Only the first two are mailed. */
   verified_open_source?: "operator_feed" | "day_of_check" | "backfill" | null;
   source_url: string | null;
   notes: string | null;
@@ -85,7 +85,7 @@ export interface OpeningRow<R extends OpeningResort = OpeningResort> {
   projectionPassed?: boolean;
   /**
    * Set (true) on a "confirmed" row whose announced date is today or behind
-   * the page's day while public skiing has not been verified (migration 038:
+   * the page's day while public skiing has not been verified (migration 046:
    * no `verified_open` yet). The page labels it "Not verified" and lists it
    * after the confirmed dates still ahead; it never reads "Open".
    */
@@ -229,16 +229,16 @@ export function formatOpeningDate(iso: string | null | undefined, style: Opening
 // ── Status ───────────────────────────────────────────────────
 
 /**
- * True once migration 038 is applied: the row carries `verified_open` (null
+ * True once migration 046 is applied: the row carries `verified_open` (null
  * or a day). Rows from a database without the column read `undefined`, and
- * every helper below then keeps the pre-038 rules.
+ * every helper below then keeps the pre-046 rules.
  */
 export function hasVerification(row: { verified_open?: string | null } | null | undefined): boolean {
   return row != null && row.verified_open !== undefined;
 }
 
 /**
- * Migration 038: the verified day only bounds the opening ("open since at
+ * Migration 046: the verified day only bounds the opening ("open since at
  * least"), the first day of public skiing is not known (Nakiska, seen open
  * Nov 21 2026). The season has started, but no reader names that day as the
  * opening day and it is never mailed.
@@ -250,14 +250,14 @@ export function isOpenBy(row: { verified_open?: string | null; verified_open_bas
 /**
  * The day the season started or starts.
  *
- * After migration 038: the verified public opening (`verified_open`) and
+ * After migration 046: the verified public opening (`verified_open`) and
  * nothing else. An announced date that has passed is not an opening until
  * public skiing is seen (a resort that postponed keeps its old date on file
  * for days: Whitewater and Revelstoke kept Dec 4–5 while opening Dec 11), and
  * a stored `feed_open` is lift-feed evidence, not a verification (Telluride's
  * Dec 5 was its free town gondola; Mt. Bachelor's Dec 12 a passholder day).
  *
- * Before 038 (no column): the earlier of the confirmed date and the feed day,
+ * Before 046 (no column): the earlier of the confirmed date and the feed day,
  * as it always was.
  */
 export function seasonStartDay(
@@ -270,7 +270,7 @@ export function seasonStartDay(
 
 /**
  * What a row means on a given day. A verified opening (or, before migration
- * 038, a confirmed or feed day) that has passed is "open" until a closing
+ * 046, a confirmed or feed day) that has passed is "open" until a closing
  * date behind it. A confirmed date with no verified opening stays "confirmed"
  * whether it is ahead or has passed (see `isDateUnverified`). A closing date
  * only matters when there is no confirmed opening in play (the Andes rows).
@@ -287,11 +287,11 @@ export function openingStatus(row: ResortOpening | null | undefined, today: Date
   }
   if (start) {
     // A season start still ahead: a clock behind a stored day falls back to
-    // what the row says without it (pre-038, a feed day only ever moves the
+    // what the row says without it (pre-046, a feed day only ever moves the
     // start earlier).
     return row.confirmed_open ? "confirmed" : row.projected_open ? "projected" : "tba";
   }
-  // After 038, an announced date with no verified opening reads "confirmed",
+  // After 046, an announced date with no verified opening reads "confirmed",
   // ahead or passed; it never opens on its own.
   if (row.confirmed_open) return "confirmed";
   if (row.closing_date) {
@@ -303,7 +303,7 @@ export function openingStatus(row: ResortOpening | null | undefined, today: Date
 
 /**
  * True when the resort's announced opening day is today or behind `today`
- * and public skiing has not been verified: migration 038 is applied, there
+ * and public skiing has not been verified: migration 046 is applied, there
  * is no `verified_open` on or before today, and the row is not past a
  * closing date. Such a resort is never shown open and never mailed; it
  * waits for the lift feed or a person's day-of check.
@@ -317,7 +317,7 @@ export function isDateUnverified(row: ResortOpening | null | undefined, today: D
 /**
  * The day an upcoming opening can still be announced for, or null: the
  * confirmed date, else the projection, while it is today or ahead and the
- * season has not already started. A verified opening (pre-038: a stored
+ * season has not already started. A verified opening (pre-046: a stored
  * `feed_open`) on or before `today` means lifts already ran: a projection is
  * then moot, and a confirmed date later than it is no longer the opening.
  * Readers that list "next openings" (the home sentence, the resort sentence,
@@ -340,7 +340,7 @@ export function upcomingOpeningDay(
 /**
  * True on the day public skiing at this resort was verified, the only day an
  * opening-day email may go (app/api/alerts/feed-openings,
- * lib/alerts/feed-opening-email.ts). Before migration 038 it keeps the old
+ * lib/alerts/feed-opening-email.ts). Before migration 046 it keeps the old
  * meaning: the confirmed date is today, which the trigger cron mailed.
  */
 export function isOpeningToday(

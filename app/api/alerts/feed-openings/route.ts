@@ -33,9 +33,9 @@ import { CURRENT_SEASON, formatOpeningDate } from "@/lib/openings";
 // the winner sends. A failed send removes its claim so a later call that
 // same day can try again.
 //
-// Migration 038: once resort_openings has verified_open, this route mails on
+// Migration 046: once resort_openings has verified_open, this route mails on
 // that column alone (verifiedOpeningMailVerdict) — the day public skiing was
-// verified — and feed_open is no longer read. Before 038 is applied the
+// verified — and feed_open is no longer read. Before 046 is applied the
 // verified_open query fails with 400 and the route falls back to feed_open.
 
 export const maxDuration = 60;
@@ -102,7 +102,7 @@ async function run(now: Date): Promise<{ status: number; body: Summary }> {
   );
   let mode: "verified" | "feed" = "verified";
   if (rowsResp.status === 400) {
-    // verified_open not there yet (migration 038 not applied): the feed_open path.
+    // verified_open not there yet (migration 046 not applied): the feed_open path.
     mode = "feed";
     rowsResp = await serviceFetch(
       `/resort_openings?season=eq.${CURRENT_SEASON}&feed_open=gte.${from}&feed_open=lte.${to}` +

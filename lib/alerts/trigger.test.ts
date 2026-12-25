@@ -310,7 +310,7 @@ test("opening day: one email per opted-in subscriber, logged as kind=opening, ne
       if (url.includes("/alert_destinations")) return new Response("[]");
       const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
       if (url.includes("/snow_reports?")) return json([{ updated_at: new Date().toISOString() }]);
-      // Before migration 038: the verified_open probe is a missing column, so the cron falls back to confirmed_open.
+      // Before migration 046: the verified_open probe is a missing column, so the cron falls back to confirmed_open.
       if (url.includes("/resort_openings?") && url.includes("verified_open=eq.")) return json({ code: "42703", message: "column resort_openings.verified_open does not exist" }, 400);
       if (url.includes("/resort_openings?")) {
         assert.ok(url.includes(`confirmed_open=eq.${today}`), "probes today's confirmed openings only");
@@ -401,7 +401,7 @@ test("opening day: a season the lift feed already started, or an opening email e
       if (url.includes("/alert_destinations")) return new Response("[]");
       const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
       if (url.includes("/snow_reports?")) return json([{ updated_at: new Date().toISOString() }]);
-      // Before migration 038: the verified_open probe is a missing column, so the cron falls back to confirmed_open.
+      // Before migration 046: the verified_open probe is a missing column, so the cron falls back to confirmed_open.
       if (url.includes("/resort_openings?") && url.includes("verified_open=eq.")) return json({ code: "42703", message: "column resort_openings.verified_open does not exist" }, 400);
       if (url.includes("/resort_openings?")) {
         assert.ok(url.includes("feed_open"), "reads feed_open with the confirmed date");
@@ -440,7 +440,7 @@ test("opening day: a season the lift feed already started, or an opening email e
   }
 });
 
-test("opening day, migration 038: only a resort verified today is mailed; a confirmed date alone mails nobody", async () => {
+test("opening day, migration 046: only a resort verified today is mailed; a confirmed date alone mails nobody", async () => {
   const restoreEnv = withTriggerEnv();
   const originalFetch = globalThis.fetch;
   const { GET } = await import("../../app/api/alerts/trigger/route");
@@ -455,10 +455,10 @@ test("opening day, migration 038: only a resort verified today is mailed; a conf
       const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
       if (url.includes("/snow_reports?")) return json([{ updated_at: new Date().toISOString() }]);
       if (url.includes("/resort_openings?")) {
-        // 038 exists: the cron asks for today's VERIFIED openings, never for confirmed dates.
+        // 046 exists: the cron asks for today's VERIFIED openings, never for confirmed dates.
         assert.ok(url.includes(`verified_open=eq.${today}`), "probes today's verified openings");
         assert.ok(!url.includes("confirmed_open"), "a confirmed date is not a reason to mail");
-        // Only a first day the feed or a person saw that day: never migration 038's backfill or an open-by day.
+        // Only a first day the feed or a person saw that day: never migration 046's backfill or an open-by day.
         assert.ok(url.includes("verified_open_basis=eq.first_day"), "asks for first days only");
         assert.ok(url.includes("verified_open_source=in.(operator_feed,day_of_check)"), "never a backfilled day");
         // Whitewater on Dec 4 (confirmed date reached, opening postponed) has
@@ -609,7 +609,7 @@ test("opening day: a failed dedupe read sends nothing rather than risk a second 
       if (url.includes("/alert_destinations")) return new Response("[]");
       const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
       if (url.includes("/snow_reports?")) return json([{ updated_at: new Date().toISOString() }]);
-      // Before migration 038: the verified_open probe is a missing column, so the cron falls back to confirmed_open.
+      // Before migration 046: the verified_open probe is a missing column, so the cron falls back to confirmed_open.
       if (url.includes("/resort_openings?") && url.includes("verified_open=eq.")) return json({ code: "42703", message: "column resort_openings.verified_open does not exist" }, 400);
       if (url.includes("/resort_openings?")) return json([{ resort_id: "r-mammoth", resorts: { name: "Mammoth Mountain", slug: "mammoth" } }]);
       if (url.includes("/alert_preferences?") && url.includes("opening_day=is.true")) {

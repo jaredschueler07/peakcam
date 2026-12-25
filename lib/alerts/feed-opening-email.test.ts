@@ -123,7 +123,7 @@ test("the route's query window holds every resort's local today", () => {
   assert.deepEqual(feedOpeningQueryDays(new Date("2026-11-26T03:00:00Z")), { from: "2026-11-25", to: "2026-11-27" });
 });
 
-// ── Migration 038: verified openings ────────────────────────────────────────
+// ── Migration 046: verified openings ────────────────────────────────────────
 
 const vrow = (verified_open: string | null, over: Record<string, unknown> = {}) => ({
   resort_id: "r-big-sky",
@@ -143,7 +143,7 @@ test("verified: only the verified day, at the resort, before the lifts close, is
     [vrow(NOV26), mt("16:30", NOV26), /after the lift day/],
     [vrow(NOV26, { season: "2025-26" }), mt("09:10", NOV26), /season/],
     [vrow(NOV26, { resorts: { ...BIG_SKY, lat: -45 } }), mt("09:10", NOV26), /southern/],
-    // Nothing retroactive: migration 038's backfill and an open-by day never mail, even dated today.
+    // Nothing retroactive: migration 046's backfill and an open-by day never mail, even dated today.
     [vrow(NOV26, { verified_open_source: "backfill" }), mt("09:10", NOV26), /came from backfill/],
     [vrow(NOV26, { verified_open_basis: "open_by" }), mt("09:10", NOV26), /open-by day/],
     [vrow(NOV26, { verified_open_basis: null, verified_open_source: null }), mt("09:10", NOV26), /missing its basis/],
@@ -155,11 +155,11 @@ test("verified: only the verified day, at the resort, before the lifts close, is
   }
 });
 
-test("verified: once 038 is applied, a confirmed date reaching today mails nobody from the cron", () => {
+test("verified: once 046 is applied, a confirmed date reaching today mails nobody from the cron", () => {
   const rows = [
     { resort_id: "postponed", feed_open: null, verified_open: null }, // Whitewater / Revelstoke on Dec 4–5
     { resort_id: "verified-today", feed_open: null, verified_open: NOV26 }, // mailed by the feed-openings route, not here
-    { resort_id: "pre-038", feed_open: null },
+    { resort_id: "pre-046", feed_open: null },
   ];
-  assert.deepEqual(cronOpeningsToMail(rows, NOV26).map((r) => r.resort_id), ["pre-038"]);
+  assert.deepEqual(cronOpeningsToMail(rows, NOV26).map((r) => r.resort_id), ["pre-046"]);
 });

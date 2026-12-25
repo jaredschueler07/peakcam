@@ -280,14 +280,14 @@ async function runOpeningDayAlerts(today: string, budget: MailBudget): Promise<O
     //    feed_open (migration 037) is read so a season the lift feed already
     //    started is not announced again; before 037 is applied the select
     //    falls back to the old columns.
-    //    Once migration 038 exists, the day that counts is verified_open:
+    //    Once migration 046 exists, the day that counts is verified_open:
     //    a resort whose first public lift day was verified today (by the lift
     //    feed, a day-of check or the openings seed) is mailed, and a confirmed
     //    date alone mails nobody. The feed-openings route mails the same rows
     //    later in the day; the season-wide log keeps it to one email.
     let verifiedMode = true;
     //    Only a first day seen that day by the feed or a person is mailed
-    //    (MAILABLE_VERIFIED_FILTER): migration 038's backfill and an
+    //    (MAILABLE_VERIFIED_FILTER): migration 046's backfill and an
     //    open-by day never are, so nothing goes out retroactively.
     let openingsResp = await serviceFetch(
       `/resort_openings?verified_open=eq.${today}${MAILABLE_VERIFIED_FILTER}` +

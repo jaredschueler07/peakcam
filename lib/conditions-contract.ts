@@ -301,7 +301,7 @@ export const PRE_SEASON_IMPLAUSIBLE_OPEN_SHARE = 0.8;
  * Exported for lib/hub-lifts.ts, so a hub row cannot show an Open chip the resort page refuses.
  */
 export function implausiblePreSeasonOpen(day: OperatorDay, opening: ResortOpening | null, openingState: ReturnType<typeof openingStatus>, localDate: string): boolean {
-  // "confirmed" is a confirmed date still ahead; after migration 038 it can also be a passed date
+  // "confirmed" is a confirmed date still ahead; after migration 046 it can also be a passed date
   // public skiing has not been verified on, which is not "ahead".
   const ahead =
     (openingState === "confirmed" && opening?.confirmed_open != null && opening.confirmed_open > localDate) ||
@@ -311,13 +311,13 @@ export function implausiblePreSeasonOpen(day: OperatorDay, opening: ResortOpenin
   return total > 0 && day.liftsOpen / total >= PRE_SEASON_IMPLAUSIBLE_OPEN_SHARE;
 }
 
-/** Migration 038: the row carries verified_open (null or a day), so only a verified public opening starts the season. */
+/** Migration 046: the row carries verified_open (null or a day), so only a verified public opening starts the season. */
 function verifiedMode(opening: ResortOpening | null): boolean {
   return opening != null && opening.verified_open !== undefined;
 }
 
 /**
- * Migration 038: lifts running today read as a passholder, early-access or
+ * Migration 046: lifts running today read as a passholder, early-access or
  * staff day, not public skiing, because a confirmed public opening date is
  * still ahead and the season has not been verified. Exported for
  * lib/hub-lifts.ts, so a hub row cannot show an Open chip the resort page refuses.
@@ -464,9 +464,9 @@ export function deriveStatus(input: StatusInput): StatusResult {
  * What a season status rests on:
  *   operator_feed   today's lift feed alone: the dates on file do not say the season has started (none on file,
  *                   an opening still ahead, a projection that passed unconfirmed, or a closing date behind)
- *   verified_open   the day public skiing was verified (`resort_openings.verified_open`, migration 038)
+ *   verified_open   the day public skiing was verified (`resort_openings.verified_open`, migration 046)
  *   feed_open       a sustained lift day the feed showed earlier this season (`resort_openings.feed_open`)
- *   confirmed_date  the resort's confirmed opening date (passed: open; ahead: closed; after migration 038,
+ *   confirmed_date  the resort's confirmed opening date (passed: open; ahead: closed; after migration 046,
  *                   passed but not verified: unknown, with `openingUnverified`)
  *   closing_date    a published closing date (Southern rows in season: open; passed: closed)
  *   projected_date  only a projection is on file (ahead or passed), so the season is unknown
@@ -483,11 +483,11 @@ export interface SeasonState {
   basis: SeasonBasis;
   /** The day the season started (the earlier of the confirmed date and the stored feed opening), when the dates say it has; null when only today's feed says open. */
   openedOn: string | null;
-  /** Migration 038: the season was verified open by this day but its first day is not known; openedOn is then null. */
+  /** Migration 046: the season was verified open by this day but its first day is not known; openedOn is then null. */
   openedBy: string | null;
   /** True when the only date on file is a projection that has passed without confirmation. */
   projectionPassed: boolean;
-  /** Migration 038: true when a confirmed opening date has passed but public skiing has not been verified. */
+  /** Migration 046: true when a confirmed opening date has passed but public skiing has not been verified. */
   openingUnverified: boolean;
   result: StatusResult;
 }
@@ -947,9 +947,9 @@ export function projectionPassed(contract: ProjectionInput, localDate: string): 
 }
 
 /**
- * Migration 038: a resort-confirmed opening date has arrived (or passed) but
+ * Migration 046: a resort-confirmed opening date has arrived (or passed) but
  * public skiing has not been verified, so the status is UNKNOWN with an
- * operator-sourced date on or behind today. Before 038 a passed confirmed date
+ * operator-sourced date on or behind today. Before 046 a passed confirmed date
  * always read OPEN, so this is never true there. The chip reads "Opening
  * unconfirmed" as for a passed projection.
  */

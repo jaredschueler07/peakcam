@@ -129,7 +129,7 @@ function whenOpenQuestion(resort: ResortWithData, opening: ResortOpening | null 
   const today = resortLocalDay(resort, now);
   const season = seasonLabelFor(opening);
   const question = `When does ${resort.name} open for the ${season} season?`;
-  // Migration 038: the season starts on the day public skiing was verified, and a date alone never opens it.
+  // Migration 046: the season starts on the day public skiing was verified, and a date alone never opens it.
   if (opening.verified_open !== undefined && (opening.verified_open || opening.confirmed_open || opening.projected_open)) {
     return verifiedWhenOpen(resort, opening, today, season, question);
   }

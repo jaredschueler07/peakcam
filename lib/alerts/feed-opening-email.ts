@@ -26,7 +26,7 @@
 //   4. Nothing a glitch can reach: feed_open is written only by the detector,
 //      which refuses the Beaver Creek pattern, and only once per row.
 //
-// MIGRATION 038 (verified openings). Once resort_openings carries
+// MIGRATION 046 (verified openings). Once resort_openings carries
 // `verified_open`, an opening-day email goes on that day only: the day the
 // feed (or a person) verified public skiing (lib/feed-opening.ts
 // detectVerifiedOpening). Only a 'first_day' seen that day by the feed or a
@@ -86,16 +86,16 @@ export interface VerifiedOpeningMailRow {
   resort_id: string;
   season: string;
   verified_open: string | null;
-  /** 'first_day' or 'open_by' (migration 038). Only a first day is mailed. */
+  /** 'first_day' or 'open_by' (migration 046). Only a first day is mailed. */
   verified_open_basis?: string | null;
-  /** 'operator_feed', 'day_of_check' or 'backfill' (migration 038). A backfilled day is never mailed. */
+  /** 'operator_feed', 'day_of_check' or 'backfill' (migration 046). A backfilled day is never mailed. */
   verified_open_source?: string | null;
   resorts: FeedOpeningMailResort | null;
 }
 
 
 /**
- * Migration 038: whether this row's verified public opening may be mailed at
+ * Migration 046: whether this row's verified public opening may be mailed at
  * `now`. Only on the verified day itself, at the resort, before the lift day
  * ends. Every "no" says why, for the run summary.
  */
@@ -127,7 +127,7 @@ export function feedOpeningsToMail<R extends FeedOpeningMailRow>(rows: readonly 
  * so an "opens today" email on the later confirmed date would be wrong (and
  * if the feed day was mailed, a second one).
  *
- * Once migration 038 is applied (the rows carry `verified_open`, null or a
+ * Once migration 046 is applied (the rows carry `verified_open`, null or a
  * day), none: a confirmed date reaching today is an announcement, not public
  * skiing, and only the verified day is mailed (app/api/alerts/feed-openings).
  */

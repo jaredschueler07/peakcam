@@ -51,7 +51,7 @@ interface FakeDb {
   deletes: number;
   /** Force the next claim insert for this pair to lose, as if a concurrent call won it. */
   raceFor?: string;
-  /** Migration 038 applied: resort_openings has verified_open. Without it, a verified_open query is a 400. */
+  /** Migration 046 applied: resort_openings has verified_open. Without it, a verified_open query is a 400. */
   verified?: boolean;
   /** Which opening columns were queried, in order. */
   queried?: string[];
@@ -71,7 +71,7 @@ function fakeDb(db: FakeDb): typeof fetch {
         return json(db.openings);
       }
       (db.queried ??= []).push("feed_open");
-      assert.ok(!db.verified, "with migration 038 applied, feed_open is never the mail source");
+      assert.ok(!db.verified, "with migration 046 applied, feed_open is never the mail source");
       assert.ok(url.includes("feed_open=gte.2026-11-25") && url.includes("feed_open=lte.2026-11-27"), url);
       return json(db.openings);
     }
@@ -256,7 +256,7 @@ test("feed openings: a failed dedupe read sends nothing", async (t) => {
   assert.equal(db.posts, 0);
 });
 
-// ── Migration 038: only a verified public opening is mailed ─────────────────
+// ── Migration 046: only a verified public opening is mailed ─────────────────
 
 test("verified openings: only the verified day mails; a confirmed date, a projection or a feed day alone mails nobody", async (t) => {
   const POST = await setup(t);
@@ -293,7 +293,7 @@ test("verified openings: only the verified day mails; a confirmed date, a projec
   assert.deepEqual(sent2, []);
   assert.equal(db.posts, 2, "only the first run's two claims were ever written");
 
-  // Migration 038's backfill and an open-by day, even dated today: nobody.
+  // Migration 046's backfill and an open-by day, even dated today: nobody.
   const sent3 = captureMail();
   db.log = [];
   db.openings = [
@@ -308,7 +308,7 @@ test("verified openings: only the verified day mails; a confirmed date, a projec
   assert.equal(db.posts, 2);
 });
 
-test("verified openings: before migration 038 the route falls back to the feed_open path", async (t) => {
+test("verified openings: before migration 046 the route falls back to the feed_open path", async (t) => {
   const POST = await setup(t);
   const sent = captureMail();
   const db: FakeDb = {

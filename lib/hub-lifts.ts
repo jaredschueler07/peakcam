@@ -82,7 +82,7 @@ export function hubLiftsFromRow(
     const localDate = localDay(now, timeZone);
     const state = openingStatus(opening, localDate);
     if (implausiblePreSeasonOpen(day, opening, state, localDate)) return null;
-    // A passholder or early-access day before the confirmed public opening (migration 038): no Open chip.
+    // A passholder or early-access day before the confirmed public opening (migration 046): no Open chip.
     if (beforePublicOpening(opening, state, localDate)) return null;
   }
   return { state: day.state, open: day.liftsOpen, total: day.liftsTotal, scheduled: day.liftsScheduled, observedAt: day.observedAt, current: day.current, carried: day.carried };

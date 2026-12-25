@@ -1,4 +1,4 @@
--- Read-only: run just before applying 038. Every listed row must show matched = listed.
+-- Read-only: run just before applying 046. Every listed row must show matched = listed.
 with v(slug, cls, confirmed, feed) as (values
   ('alta', 'day_of_record/first_day', date '2026-11-25', null::date),
   ('alyeska', 'day_of_record/first_day', date '2026-11-28', null::date),

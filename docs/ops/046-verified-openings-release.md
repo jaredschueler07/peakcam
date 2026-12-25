@@ -1,8 +1,8 @@
-# Releasing verified openings (PR #191, migration 038)
+# Releasing verified openings (PR #191, migration 046)
 
 Status: **in review, not applied.** Nothing in this PR has been run against production.
 
-Three things change together: the database (migration 038 and its backfill), the site (Vercel, from `main`) and the
+Three things change together: the database (migration 046 and its backfill), the site (Vercel, from `main`) and the
 Mac mini (scripts/operator-sync.ts and scripts/seed-resort-openings.mjs). Each part tolerates the others being on the old
 version, so no step breaks the site, but the feature only works once all three are on the new version.
 
@@ -19,11 +19,11 @@ version, so no step breaks the site, but the feature only works once all three a
 
 ## Release order
 
-1. **Same day, before applying:** run `docs/ops/038-precheck.sql` read-only in the Supabase SQL editor. Every class
+1. **Same day, before applying:** run `docs/ops/046-precheck.sql` read-only in the Supabase SQL editor. Every class
    must show `matched = listed` and `changed_since` empty. If not, a row moved since 2026-12-15 15:41 UTC (for example
    an openings-audit edit): rebuild the backfill list (`replay/backfill.mjs`, `replay/gen-sql.mjs`) and re-review it.
    Applying anyway is safe: the migration aborts and rolls back, naming the rows.
-2. **Apply migration 038** (one transaction). It adds four columns and three constraints, backfills 61 rows with
+2. **Apply migration 046** (one transaction). It adds four columns and three constraints, backfills 61 rows with
    `verified_open_source = 'backfill'`, then checks that every listed row got its day and that no 2026-27 date on file
    before Dec 15 was left without one (outside the explicit unverified list, empty today). Any failed check rolls the
    whole migration back.
@@ -51,7 +51,7 @@ A person records the day-of check: put the day in the CSV's `verified_open` colu
 ## Rollback
 
 1. Put the site and the Mac mini back on code from before #191 (revert the merge; update the Mini).
-2. Run `docs/ops/038-verified-openings-rollback.sql`. It drops the constraints and the four columns, backfill
+2. Run `docs/ops/046-verified-openings-rollback.sql`. It drops the constraints and the four columns, backfill
    included, and leaves projected, confirmed, feed and closing dates untouched. It is idempotent.
 
 Rolling back the database while new code still runs is also safe (the code falls back on the 400), but do it in the

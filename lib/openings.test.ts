@@ -365,7 +365,7 @@ test("data/resort-openings.csv only names real resorts and well-formed, sourced 
   const openings = readCsv("../data/resort-openings.csv");
   const bySlug = new Map(resorts.map((r) => [r.slug, r]));
 
-  // An eighth column, verified_open (migration 038), is optional.
+  // An eighth column, verified_open (migration 046), is optional.
   const columns = Object.keys(openings[0]);
   assert.deepEqual(
     columns.slice(0, 7),
