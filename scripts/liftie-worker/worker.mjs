@@ -24,7 +24,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { classifyResponse, cleanLifts, futureOpening, isSafeResortId, requestPlan, robotsDecision } from "./core.mjs";
+import { classifyResponse, cleanLifts, futureOpening, isSafeResortId, MAX_REDIRECTS, requestPlan, robotsDecision, sameSiteRedirect } from "./core.mjs";
 import { loadLiftie } from "./parse.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -59,8 +59,25 @@ function saveRobotsCache(file, cache) {
   }
 }
 
-async function fetchText(url, init, timeoutMs) {
-  const res = await fetch(url, { ...init, redirect: "error", signal: AbortSignal.timeout(timeoutMs) });
+/**
+ * One request under one deadline. Redirects are followed by hand, for GET only,
+ * and only within the operator's site (sameSiteRedirect). `allowHop` can veto a
+ * target before it is requested, so a page never moves past robots.txt.
+ */
+async function fetchText(url, init, timeoutMs, allowHop = async () => {}) {
+  const signal = AbortSignal.timeout(timeoutMs);
+  let res;
+  let current = url;
+  for (let hop = 0; ; hop++) {
+    res = await fetch(current, { ...init, redirect: "manual", signal });
+    if (![301, 302, 303, 307, 308].includes(res.status)) break;
+    const location = res.headers.get("location");
+    await res.body?.cancel();
+    const next = init.method === "POST" || hop >= MAX_REDIRECTS ? null : sameSiteRedirect(current, location);
+    if (!next) throw new Error(`Redirect blocked (HTTP ${res.status} from ${new URL(current).host})`);
+    await allowHop(next);
+    current = next.href;
+  }
   const chunks = [];
   let bytes = 0;
   for await (const chunk of res.body ?? []) {
@@ -89,7 +106,15 @@ async function robotsFor(origin, job, cache) {
 }
 
 /** One GET/POST of the operator's page; a single retry on a network error or a 5xx. */
-async function fetchOperator(plan, job) {
+async function fetchOperator(plan, job, cache) {
+  let refused = null;
+  const allowHop = async (next) => {
+    const robots = await robotsFor(next.origin, job, cache);
+    const decision = robotsDecision(robots.status, robots.body, job.userAgent, `${next.pathname}${next.search}`);
+    if (decision.allowed) return;
+    refused = { reason: robots.status == null ? "network" : "robots", status: robots.status, detail: `${decision.basis} (redirected to ${next.origin}${next.pathname})` };
+    throw new Error(refused.detail);
+  };
   const init = { method: plan.method, headers: { "User-Agent": job.userAgent, Accept: plan.accept } };
   if (plan.body) {
     init.body = plan.body;
@@ -99,13 +124,14 @@ async function fetchOperator(plan, job) {
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt) await sleep(1_000);
     try {
-      const res = await fetchText(plan.url, init, job.timeoutMs);
+      const res = await fetchText(plan.url, init, job.timeoutMs, allowHop);
       if (res.status >= 500 && attempt === 0) {
         last = { res };
         continue;
       }
       return { res };
     } catch (err) {
+      if (refused) return { refused };
       const cause = err instanceof Error && err.cause instanceof Error ? `: ${err.cause.message}` : "";
       last = { error: `${err instanceof Error ? err.message : String(err)}${cause}` };
     }
@@ -132,7 +158,8 @@ async function handle(id, job, liftie, cache) {
   const decision = robotsDecision(robots.status, robots.body, job.userAgent, `${target.pathname}${target.search}`);
   if (!decision.allowed) return { id, ok: false, reason: "robots", status: robots.status, detail: `${decision.basis} (${target.origin}${target.pathname})` };
 
-  const fetched = await fetchOperator(plan, job);
+  const fetched = await fetchOperator(plan, job, cache);
+  if (fetched?.refused) return { id, ok: false, ...fetched.refused };
   if (!fetched || fetched.error) return { id, ok: false, reason: "network", status: null, detail: fetched?.error ?? "no response" };
   const { res } = fetched;
   const refused = classifyResponse(res.status, res.headers, res.text.slice(0, 20_000), plan.ignoreErrors);
