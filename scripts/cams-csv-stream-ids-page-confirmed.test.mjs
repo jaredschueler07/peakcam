@@ -41,7 +41,8 @@ const RESTORED = [
   ["fernie", "Lizard Cam", "JFTcqJhhNJM", "KAMmoKIweUM"],
   ["nakiska", "Big Bear", "2mWC52PaK8k", "t_Q_rt8Rpsg"],
   ["donner-ski-ranch", "Deck Cam", "mkJEeiPqZfY", "ArDIIhAHwWE"],
-  ["cranmore", "Meister Cam (Mount Washington Observatory)", "j80QDMVrWXQ", "TMwZInXDfvI"],
+  // Dec 26: rotated again; the observatory page embeds this id and it was live on the Studio check.
+  ["cranmore", "Meister Cam (Mount Washington Observatory)", "bt-MB6GF7e8", "j80QDMVrWXQ"],
   ["el-colorado", "Parador Pista", "FWidaf7LWPY", "r3vGVM_gW64"],
   ["volcan-osorno", "Camara VO - Cono VO", "ZnY8VXENFDc", "2uBn7TRSYjI"],
   ["volcan-osorno", "Camara VO - Zona Boleterias", "2bammq8s89w", "BhJ-RasFPTM"],

@@ -435,7 +435,7 @@ bogus-basin,"Snow Marker (6,230 ft)",,youtube,,g714uvR8Rjg,true
 bogus-basin,J.R. Simplot Base Area Live Camera,,youtube,,_wkw4iZ5x1c,true
 bogus-basin,Parking Lot #1,,youtube,,uxy-00OXo2Y,true
 granby-ranch,Granby Base Cam,,iframe,https://player.brownrice.com/embed/granby2,,true
-cranmore,Meister Cam (Mount Washington Observatory),,youtube,https://www.youtube.com/embed/j80QDMVrWXQ,j80QDMVrWXQ,true
+cranmore,Meister Cam (Mount Washington Observatory),,youtube,https://www.youtube.com/embed/bt-MB6GF7e8,bt-MB6GF7e8,true
 la-parva,Escuela de Ski,,youtube,,LYq7Zt-O81Y,true
 la-parva,Sector 3100,,youtube,,4SjBn7MXbaQ,true
 la-parva,Placa Comercial,,youtube,,rV6JR-lvNQk,true
@@ -1029,7 +1029,7 @@ big-white,Tube Park,5470,image,https://www.bigwhite.com/sites/default/files/tube
 calabogie-peaks,Mountain View Cam,,youtube,https://www.youtube.com/embed/eERczQdXbaM,eERczQdXbaM,true,,Calabogie Peaks Resort,
 calabogie-peaks,Calabogie Peaks Resort Cam,,youtube,https://www.youtube.com/embed/ze5KdRCa8yY,ze5KdRCa8yY,true,,Calabogie Peaks Resort,
 magic-mountain,Magic Mountain Live Webcam,,youtube,https://www.youtube.com/embed/1oIZzUYaA8I,1oIZzUYaA8I,true,,Magic Mountain Ski Area,
-nordic-valley,Nordic Valley Webcam,,youtube,https://www.youtube.com/embed/lmJzKC4KT6Y,lmJzKC4KT6Y,true,,Nordic Valley Resort,
+nordic-valley,Nordic Valley Webcam,,youtube,https://www.youtube.com/embed/Pkcqc6t4Tmg,Pkcqc6t4Tmg,true,,Nordic Valley Resort,
 schuss-mountain,Yellow Lift,,youtube,https://www.youtube.com/embed/rn0Am8wAqow,rn0Am8wAqow,true,,Shanty Creek Resort,
 schuss-mountain,Purple Lift Top,,youtube,https://www.youtube.com/embed/xvhQshzpcM8,xvhQshzpcM8,true,,Shanty Creek Resort,
 sunrise-park,Sunrise Peak Live,10700,iframe,https://camstreamer.com/embed/R71P21FF2bgBuDND103MQxOHShh6dAEZtC5hDAWA,,true,summit,Sunrise Park Resort,
@@ -1046,3 +1046,23 @@ manning-park,Manning Park Resort Lodge,,iframe,https://g1.ipcamlive.com/player/p
 sugar-bowl,Mid Mountain,,youtube,https://www.youtube.com/embed/tZMqu7F_tiE,tZMqu7F_tiE,true,,Sugar Bowl Resort,
 sugar-bowl,Powder Cam (snow stake),,youtube,https://www.youtube.com/embed/nyjDVHHxIhk,nyjDVHHxIhk,true,,Sugar Bowl Resort,
 sugar-bowl,Mt. Disney,,youtube,https://www.youtube.com/embed/ArZ4aTj0aew,ArZ4aTj0aew,true,,Sugar Bowl Resort,
+afton-alps,Nancy's Nursery,,iframe,https://player.brownrice.com/embed/aftonaframe,,true,,Afton Alps (Vail Resorts),https://www.epicpass.com/policies.aspx
+afton-alps,Landing Zone Terrain Park,,iframe,https://player.brownrice.com/embed/aftonterrain,,true,,Afton Alps (Vail Resorts),https://www.epicpass.com/policies.aspx
+afton-alps,Highlands Chalet,,iframe,https://player.brownrice.com/embed/aftonhighlandschalet,,true,base,Afton Alps (Vail Resorts),https://www.epicpass.com/policies.aspx
+big-boulder,Discovery,,iframe,https://player.brownrice.com/embed/bigboulderlpark,,true,,Big Boulder (Vail Resorts),https://www.epicpass.com/policies.aspx
+big-boulder,Tannenbaum,,iframe,https://player.brownrice.com/embed/bigboulder1,,true,,Big Boulder (Vail Resorts),https://www.epicpass.com/policies.aspx
+boston-mills,Boston Mills Buttermilk,,iframe,https://player.brownrice.com/embed/bostonmills1,,true,,Boston Mills Brandywine (Vail Resorts),https://www.epicpass.com/policies.aspx
+boston-mills,Boston Mills North Side,,iframe,https://player.brownrice.com/embed/bostonmills2,,true,,Boston Mills Brandywine (Vail Resorts),https://www.epicpass.com/policies.aspx
+boston-mills,Brandywine Terrain Park,,iframe,https://player.brownrice.com/embed/brandywine2,,true,,Boston Mills Brandywine (Vail Resorts),https://www.epicpass.com/policies.aspx
+hidden-valley,Main Lodge,,iframe,https://player.brownrice.com/embed/hiddenvalleymobase,,true,base,Hidden Valley (Vail Resorts),https://www.epicpass.com/policies.aspx
+jack-frost,Discovery,,iframe,https://player.brownrice.com/embed/jackfrost2,,true,,Jack Frost (Vail Resorts),https://www.epicpass.com/policies.aspx
+laurel-mountain,Laurel Main Lodge,,iframe,https://player.brownrice.com/embed/laurelmainlodge,,true,base,Laurel Mountain (Vail Resorts),https://www.epicpass.com/policies.aspx
+mad-river-mountain,Main Lodge,,iframe,https://player.brownrice.com/embed/madriver2,,true,base,Mad River Mountain (Vail Resorts),https://www.epicpass.com/policies.aspx
+mt-brighton,Lodge,,iframe,https://player.brownrice.com/embed/brightonlodge,,true,base,Mt. Brighton (Vail Resorts),https://www.epicpass.com/policies.aspx
+mt-brighton,Terrain Park,,iframe,https://player.brownrice.com/embed/brightonpark,,true,,Mt. Brighton (Vail Resorts),https://www.epicpass.com/policies.aspx
+wilmot-mountain,Walt's,,iframe,https://player.brownrice.com/embed/wilmotwalts,,true,base,Wilmot Mountain (Vail Resorts),https://www.epicpass.com/policies.aspx
+snowriver,Jackson Creek Summit,,iframe,https://g1.ipcamlive.com/player/player.php?alias=jacksoncreeksummit,,true,summit,Snowriver Mountain Resort,
+snowriver,Black River Basin Top,,iframe,https://g1.ipcamlive.com/player/player.php?alias=brbtop,,true,summit,Snowriver Mountain Resort,
+quechee,Ski Quechee Live Feed,,youtube,https://www.youtube.com/embed/_sqmJgM7X3c,_sqmJgM7X3c,true,,Quechee Club,
+bretton-woods,Presidential Range,,link,https://share.earthcam.net/public/tJ90CoLmq7TzrY396Yd88OU2Ku2wsJIhhIYM-honxgs/bretton_woods,,true,,Bretton Woods Mountain Resort,
+bretton-woods,Base Lodge,,link,https://share.earthcam.net/public/tJ90CoLmq7TzrY396Yd88MlGBqOqJTN_pjTjufj7dk4/base_lodge,,true,base,Bretton Woods Mountain Resort,
