@@ -111,7 +111,22 @@ test('account deletion needs a separate review and confirmation and restores its
   await page.getByRole('button', { name: 'Request deletion', exact: true }).click();
   const receipt = page.getByText(/Request received on/);
   await expect(receipt).toBeVisible();
-  await page.reload();
+  // A tap on the server HTML used to be lost on a slow reload. Hold the
+  // browser's scripts until we have checked the actual server-rendered button.
+  let resume!: () => void;
+  const scripts = new Promise<void>(resolve => { resume = resolve; });
+  await page.route('**/_next/static/chunks/**', async route => {
+    if (route.request().resourceType() === 'script') await scripts;
+    await route.continue();
+  });
+  try {
+    await page.reload({ waitUntil: 'commit' });
+    await expect(review).toBeVisible();
+    await expect(review).toBeDisabled();
+  } finally {
+    resume();
+  }
+  await expect(review).toBeEnabled();
   await review.click();
   await expect(receipt).toBeVisible();
   expect(submissions).toBe(1);

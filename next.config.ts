@@ -288,6 +288,14 @@ const nextConfig: NextConfig = {
         destination: "https://www.peakcam.io/:path*",
         permanent: true,
       },
+      // Preserve the apex redirect here once the host-wide redirect is removed.
+      // App link verification requires a direct response on each associated host.
+      {
+        source: "/:path((?!\\.well-known/(?:apple-app-site-association|assetlinks\\.json)$).*)",
+        has: [{ type: "host", value: "peakcam\\.io" }],
+        destination: "https://www.peakcam.io/:path*",
+        permanent: false,
+      },
       // /connect was the setup page for the public MCP server, retired
       // 2026-11-21. Old links land on the homepage instead of a 404.
       { source: "/connect", destination: "/", permanent: true },

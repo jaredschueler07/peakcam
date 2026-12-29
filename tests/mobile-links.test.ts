@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { unstable_getResponseFromNextConfig } from "next/experimental/testing/server";
+import nextConfig from "../next.config";
 import { appleResponse, androidResponse } from "../app/.well-known/mobile-links";
 
 const prefix = "XZ12345678";
@@ -57,6 +59,29 @@ test("Apple accepts the provisioned app, scopes signup and excludes API, deletio
     for (const parent of ["resorts", "passes", "ski-cams", "snow-report"]) {
       const blocked = rules.findIndex(rule => rule["/"] === "/" + parent + "/*/*" && rule.exclude);
       assert.ok(blocked >= 0 && blocked < rules.findIndex(rule => rule["/"] === "/" + parent + "/?*"));
+    }
+  }
+});
+
+test("the apex redirects to www except for the two platform association files", async () => {
+  const request = (host: string, path: string) => unstable_getResponseFromNextConfig({
+    url: "https://" + host + path, headers: { host }, nextConfig,
+  });
+  for (const path of [
+    "/", "/resorts/alta/webcams", "/account/delete", "/api/mobile/conditions?resort_id=one",
+    "/.well-known/assetlinks.json.backup", "/.well-known/apple-app-site-association/extra",
+    "/.well-known/api-catalog", "/auth/callback?type=signup&token_hash=test",
+  ]) {
+    const response = await request("peakcam.io", path);
+    assert.equal(response.status, 307, path);
+    assert.equal(response.headers.get("location"), "https://www.peakcam.io" + path);
+  }
+  for (const host of [...hosts, "preview.vercel.app", "peakcamXio", "other.peakcam.io"]) {
+    for (const path of ["/.well-known/apple-app-site-association", "/.well-known/assetlinks.json"]) {
+      assert.equal((await request(host, path)).headers.get("location"), null, host + path);
+    }
+    if (host !== "peakcam.io") {
+      assert.equal((await request(host, "/resorts/alta")).headers.get("location"), null);
     }
   }
 });

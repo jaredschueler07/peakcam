@@ -17,7 +17,13 @@ The two dynamic endpoints are disabled by default. On both `www.peakcam.io` and 
 | `apple-app-site-association` | `PEAKCAM_APPLE_APP_ID_PREFIX` | The ten-character prefix from the profile for `io.peakcam.app`. It can differ from the Team ID. |
 | `assetlinks.json` | `PEAKCAM_PLAY_APP_SIGNING_SHA256` | Colon-separated Play app-signing SHA-256 certificate fingerprints, separated by commas during rotation. Exclude debug and upload keys. |
 
-Before release, check that the two URLs on each origin serve JSON directly with HTTP 200. A domain-level redirect from the apex would need a hosting change before verification. Only the canonical host associates the iOS signup callback with a nonempty token hash. Check [Apple's associated domain setup](https://developer.apple.com/documentation/xcode/supporting-associated-domains) and [Android's asset links requirements](https://developer.android.com/training/app-links/configure-assetlinks) on signed devices. Test a resort detail and a signup link, then verify that the account deletion instructions remain in the browser.
+The current Vercel project redirects all of `peakcam.io` to `www.peakcam.io` before the app can serve these files. The Next.js rule preserves that 307 for ordinary apex paths and leaves the two association files on the requested host.
+
+1. Confirm both public signing values. After deployment approval, release the handlers and redirect rule together. Keep the domain redirect in place until the canonical files are correct.
+2. With separate production approval, keep the apex connected to the project and remove its host-wide redirect. Leave DNS and the canonical domain alone. Check the homepage, a resort, a callback with synthetic query parameters and an unrelated well-known path for a 307 to the same path on `www`.
+3. Check that both files on both origins return the expected JSON with a direct HTTP 200. If ordinary paths stop redirecting, restore the Vercel domain redirect and defer apex verification.
+
+Only the canonical host associates the iOS signup callback with a nonempty token hash. Check [Apple's associated domain setup](https://developer.apple.com/documentation/xcode/supporting-associated-domains) and [Android's asset links requirements](https://developer.android.com/training/app-links/configure-assetlinks) on signed devices. Test a resort detail and a signup link, then verify that the account deletion instructions remain in the browser.
 
 ## Camera status
 

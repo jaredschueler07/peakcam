@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useHydrated } from "@/lib/use-hydrated";
 import { isRequestDate } from "./receipt";
 
 type Receipt = { days: number; stamp: string | null };
@@ -8,6 +9,7 @@ const path = "/api/account/deletion";
 const button = "min-h-12 rounded-full bg-ink px-5 py-2 font-bold text-white disabled:opacity-60";
 
 export default function DeletionForm({ accountId }: { accountId: string }) {
+  const hydrated = useHydrated();
   const [status, setStatus] = useState<Receipt | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -51,7 +53,7 @@ export default function DeletionForm({ accountId }: { accountId: string }) {
 
   const duration = status?.days === 1 ? "1 day" : status?.days + " days";
   return (
-    <div aria-live="polite" aria-busy={busy}>
+    <div aria-live="polite" aria-busy={!hydrated || busy}>
       {message && <p className="mb-4">{message}</p>}
       {status?.stamp ? (
         <p>Request received on {new Date(status.stamp).toLocaleDateString("en-US")}. Allow up to {duration} from
@@ -69,7 +71,7 @@ export default function DeletionForm({ accountId }: { accountId: string }) {
           </div>
         </>
       ) : (
-        <button type="button" disabled={busy} className={button} onClick={() => check()}>
+        <button type="button" disabled={!hydrated || busy} className={button} onClick={() => check()}>
           {busy ? "Checking…" : message ? "Check request status" : "Review deletion request"}
         </button>
       )}
