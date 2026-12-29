@@ -10,14 +10,14 @@ import { HubRatingPill } from "./HubRatingPill";
 
 interface Props {
   summary: HubSummary;
-  /** "Last sensor sync" / "Last model sync" / "Last data sync" — lib/hub-copy.ts hubSyncLabel. */
+  /** With resort reports the latest timestamp can refer to an observation, not a telemetry sync. */
   syncLabel: string;
   offSeason: boolean;
   /** lib/hubs.ts hubTopScore. Null or absent (no resort here has a usable score): the tile is "Best conditions". */
   topScore?: HubTopScore | null;
 }
 
-const stat = "rounded-[18px] border-[1.5px] border-ink bg-cream-50 px-4 py-3 shadow-stamp-sm";
+const stat = "min-w-0 rounded-[18px] border-[1.5px] border-ink bg-cream-50 px-4 py-3 shadow-stamp-sm";
 const big = "font-display text-2xl font-black leading-none text-ink";
 const resortLink = "mt-1 block truncate text-sm font-bold text-forest underline-offset-2 hover:underline";
 
@@ -26,6 +26,7 @@ function ResortStat({
   name,
   slug,
   source,
+  resortDepth,
   empty,
   showDepthOrigin = false,
 }: {
@@ -33,14 +34,15 @@ function ResortStat({
   name?: string;
   slug?: string;
   source?: HubResortStat["source"];
+  resortDepth?: HubResortStat["depth"];
   empty: string;
   showDepthOrigin?: boolean;
 }) {
-  const depth = showDepthOrigin ? depthDisplay(value, source) : null;
+  const depth = showDepthOrigin ? resortDepth ?? depthDisplay(value, source) : null;
   if ((depth ? depth.value : value) == null || !slug) return <span className="text-sm text-bark">{empty}</span>;
   return (
     <>
-      <span className={big}>{depth ? depth.formatted : `${value}″`}</span>
+      <span className={`${big} whitespace-nowrap`}>{depth ? depth.formatted : `${value}″`}</span>
       {depth ? (
         <>
           {" "}
@@ -84,6 +86,7 @@ export function HubSummaryStrip({ summary, syncLabel, offSeason, topScore = null
             name={summary.deepestBase?.name}
             slug={summary.deepestBase?.slug}
             source={summary.deepestBase?.source}
+            resortDepth={summary.deepestBase?.depth}
             empty={offSeason ? "Off-season · no base" : "No base reported"}
             showDepthOrigin
           />

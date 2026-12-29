@@ -38,7 +38,7 @@ export default async function MapPage() {
   // serving the last good page instead of caching an empty map at 200. The
   // Snow Scores fail soft: without them every verdict is the conditions rating.
   const [resorts, radarFrames, headlineScores] = await Promise.all([
-    getAllResorts(),
+    getAllResorts({ observedDates: true }),
     getRadarFrames().catch(() => []),
     loadHeadlineScores(),
   ]);

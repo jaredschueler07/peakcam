@@ -693,7 +693,7 @@ test("at 320x700 the signup CTA is in the first screen and the long intro follow
     "Colorado ski resort webcams & snow report",
   );
   const intro = page.getByText(/Every Colorado resort PeakCam tracks/);
-  await expect(intro).toContainText("Snow data refreshes every six hours.");
+  await expect(intro).toContainText("Station and model data refresh every six hours.");
 
   const account = page.getByRole("region", { name: "Your mountains. One quick morning check." });
   const cta = account.getByRole("button", { name: "Choose my mountains", exact: true });

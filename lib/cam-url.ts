@@ -4,6 +4,8 @@ import { SITE_URL } from "./site";
 import type { Cam } from "./types";
 
 const YOUTUBE_ID_RE = /^[\w-]{11}$/;
+const CAMSTREAMER_EMBED_URL_RE = /^https:\/\/camstreamer\.com\/embed\/[A-Za-z0-9]{40}$/;
+const BROWNRICE_EMBED_URL_RE = /^https:\/\/(?:player|live[1-4])\.brownrice\.com\/embed\/[A-Za-z0-9_-]{1,80}$/;
 
 /** Stable PeakCam redirect URL for a reviewed Big White rotating JPEG, else null. */
 export function bigWhiteFrameUrl(raw: string | null | undefined): string | null {
@@ -41,6 +43,16 @@ export function cameraFrameSrc(raw: string | null | undefined): string | null {
   if (!cameraOrigins.includes(url.origin)) return null;
   if (url.hostname === "www.youtube.com" && !/^\/embed\/[\w-]{11}$/.test(url.pathname)) return null;
   return href;
+}
+
+/** True only for an exact allowlisted CamStreamer embed URL with no query, hash, or credentials. */
+export function isTrustedCamStreamerEmbed(raw: string | null | undefined): boolean {
+  return !!raw && CAMSTREAMER_EMBED_URL_RE.test(raw) && cameraFrameSrc(raw) === raw;
+}
+
+/** True only for an exact allowlisted Brownrice live embed URL with no query, hash, credentials, or port. */
+export function isTrustedBrownriceEmbed(raw: string | null | undefined): boolean {
+  return !!raw && BROWNRICE_EMBED_URL_RE.test(raw) && cameraFrameSrc(raw) === raw;
 }
 
 /** Resolve safe embed/feed URL for a camera, enforcing HTTPS for iframes and valid IDs for YouTube. */

@@ -12,7 +12,8 @@ import { conditionsOutranks, headlineRating } from "@/lib/headline-rating";
 import { isOffSeason } from "@/lib/map-utils";
 import { conditionsTodayText, headlineCaption, ratingWord } from "@/lib/rating-labels";
 import { isModelEstimate } from "@/lib/snow-source";
-import { depthDisplay } from "@/lib/depth-display";
+import { useDepthTime } from "@/lib/use-depth-time";
+import { resortDepthDisplay } from "@/lib/depth-display";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import { publishablePctOfNormal } from "@/lib/resort-copy";
 import { camLive, dashboardCamBadge } from "@/lib/cam-health";
@@ -352,7 +353,8 @@ function ResortBody({
   isListView?: boolean;
 }) {
   const { resort, snow, cams, score } = resolved;
-  const depth = depthDisplay(snow?.base_depth, snow?.source);
+  const { depthNow } = useDepthTime();
+  const depth = resortDepthDisplay(snow, depthNow);
   const { ref, active, inView } = useInView("200px");
   const [failedCamIds, setFailedCamIds] = useState<Set<string>>(() => new Set());
   const [selectedIdx, setSelectedIdx] = useState(0);

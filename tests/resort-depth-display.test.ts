@@ -228,3 +228,11 @@ test("snow-report page shows valid local model hour using reportModelValidAt and
   assert.match(source, /Model valid\s*<time dateTime=\{modelValidAt\}>\{formatDateTimeInZone\(modelValidAt, conditions\.timeZone\)\}<\/time>/);
   assert.match(source, /modelValidAt \? "last checked" : "Estimate read"/);
 });
+
+test("an operator's calendar date never implies a midnight measurement", () => {
+  const depth = { ...OFFICIAL_FRESH, label: "Base (date only)", observedAt: "2026-12-29T05:00:00.000Z" };
+  const html = renderToStaticMarkup(createElement(OfficialDepthCallout, { depth, timeZone: "America/New_York" }));
+  assert.match(html, /Reported <time dateTime="2026-12-29">Dec 29, 2026<\/time>/i);
+  assert.doesNotMatch(html, /12:00|T05:00/);
+  assert.match(officialDepthAmenityFeature(depth)?.description ?? "", /reported 2026-12-29\.$/);
+});

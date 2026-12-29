@@ -1,6 +1,6 @@
 "use client";
 
-import { useForecastTime } from "@/lib/use-forecast-time";
+import { useDepthTime } from "@/lib/use-depth-time";
 import { hasFreshSnowForecast } from "@/lib/snow-forecast";
 import { useCallback, useState } from "react";
 import Link from "next/link";
@@ -14,7 +14,7 @@ import type { ResortWithData, SnowTrend, SnowOutlook } from "@/lib/types";
 import { isOffSeason, OFF_SEASON_COLOR } from "@/lib/map-utils";
 import { headlineRating, type HeadlineScoreInput } from "@/lib/headline-rating";
 import { isModelEstimate } from "@/lib/snow-source";
-import { depthDisplay } from "@/lib/depth-display";
+import { resortDepthDisplay } from "@/lib/depth-display";
 import { HeadlineBadge } from "@/components/ui/Badge";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import { publishablePctOfNormal } from "@/lib/resort-copy";
@@ -68,16 +68,18 @@ interface Props {
    * resting style in the server HTML, without JS and under Reduce Motion.
    */
   animate?: boolean;
+  /** Server render timestamp (ISO-8601) so official_depth freshness agrees between SSR and hydration. */
+  nowIso?: string;
 }
 
-export function SummitResortCard({ resort, score, favorited, onToggleFavorite, animate = true }: Props) {
+export function SummitResortCard({ resort, score, favorited, onToggleFavorite, animate = true, nowIso }: Props) {
   // Motion drives the hover lift only. `useReducedMotion()` is null/false
   // until after hydration, so nothing that decides whether the card is
   // visible may depend on it: the entrance is the CSS class below.
   const reducedMotion = useReducedMotion();
   const snow = resort.snow_report;
-  const forecastTime = useForecastTime();
-  const depth = depthDisplay(snow?.base_depth, snow?.source);
+  const { forecastTime, serverNow, depthNow } = useDepthTime(nowIso);
+  const depth = resortDepthDisplay(snow, depthNow);
   const snow24h = snow?.new_snow_24h ?? 0;
   const snow48h = snow?.new_snow_48h ?? 0;
   const trailsOpen = snow?.trails_open;
@@ -96,7 +98,7 @@ export function SummitResortCard({ resort, score, favorited, onToggleFavorite, a
   // the rating engine says, and suppress fresh/snowing/trend/outlook/pctNormal
   // badges. Lazy-initialized so the impure new Date() runs once per mount, not
   // on every grid re-render.
-  const [offSeason] = useState(() => isOffSeason(resort.lat, new Date()));
+  const [offSeason] = useState(() => isOffSeason(resort.lat, serverNow));
   const isFresh = !offSeason && snow24h >= 8;
   // The card's one verdict: the Snow Score, or the conditions rating for a
   // resort with no usable score. Null when it has neither.
@@ -152,8 +154,8 @@ export function SummitResortCard({ resort, score, favorited, onToggleFavorite, a
             {/* Data strip — dashed bark rule top/bottom, mono numbers */}
             <div data-testid="resort-card-stats" className={`grid ${hasRuns ? "grid-cols-4" : "grid-cols-3"} gap-2 py-3 border-t border-b border-dashed border-bark/60`}>
               <div className="text-center">
-                <div className="font-mono font-bold text-lg text-ink tabular-nums">{depth.formatted}</div>
-                <div title={depth.title} className="font-mono text-[10px] text-bark uppercase tracking-widest mt-0.5">
+                <div data-testid="card-depth" className={`font-mono font-bold ${depth.formatted.includes("–") ? "text-base sm:text-lg" : "text-lg"} text-ink tabular-nums whitespace-nowrap`}>{depth.formatted}</div>
+                <div data-testid="card-depth-origin" title={depth.title} className="font-mono text-[10px] text-bark uppercase tracking-widest mt-0.5">
                   {depth.label}
                   {depth.srNote && <span className="sr-only">{depth.srNote}</span>}
                 </div>

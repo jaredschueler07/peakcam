@@ -1,9 +1,10 @@
 import type { Cam, ConditionRating, ResortWithData, SnowReportSource } from "@/lib/types";
+import { resortDepthDisplay } from "@/lib/depth-display";
 import { camLive } from "@/lib/cam-health";
 import { headlineRating, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import { isOffSeason } from "@/lib/map-utils";
 import { POPULAR_RANK } from "@/lib/popular-resorts";
-import { hubSummary, stateLabel, type Hub, type HubSummary } from "@/lib/hubs";
+import { hubBaseStat, hubSummary, stateLabel, type Hub, type HubResortStat, type HubSummary } from "@/lib/hubs";
 import { SNOW_SCORE_LABEL } from "@/lib/rating-labels";
 
 /**
@@ -43,6 +44,14 @@ const NORTHERN_REFERENCE_LAT = 45;
 const inches = (n: number) => `${n} ${n === 1 ? "inch" : "inches"}`;
 /** After a number that is an Open-Meteo weather-model estimate, never after a station reading. */
 const modelNote = (source: SnowReportSource | null | undefined) => (source === "open_meteo" ? " (model estimate)" : "");
+function depthInches(row: HubResortStat) {
+  return row.depth?.formatted.includes("–") ? row.depth.formatted.replace(/″$/, " inches") : inches(row.value);
+}
+
+function depthNote(row: HubResortStat) {
+  return row.depth ? " (resort-reported)" : modelNote(row.source);
+}
+
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 // ── Ordering ─────────────────────────────────────────────────────────────────
@@ -69,19 +78,18 @@ function popularRank(slug: string): number {
   return POPULAR_RANK[slug] ?? Number.MAX_SAFE_INTEGER;
 }
 
-function baseDepth(resort: ResortWithData): number {
-  const value = resort.snow_report?.base_depth;
-  return value != null && Number.isFinite(value) ? value : -1;
+function depthOrder<T extends Pick<ResortWithData, "snow_report">>(resorts: readonly T[], now: Date) {
+  const depths = new Map(resorts.map(r => [r, resortDepthDisplay(r.snow_report, now).value]));
+  return (a: T, b: T) => (depths.get(b) ?? -1) - (depths.get(a) ?? -1);
 }
 
 /**
  * Table order for a hub page: deepest base first, resorts with no report
  * last, ties broken by name so the order never flips between renders.
  */
-export function sortHubTable<T extends Pick<ResortWithData, "name" | "snow_report">>(resorts: readonly T[]): T[] {
-  return [...resorts].sort(
-    (a, b) => (b.snow_report?.base_depth ?? -1) - (a.snow_report?.base_depth ?? -1) || compareName(a.name, b.name),
-  );
+export function sortHubTable<T extends Pick<ResortWithData, "name" | "snow_report">>(resorts: readonly T[], now = new Date()): T[] {
+  const byDepth = depthOrder(resorts, now);
+  return [...resorts].sort((a, b) => byDepth(a, b) || compareName(a.name, b.name));
 }
 
 /**
@@ -233,13 +241,14 @@ export function featuredHubCamsCaption(featured: readonly FeaturedHubCam[], scor
  * base and the popular order decides, so the hub features Vail and
  * Breckenridge rather than whichever closed resort still scores highest.
  */
-export function featuredHubCams(resorts: readonly ResortWithData[], limit = 3, scores: HeadlineScoreIndex = {}): FeaturedHubCam[] {
+export function featuredHubCams(resorts: readonly ResortWithData[], limit = 3, scores: HeadlineScoreIndex = {}, now = new Date()): FeaturedHubCam[] {
+  const byDepth = depthOrder(resorts, now);
   const points = (resort: ResortWithData) => snowScore(resort, scores)?.score ?? -1;
   const ranked = [...resorts].sort(
     (a, b) =>
       points(b) - points(a) ||
       ratingRank(b.cond_rating) - ratingRank(a.cond_rating) ||
-      baseDepth(b) - baseDepth(a) ||
+      byDepth(a, b) ||
       popularRank(a.slug) - popularRank(b.slug) ||
       compareName(a.name, b.name),
   );
@@ -348,8 +357,10 @@ export function buildHubMetaDescription(hub: Hub, resorts: readonly ResortWithDa
     ? `Live webcams and snow conditions for ${plural(n, hubResortsNoun(hub))}`
     : `Snow conditions for ${plural(n, hubResortsNoun(hub))}`;
   const promise = " Base depth, new snow, forecasts, free powder alerts.";
-  const deepest = hubSummary(resorts).deepestBase;
-  const deepestSentence = deepest ? ` Deepest base ${deepest.value}″ at ${deepest.name}.` : "";
+  const deepest = hubSummary(resorts, now).deepestBase;
+  const deepestSentence = deepest
+    ? ` Deepest base ${deepest.depth?.formatted ?? `${deepest.value}″`} at ${deepest.name}${depthNote(deepest)}.`
+    : "";
   // The number beats the name list when both cannot fit.
   const tail = `${lead}.${deepestSentence}${promise}`.length <= META_DESCRIPTION_MAX ? `${deepestSentence}${promise}` : promise;
   return fitNames(lead, tail, names, n);
@@ -439,11 +450,14 @@ function camsSentence(resorts: readonly ResortWithData[]): string {
 }
 
 /** Paragraph 2: where the numbers come from, counted, never blurred. */
-function provenanceParagraph(hub: Hub, resorts: readonly ResortWithData[]): string {
+function provenanceParagraph(hub: Hub, resorts: readonly ResortWithData[], resortDepthCount = 0): string {
   const n = resorts.length;
   const { sensor, model, outsideUs } = hubProvenance(resorts);
   if (n === 0) return "";
 
+  if (resortDepthCount) {
+    return `${plural(resortDepthCount, "resort")} ${resortDepthCount === 1 ? "reports" : "report"} base depth directly. PeakCam ranks ranges by their lower end. Station readings come from NRCS, and estimates come from the Open-Meteo weather model. The 24-hour snowfall figure can have a different source from the base depth.`;
+  }
   if (model === 0) {
     const subject = n === 1 ? "It has" : `All ${n} have`;
     return `${subject} an assigned NRCS SNOTEL or SCAN station, so the base depth and new-snow figures here are sensor readings — synced every six hours and run through range and spike checks — rather than numbers copied from resort marketing.`;
@@ -464,14 +478,12 @@ function provenanceParagraph(hub: Hub, resorts: readonly ResortWithData[]): stri
  * "with snow on the ground" rather than "the shallowest reporting resort"
  * (which was false whenever a neighbour read 0).
  */
-function shallowestReporting(resorts: readonly ResortWithData[]): { name: string; value: number; source: SnowReportSource | null } | null {
-  let best: { name: string; value: number; source: SnowReportSource | null } | null = null;
+function shallowestReporting(resorts: readonly ResortWithData[], now: Date): HubResortStat | null {
+  let best: HubResortStat | null = null;
   for (const resort of resorts) {
-    const value = resort.snow_report?.base_depth;
-    if (value == null || !Number.isFinite(value) || value <= 0) continue;
-    if (!best || value < best.value || (value === best.value && compareName(resort.name, best.name) < 0)) {
-      best = { name: resort.name, value, source: resort.snow_report?.source ?? null };
-    }
+    const row = hubBaseStat(resort, now);
+    if (row && row.value > 0 && (!best || row.value < best.value ||
+      (row.value === best.value && compareName(row.name, best.name) < 0))) best = row;
   }
   return best;
 }
@@ -493,19 +505,23 @@ function ratingSentence(resorts: readonly ResortWithData[], scores: HeadlineScor
   return `${scored.length > 0 ? `The ${SNOW_SCORE_LABEL} is` : "Conditions rate"} ${joinList(parts)}.`;
 }
 
+function lateSeasonBase(row: HubResortStat) {
+  if (row.depth) return `${row.name} still reports a base of ${depthInches(row)}.`;
+  const origin = row.source === "open_meteo" ? "model estimate" : "reading";
+  return `The latest ${origin} still shows ${depthInches(row)} at ${row.name} — if lifts are turning late-season, that number is current.`;
+}
+
 /** Paragraph 3: the live numbers in season, honest off-season copy otherwise. */
 function numbersParagraph(hub: Hub, resorts: readonly ResortWithData[], summary: HubSummary, now: Date, scores: HeadlineScoreIndex): string {
   const n = resorts.length;
   const sentences: string[] = [];
 
   if (hubOffSeason(resorts, now)) {
-    const noBase = resorts.filter((resort) => !(resort.snow_report?.base_depth ?? 0)).length;
+    const noBase = resorts.filter((resort) => !resortDepthDisplay(resort.snow_report, now).value).length;
     const count = noBase === n ? (n === 1 ? "it reports no base" : "every resort reports no base") : `${noBase} of ${n} resorts report no base`;
     sentences.push(`PeakCam treats this as the off-season ${inHub(hub)}: ${count}, and the ${upcomingHubSeasonLabel(resorts, now)} season is next.`);
     if (summary.deepestBase && summary.deepestBase.value >= 20) {
-      sentences.push(
-        `The latest ${summary.deepestBase.source === "open_meteo" ? "model estimate" : "reading"} still shows ${inches(summary.deepestBase.value)} at ${summary.deepestBase.name} — if lifts are turning late-season, that number is current.`,
-      );
+      sentences.push(lateSeasonBase(summary.deepestBase));
     }
     sentences.push("Cams, snow reports and powder alerts keep running year-round.");
     return sentences.join(" ");
@@ -513,12 +529,12 @@ function numbersParagraph(hub: Hub, resorts: readonly ResortWithData[], summary:
 
   const deepest = summary.deepestBase;
   if (deepest) {
-    const shallowest = shallowestReporting(resorts);
+    const shallowest = shallowestReporting(resorts, now);
     const contrast =
       shallowest && shallowest.name !== deepest.name
-        ? `; the shallowest with snow on the ground is ${shallowest.name} at ${inches(shallowest.value)}${modelNote(shallowest.source)}.`
+        ? `; the shallowest with snow on the ground is ${shallowest.name} at ${depthInches(shallowest)}${depthNote(shallowest)}.`
         : ".";
-    sentences.push(`Right now the deepest base ${inHub(hub)} is ${inches(deepest.value)}${modelNote(deepest.source)} at ${deepest.name}${contrast}`);
+    sentences.push(`Right now the deepest base ${inHub(hub)} is ${depthInches(deepest)}${depthNote(deepest)} at ${deepest.name}${contrast}`);
   }
   const most = summary.mostNewSnow24h;
   if (most) {
@@ -549,10 +565,10 @@ function numbersParagraph(hub: Hub, resorts: readonly ResortWithData[], summary:
  */
 export function buildHubParagraphs(hub: Hub, resorts: readonly ResortWithData[], now: Date, scores: HeadlineScoreIndex = {}): string[] {
   if (resorts.length === 0) return [];
-  const summary = hubSummary(resorts);
+  const summary = hubSummary(resorts, now);
   return [
     `${coverageSentence(hub, resorts)} ${camsSentence(resorts)}`,
-    provenanceParagraph(hub, resorts),
+    provenanceParagraph(hub, resorts, summary.resortDepthCount),
     numbersParagraph(hub, resorts, summary, now, scores),
   ].filter((paragraph) => paragraph.length > 0);
 }
@@ -646,26 +662,27 @@ export function hubOpeningWindow(hub: Hub, resorts: readonly Pick<ResortWithData
 export function buildHubFaq(hub: Hub, resorts: readonly ResortWithData[], now: Date): HubFaqItem[] {
   const n = resorts.length;
   const noun = hubResortsNoun(hub);
-  const summary = hubSummary(resorts);
+  const summary = hubSummary(resorts, now);
   const offSeason = hubOffSeason(resorts, now);
   const faq: HubFaqItem[] = [];
 
   // Q1 — most snow. The question every answer engine gets asked about a state.
   const q1 = `Which ${noun} has the most snow right now?`;
   if (offSeason) {
+    const context = summary.resortDepthCount ? "" : ", so current readings show little or no snow at any resort";
     const stillShowing =
       summary.deepestBase && summary.deepestBase.value >= 20
-        ? ` The latest ${summary.deepestBase.source === "open_meteo" ? "model estimate" : "reading"} still shows ${inches(summary.deepestBase.value)} at ${summary.deepestBase.name} — if lifts are turning late-season, that number is current.`
+        ? ` ${lateSeasonBase(summary.deepestBase)}`
         : "";
     faq.push({
       question: q1,
-      answer: `${hub.label} is in the off-season, so current readings show little or no snow at any resort.${stillShowing} The ${upcomingHubSeasonLabel(resorts, now)} season is next — PeakCam's free powder alerts email you the morning a resort you follow gets fresh snow.`,
+      answer: `${hub.label} is in the off-season${context}.${stillShowing} The ${upcomingHubSeasonLabel(resorts, now)} season is next — PeakCam's free powder alerts email you the morning a resort you follow gets fresh snow.`,
     });
   } else if (summary.deepestBase) {
     const deepest = summary.deepestBase;
     const deepestResort = resorts.find((resort) => resort.slug === deepest.slug);
     const deepestModel = deepest.source === "open_meteo";
-    const sentences = [`${deepest.name} has the deepest base ${inHub(hub)} right now at ${inches(deepest.value)}${modelNote(deepest.source)}.`];
+    const sentences = [`${deepest.name} has the deepest base ${inHub(hub)} right now at ${depthInches(deepest)}${depthNote(deepest)}.`];
     const most = summary.mostNewSnow24h;
     const mostModel = most?.source === "open_meteo";
     const shows = mostModel ? "shows" : "picked up";
@@ -678,16 +695,19 @@ export function buildHubFaq(hub: Hub, resorts: readonly ResortWithData[], now: D
     // The report's own source decides, then the resort: a station resort's
     // report can be a model fallback, and a manual or resort-published row is
     // neither. A row that does not carry its source falls back to the station id.
-    const provenance = deepestModel
-      ? "Model estimates update every six hours."
-      : (deepest.source === "snotel" || deepest.source == null) && deepestResort?.snotel_station_id
-        ? "That reading comes from the resort's assigned NRCS station and updates every six hours."
-        : "Reports update every six hours.";
+    const provenance = deepest.depth
+      ? "The resort supplies that base depth."
+      : deepestModel
+        ? "Model estimates update every six hours."
+        : (deepest.source === "snotel" || deepest.source == null) && deepestResort?.snotel_station_id
+          ? "That reading comes from the resort's assigned NRCS station and updates every six hours."
+          : "Reports update every six hours.";
     // A model 24 h sentence after a station base goes last, so "That reading"
     // still points at the base depth it describes.
     if (mostSentence && mostModel && !deepestModel) sentences.push(provenance, mostSentence);
     else sentences.push(...(mostSentence ? [mostSentence] : []), provenance);
     sentences.push(`PeakCam ranks all ${plural(n, noun)} by base depth on this page.`);
+    if (summary.resortDepthCount) sentences.push("Ranges are ranked by their lower end.");
     faq.push({ question: q1, answer: sentences.join(" ") });
   } else {
     faq.push({

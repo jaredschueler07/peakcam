@@ -1,20 +1,23 @@
 import type { DepthSource, ParsedDepth } from "./types";
 
-type PowderConfig = { slug: string; url: string; resortId: number; expectedName: string; label?: string };
+type PowderConfig = { slug: string; url: string; resortId: number; expectedName: string; label?: string; useBaseRange?: boolean };
 
 const CONFIGS: readonly PowderConfig[] = [
   { slug: "crystal-mountain", url: "https://www.crystalmountainresort.com/the-mountain/mountain-report-and-webcams", resortId: 80, expectedName: "Crystal Mountain" },
   { slug: "palisades-tahoe", url: "https://www.palisadestahoe.com/mountain-information/mountain-report", resortId: 61, expectedName: "Palisades Tahoe" },
-  { slug: "snow-summit", url: "https://www.bigbearmountainresort.com/mountain-information", resortId: 58, expectedName: "Snow Summit" },
+  { slug: "snow-summit", url: "https://www.bigbearmountainresort.com/mountain-information", resortId: 58, expectedName: "Snow Summit", useBaseRange: true },
   { slug: "mammoth", url: "https://www.mammothmountain.com/on-the-mountain/mountain-report", resortId: 60, expectedName: "Mammoth Mountain" },
   // Steamboat publishes its mid-mountain depth in BaseArea.BaseIn.
   { slug: "steamboat", url: "https://www.steamboat.com/the-mountain/mountain-report", resortId: 6, expectedName: "Steamboat", label: "Mid-mountain" },
-  { slug: "bear-mountain", url: "https://www.bigbearmountainresort.com/mountain-information", resortId: 57, expectedName: "Bear Mountain" },
+  { slug: "bear-mountain", url: "https://www.bigbearmountainresort.com/mountain-information", resortId: 57, expectedName: "Bear Mountain", useBaseRange: true },
   { slug: "mont-tremblant", url: "https://www.tremblant.ca/mountain-village/mountain-report", resortId: 4, expectedName: "Tremblant" },
+  { slug: "snow-valley", url: "https://www.bigbearmountainresort.com/mountain-information", resortId: 173, expectedName: "Snow Valley", useBaseRange: true },
 ];
 
+const MAX_DEPTH_IN = 600;
 const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:Z|([+-]\d{2}):(\d{2}))$/;
 const POS_NUM_RE = /^\d+(?:\.\d+)?$/;
+const BASE_RANGE_RE = /^(\d+(?:\.\d+)?)(?:\s*[-–—−]\s*(\d+(?:\.\d+)?))?$/;
 const BAD_RANGE_RE = /^(?:0+(?:\.0+)?(?:\s*-\s*0+(?:\.0+)?)?|-\d.*)$/;
 const CLOSED_SEASON_RE = /\b(?:closed\s+for\s+(?:the\s+)?season|season\s+closed|off[- ]?season)\b/i;
 const PLACEHOLDERS = new Set(["", "-", "--", "—", "n/a", "na", "none", "null", "undefined", "tbd"]);
@@ -49,6 +52,21 @@ function parseDepth(raw: unknown): number | null {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
+function parseBaseRange(raw: unknown): { minIn: number; maxIn: number } | null {
+  if (typeof raw === "number") {
+    return Number.isFinite(raw) && raw > 0 && raw <= MAX_DEPTH_IN ? { minIn: raw, maxIn: raw } : null;
+  }
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 64) return null;
+  const m = BASE_RANGE_RE.exec(trimmed);
+  if (!m) return null;
+  const minIn = parseDepth(m[1]);
+  const maxIn = m[2] === undefined ? minIn : parseDepth(m[2]);
+  if (minIn === null || maxIn === null || minIn > maxIn || maxIn > MAX_DEPTH_IN) return null;
+  return { minIn, maxIn };
+}
+
 function isBadRange(raw: unknown): boolean {
   if (raw === undefined) return false;
   if (typeof raw === "number") return !(Number.isFinite(raw) && raw > 0);
@@ -78,13 +96,20 @@ function parsePowderFeed(body: string, config: PowderConfig): ParsedDepth | null
   if (typeof root.OperatingStatus === "string" && CLOSED_SEASON_RE.test(root.OperatingStatus)) return null;
 
   const snow = root.SnowReport;
-  if (!isRecord(snow) || isBadRange(snow.SnowBaseRangeIn)) return null;
+  if (!isRecord(snow)) return null;
   const observedAt = parseTimestamp(snow.LastUpdate);
   const baseArea = snow.BaseArea;
   if (!observedAt || !isRecord(baseArea)) return null;
 
   const baseIn = parseDepth(baseArea.BaseIn);
   if (baseIn === null) return null;
+
+  if (config.useBaseRange && snow.SnowBaseRangeIn !== undefined) {
+    const range = parseBaseRange(snow.SnowBaseRangeIn);
+    if (!range || baseIn < range.minIn || baseIn > range.maxIn) return null;
+    return { minIn: range.minIn, maxIn: range.maxIn, observedAt, label: "Snow depth" };
+  }
+  if (isBadRange(snow.SnowBaseRangeIn)) return null;
   return { minIn: baseIn, maxIn: baseIn, observedAt, label: pickLabel(baseArea, config) };
 }
 

@@ -1,7 +1,12 @@
-import { boyneSources } from "./boyne";
-import { eastSources } from "./east";
-import { powderSources } from "./powder";
 import type { DepthSource } from "./types";
+import { boyneSources } from "./boyne";
+import { canadaSources } from "./canada";
+import { eastSources } from "./east";
+import { loupSources } from "./loup";
+import { midwestSources } from "./midwest";
+import { northeastSources } from "./northeast";
+import { powderSources } from "./powder";
+import { southSources } from "./south";
 import { vailSources } from "./vail";
 import { westSources } from "./west";
 
@@ -12,4 +17,9 @@ export const depthSources: DepthSource[] = [
   ...powderSources,
   ...westSources,
   ...boyneSources,
+  ...canadaSources,
+  ...loupSources,
+  ...midwestSources,
+  ...northeastSources,
+  ...southSources,
 ];

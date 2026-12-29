@@ -52,3 +52,19 @@ test("checks playlist availability without following arbitrary media or redirect
     assert.deepEqual(requests, [embed, config, playlist, ...(expected === "unknown" ? [] : [new URL(next, playlist).href])]);
   }
 });
+
+test("keeps published playlists on the same player and rejects ambiguous metadata", () => {
+  const scoped = "camera_a1b2c3d4e5f6a1b2c3d4";
+  const field = (key: string, value: string) => scoped + '["' + key + '"]="' + value + '";\n';
+  const published = script(playlist);
+  const meta = field("name", name) + field("streamurl", origin) + field("typeid", "6");
+  assert.equal(streamURL(meta + published, name), playlist);
+  for (const source of [
+    published + published, field("name", "other") + published,
+    meta + published.replace(scoped, scoped.replace("a1b2", "bbbb")),
+    meta + script("https://other.example" + path),
+    meta + published.replace(name + "/", "another/"),
+    field("streamurl", "https://other.example") + published,
+    meta + script(origin + ":444" + path),
+  ]) assert.equal(streamURL(source, name), null);
+});

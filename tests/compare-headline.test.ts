@@ -163,7 +163,7 @@ test("the status a score counted is in the header chip and, for the phone table,
 
 test("the page hands over the whole light index, and a score outage is not a failed load", () => {
   const page = readFileSync("app/compare/page.tsx", "utf8");
-  assert.match(page, /\[allResorts, headlineScores\] = await Promise\.all\(\[getAllResorts\(\), loadHeadlineScores\(\)\]\);/);
+  assert.match(page, /\[allResorts, headlineScores\] = await Promise\.all\(\[getAllResorts\(\{ observedDates: true \}\), loadHeadlineScores\(\)\]\);/);
   assert.match(page, /let headlineScores: HeadlineScoreIndex = \{\};/);
   assert.match(page, /headlineScores=\{headlineScores\}/);
   assert.doesNotMatch(page, /getLatestScoresIndex/);

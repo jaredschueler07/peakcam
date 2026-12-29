@@ -19,7 +19,8 @@ import { pickFeatured } from "@/lib/featured-resorts";
 import { compareHeadline, headlineBasis, headlineRating, matchesHeadlineFilter, type HeadlineFilter, type HeadlineKind, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import type { Quotable } from "@/lib/quotable";
 import { isModelEstimate } from "@/lib/snow-source";
-import { depthDisplay, visibleBaseDepth } from "@/lib/depth-display";
+import { resortDepthDisplay } from "@/lib/depth-display";
+import { useDepthTime } from "@/lib/use-depth-time";
 import type { PowderTickerRow } from "@/lib/powder-ticker";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import { HeadlineBadge } from "@/components/ui/Badge";
@@ -59,6 +60,8 @@ interface Props {
   afterFeatured?: React.ReactNode;
   /** The ticker's rows (lib/powder-ticker.ts), computed on the server; the "Pow Day" banner shows the first four. */
   powderRows?: PowderTickerRow[];
+  /** Server render timestamp (ISO-8601) so official_depth freshness agrees between SSR and hydration. */
+  nowIso?: string;
 }
 
 export interface FeaturedScores {
@@ -265,14 +268,23 @@ function AlertSignupBanner({ resorts }: { resorts: ResortWithData[] }) {
 // ── TODAY'S TOP CONDITIONS — editorial strip ─────────────────────────────────
 
 // Exported for tests/rating-badges.test.ts, which renders its three caption branches.
-export function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; scores?: FeaturedScores | null }) {
+export function FeaturedRow({
+  resorts,
+  scores,
+  nowIso,
+}: {
+  resorts: ResortWithData[];
+  scores?: FeaturedScores | null;
+  nowIso?: string;
+}) {
+  const { serverNow, depthNow } = useDepthTime(nowIso);
   const byScore = headlineBasis(scores?.scores) === "score";
   // Candidates and order live in lib/featured-resorts.ts (in season, at least
   // two active resort cams, the score did not count a mountain that is not
   // open; ranked on today's Snow Score when there is one).
   const featured = useMemo(
-    () => pickFeatured(resorts, byScore ? scores?.scores : null, new Date()),
-    [resorts, scores, byScore],
+    () => pickFeatured(resorts, byScore ? scores?.scores : null, serverNow),
+    [resorts, scores, byScore, serverNow],
   );
 
   if (featured.length === 0) return null;
@@ -307,7 +319,7 @@ export function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; sc
       <div className="flex gap-4 overflow-x-auto pb-4 -mx-2 px-2 scrollbar-hide">
         {featured.map((resort) => {
           const snow = resort.snow_report;
-          const depth = depthDisplay(snow?.base_depth, snow?.source);
+          const depth = resortDepthDisplay(snow, depthNow);
           // The card's one verdict: its Snow Score, or its conditions rating
           // when it has no usable score (lib/headline-rating.ts).
           const headline = headlineRating(resort, scores?.scores[resort.id]);
@@ -342,7 +354,7 @@ export function FeaturedRow({ resorts, scores }: { resorts: ResortWithData[]; sc
                 {snow && (
                   <div className={`grid ${hasRuns ? "grid-cols-3" : "grid-cols-2"} gap-2 pt-3 border-t-[1.5px] border-dashed border-bark/60`}>
                     <div className="text-center">
-                      <div className="font-display font-black text-ink text-2xl leading-none tabular-nums">
+                      <div className={`font-display font-black text-ink ${depth.formatted.includes("–") ? "text-xl" : "text-2xl"} leading-none tabular-nums whitespace-nowrap`}>
                         {depth.formatted}
                       </div>
                       <div title={depth.title} className="pc-eyebrow mt-1" style={{ fontSize: 9.5 }}>
@@ -453,7 +465,8 @@ function SouthernSeasonBanner({
 
 // ── Main BrowsePage ──────────────────────────────────────────────────────────
 
-export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFeatured = null, powderRows = [] }: Props) {
+export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFeatured = null, powderRows = [], nowIso }: Props) {
+  const { serverNow, depthNow } = useDepthTime(nowIso);
   const [search, setSearch] = useState("");
   const query = search.trim();
   const searchResults = useRef<HTMLHeadingElement>(null);
@@ -468,7 +481,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
   useEffect(() => {
     if (query) showResults();
   }, [query, showResults]);
-  const [southOffSeason] = useState(() => isOffSeason(-33, new Date()));
+  const [southOffSeason] = useState(() => isOffSeason(-33, serverNow));
 
   // Header search on inner pages routes here as /?q=… (the resort list only
   // exists on this page). Read it from window.location on mount rather than
@@ -573,15 +586,14 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
     } else if (sort === "best") {
       list = [...list].sort(byBest);
     } else if (sort === "snow") {
-      list = [...list].sort(
-        (a, b) => (visibleBaseDepth(b.snow_report) ?? -1) - (visibleBaseDepth(a.snow_report) ?? -1)
-      );
+      const inches = new Map(list.map(r => [r.id, resortDepthDisplay(r.snow_report, depthNow).value ?? -1]));
+      list = [...list].sort((a, b) => inches.get(b.id)! - inches.get(a.id)!);
     } else if (sort === "name") {
       list = [...list].sort((a, b) => a.name.localeCompare(b.name));
     }
 
     return list;
-  }, [matches, stateFilter, condFilter, hasLiveCams, freshSnow, showFavoritesOnly, isFavorite, sort, headlines]);
+  }, [matches, stateFilter, condFilter, hasLiveCams, freshSnow, showFavoritesOnly, isFavorite, sort, headlines, depthNow]);
 
   const handleClearSearch = useCallback(() => {
     setSearch("");
@@ -875,7 +887,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
               setShowStates(false);
             }}
           />
-          <FeaturedRow resorts={resorts} scores={featured} />
+          <FeaturedRow resorts={resorts} scores={featured} nowIso={nowIso} />
           {/* This block sits under the grid on phones (order-last), so the slot is
               repeated inside the grid there; see the md:hidden copy below. */}
           {afterFeatured ? <div className="hidden md:block" data-testid="feature-showcase-wide">{afterFeatured}</div> : null}
@@ -954,6 +966,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
                           setShowAuthModal(true);
                         }}
                         animate={i < 12}
+                        nowIso={nowIso}
                       />
                     </div>
                     {!query && afterFeatured && i === Math.min(1, visibleResorts.length - 1) && <div className="md:hidden min-w-0" data-testid="feature-showcase-inline">{afterFeatured}</div>}

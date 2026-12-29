@@ -12,7 +12,7 @@ import { bigWhiteSourceUrl, camEmbedSrc, safeCamUrl } from "@/lib/cam-url";
 import { openedCamBadge } from "@/lib/cam-health";
 import { trackCamPlayed } from "@/lib/posthog";
 import { isModelEstimate } from "@/lib/snow-source";
-import { depthDisplay } from "@/lib/depth-display";
+import { resortDepthDisplay } from "@/lib/depth-display";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 
 interface SnowCam {
@@ -75,6 +75,7 @@ export function SnowCams({ snowCams: candidates }: SnowCamsProps) {
               resort={resort}
               isLoaded={loadedCams.has(cam.id)}
               onLoad={() => handleLoad(cam.id)}
+              now={new Date(forecastTime ?? NaN)}
             />
           ))}
         </div>
@@ -92,19 +93,22 @@ export function SnowCams({ snowCams: candidates }: SnowCamsProps) {
   );
 }
 
-function SnowCamCard({
+// Exported for tests/resort-depth-cards.test.ts.
+export function SnowCamCard({
   cam,
   resort,
   isLoaded,
   onLoad,
+  now = new Date(NaN),
 }: {
   cam: Cam;
   resort: ResortWithData;
   isLoaded: boolean;
   onLoad: () => void;
+  now?: Date;
 }) {
   const snow = resort.snow_report;
-  const depth = depthDisplay(snow?.base_depth, snow?.source);
+  const depth = resortDepthDisplay(snow, now);
   const name = camDisplayName(cam);
   const [posterFailed, setPosterFailed] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
@@ -250,12 +254,12 @@ function SnowCamCard({
               </div>
             )}
             {depth.value != null && (
-              <div title={depth.title} className="font-mono text-bark text-[10.5px] tabular-nums mt-0.5">
+              <div title={depth.title} className="font-mono text-bark text-[10.5px] tabular-nums mt-0.5 whitespace-nowrap">
                 {depth.formatted} {depth.label.toLowerCase()}
                 {depth.srNote && <span className="sr-only">{depth.srNote}</span>}
               </div>
             )}
-            {isModelEstimate(snow?.source) && (depth.value != null || (snow?.new_snow_24h ?? 0) > 0) && (
+            {isModelEstimate(snow?.source) && (depth.isEstimated || (snow?.new_snow_24h ?? 0) > 0) && (
               <ModelBadge className="block mt-0.5" />
             )}
           </div>

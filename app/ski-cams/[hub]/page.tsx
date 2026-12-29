@@ -1,5 +1,6 @@
 import { serializeJsonLd } from "@/lib/json-ld";
 import type { Metadata } from "next";
+import { cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAllResorts, getHubLiftsIndex } from "@/lib/supabase";
@@ -73,6 +74,12 @@ export async function generateStaticParams() {
 
 type Params = Promise<{ hub: string }>;
 
+// Share a single cutoff and the observed-day catalog across metadata and page rendering.
+const loadHubData = cache(async () => ({
+  resorts: await getAllResorts({ observedDates: true }),
+  now: new Date(),
+}));
+
 const KIND_LABEL: Record<Hub["kind"], string> = {
   state: "State",
   province: "Province",
@@ -85,14 +92,14 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
   // A failed query throws and is left uncaught on purpose: it fails this ISR
   // revalidation so Next.js keeps the last good metadata instead of caching
   // an empty `{}` at 200.
-  const resorts = await getAllResorts();
+  const { resorts, now } = await loadHubData();
   const resolved = resolveHub(slug, resorts);
   if (!resolved) return {};
 
   const { hub, resorts: members, count } = resolved;
   // Season-aware: off-season copy names the coming season instead of a page
-  // of 0″ bases. ISR re-renders hourly, so `new Date()` tracks the boundary.
-  const description = buildHubMetaDescription(hub, members, new Date());
+  // of 0″ bases. Use the same cutoff as the table and the structured data.
+  const description = buildHubMetaDescription(hub, members, now);
   const pageUrl = `${SITE_URL}${hubPath(hub)}`;
   const shareTitle = hubShareTitle(hub);
 
@@ -127,14 +134,11 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 
 export default async function HubPage({ params }: { params: Params }) {
   const { hub: slug } = await params;
-  const allResorts = await getAllResorts();
+  const { resorts: allResorts, now } = await loadHubData();
   const resolved = resolveHub(slug, allResorts);
   if (!resolved) return notFound();
 
   const { hub, resorts, count } = resolved;
-  // One clock read per render; the strip, the table pills, the prose and the
-  // FAQ all derive from it, so they cannot disagree about the season.
-  const now = new Date();
   // Operator lift counts for the table (fails soft to none).
   const lifts = await getHubLiftsIndex(now, resorts);
   const offSeason = hubOffSeason(resorts, now);
@@ -142,12 +146,12 @@ export default async function HubPage({ params }: { params: Params }) {
   // conditions rating). Off-season resorts are scored too, so an off-season
   // hub gets none of them: no verdicts, and its own cam order.
   const scores = offSeason ? {} : await loadHeadlineScores();
-  const summary = hubSummary(resorts);
-  const table = sortHubTable(resorts);
+  const summary = hubSummary(resorts, now);
+  const table = sortHubTable(resorts, now);
   const stormResorts = offSeason
     ? []
     : table.filter((r) => (r.snow_report?.new_snow_24h ?? 0) >= 6).slice(0, 4);
-  const featured = featuredHubCams(resorts, 3, scores);
+  const featured = featuredHubCams(resorts, 3, scores, now);
   // Only the fields the chooser searches or renders go to the browser. Real snow and
   // cam counts, no emails, no cam URLs and no second copy of the catalog.
   const lineupOptions: LineupOption[] = table.map((resort) => ({
@@ -158,6 +162,11 @@ export default async function HubPage({ params }: { params: Params }) {
     country: resort.country,
     region: resort.region || null,
     baseIn: resort.snow_report?.base_depth ?? null,
+    officialDepth: resort.snow_report?.official_depth ?? null,
+    observedDate: resort.snow_report?.observed_date ?? null,
+    updatedAt: resort.snow_report?.updated_at ?? null,
+    modelValidAt: resort.snow_report?.model_valid_at ?? null,
+    source: resort.snow_report?.source ?? null,
     newSnow24hIn: resort.snow_report?.new_snow_24h ?? null,
     modelEstimate: isModelEstimate(resort.snow_report?.source),
     camCount: resort.cams.filter((cam) => cam.is_active).length,
@@ -253,7 +262,7 @@ export default async function HubPage({ params }: { params: Params }) {
 
         {lineupOptions.length > 0 && (
           <div className="mt-6 sm:mt-8">
-            <HubLineup hubSlug={hub.slug} hubLabel={hub.label} options={lineupOptions} />
+            <HubLineup hubSlug={hub.slug} hubLabel={hub.label} options={lineupOptions} nowIso={now.toISOString()} />
           </div>
         )}
 
@@ -262,11 +271,11 @@ export default async function HubPage({ params }: { params: Params }) {
             is unchanged; only its order on the page moved. */}
         <p className="mt-6 max-w-2xl text-[15.5px] leading-relaxed text-bark sm:text-lg">
           Every {hub.label} resort PeakCam tracks, ranked by base depth, with live cams a click away — and one email the
-          morning any of them gets fresh snow. Snow data refreshes every six hours.
+          morning any of them gets fresh snow. Station and model data refresh every six hours.
         </p>
 
         <div className="mt-6">
-          <HubSummaryStrip summary={summary} syncLabel={hubSyncLabel(resorts)} offSeason={offSeason} topScore={hubTopScore(resorts, scores)} />
+          <HubSummaryStrip summary={summary} syncLabel={summary.resortDepthCount ? "Latest report" : hubSyncLabel(resorts)} offSeason={offSeason} topScore={hubTopScore(resorts, scores)} />
         </div>
 
         {stormResorts.length > 0 && (
@@ -313,7 +322,7 @@ export default async function HubPage({ params }: { params: Params }) {
             <h2 id="hub-table-heading" className="font-display text-2xl font-black tracking-[-0.01em] text-ink">
               All {count} {hub.label} {count === 1 ? "resort" : "resorts"}
             </h2>
-            <p className="text-sm text-bark">Deepest base first. Tap a name for cams, forecast and the full report.</p>
+            <p className="text-sm text-bark">Deepest base first. Ranges use the lower end. Tap a name for cams, forecast and the full report.</p>
           </div>
           <div className="mt-3">
             <HubResortTable

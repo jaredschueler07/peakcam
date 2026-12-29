@@ -3,13 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { X } from "lucide-react";
-import { useForecastTime } from "@/lib/use-forecast-time";
 import { hasFreshSnowForecast } from "@/lib/snow-forecast";
 import type { ResortWithData } from "@/lib/types";
 import { headlineRating, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import { isOffSeason, timeAgo, OFF_SEASON_COLOR } from "@/lib/map-utils";
 import { isModelEstimate } from "@/lib/snow-source";
-import { depthDisplay } from "@/lib/depth-display";
+import { useDepthTime } from "@/lib/use-depth-time";
+import { resortDepthDisplay } from "@/lib/depth-display";
 import { HeadlineBadge } from "@/components/ui/Badge";
 import { isDropInEnabled, isDropInResort } from "@/lib/drop-in-flag";
 const DropInLink = dynamic(() => import("@/components/drop-in/DropInLink"));
@@ -75,7 +75,6 @@ export default function MapBottomSheet({
   }, []);
 
   const snow = resort.snow_report;
-  const forecastTime = useForecastTime();
   const camCount = resort.cams.length;
   // The one verdict, the same one the pin and the desktop popup show.
   const headline = headlineRating(resort, headlineScores?.[resort.id]);
@@ -84,7 +83,8 @@ export default function MapBottomSheet({
   // Spelled out, not the "Model" mark: a phone has no hover for its tooltip.
   const sourceNote = isModelEstimate(snow?.source) ? "Model estimate" : null;
 
-  const depth = depthDisplay(snow?.base_depth, snow?.source);
+  const { forecastTime, depthNow } = useDepthTime();
+  const depth = resortDepthDisplay(snow, depthNow);
   const stats: { label: string; value: string; accent?: boolean; title?: string; srNote?: string }[] = [
     { label: depth.label, value: depth.formatted, title: depth.title, srNote: depth.srNote },
     { label: "24h", value: snow?.new_snow_24h != null ? `${snow.new_snow_24h}″` : "—", accent: true },

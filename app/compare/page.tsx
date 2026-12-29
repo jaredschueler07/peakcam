@@ -89,7 +89,7 @@ export default async function ComparePageRoute({ searchParams }: Props) {
   let headlineScores: HeadlineScoreIndex = {};
   let loadFailed = false;
   try {
-    [allResorts, headlineScores] = await Promise.all([getAllResorts(), loadHeadlineScores()]);
+    [allResorts, headlineScores] = await Promise.all([getAllResorts({ observedDates: true }), loadHeadlineScores()]);
   } catch {
     loadFailed = true;
     console.warn("[PeakCam] Could not fetch resorts for compare page.");

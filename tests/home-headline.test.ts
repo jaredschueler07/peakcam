@@ -401,7 +401,7 @@ test("the rating filters read the verdict, and nothing on the page reads the con
   const source = readFileSync("components/browse/BrowsePage.tsx", "utf8");
   assert.match(source, /if \(condFilter !== "all"\) list = list\.filter\(\(r\) => matchesHeadlineFilter\(headlines\.get\(r\.id\), condFilter\)\);/);
   assert.match(source, /const headlines = useMemo\(\(\) => new Map\(resorts\.map\(\(r\) => \[r\.id, headlineRating\(r, scores\?\.\[r\.id\]\)\]\)\), \[resorts, scores\]\);/);
-  assert.match(source, /isFavorite, sort, headlines\]\);/, "the list is recomputed when the verdicts change");
+  assert.match(source, /isFavorite, sort, headlines, depthNow\]\);/, "the list is recomputed when the verdicts change");
   assert.equal(source.match(/sort\(byBest\)/g)?.length, 1);
   assert.equal(source.match(/return byBest\(a, b\);/g)?.length, 1, "Popular's tail is the same comparator");
   // The only other read of the conditions rating is the strip badge's secondary fact.
@@ -446,7 +446,7 @@ test("the home page loads scores through loadHeadlineScores and hands BrowsePage
   assert.match(page, /import \{ loadHeadlineScores \} from "@\/lib\/headline-scores";/);
   assert.match(page, /\bloadHeadlineScores\(\),/);
   assert.match(page, /featured: FeaturedScores \| null = headlineBasis\(headlineScores\) === "score"\s*\? \{ scores: headlineScores, /);
-  assert.match(page, /featuredLeaders\(resorts, headlineScores, new Date\(\)\)/);
+  assert.match(page, /featuredLeaders\(resorts, headlineScores, now\)/);
   // Raw score rows carry every component's basis text (about 241 KB): they never reach the page's props.
   assert.doesNotMatch(page, /getLatestScoresIndex|serializeScoreLight|ResortScoreRow|scoreIndex/);
 });

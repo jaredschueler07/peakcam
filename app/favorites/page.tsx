@@ -25,6 +25,6 @@ export default async function Page() {
   // The light Snow Score index: each card's verdict. A cached read (15 min)
   // that fails soft to {}, where every card shows its labelled conditions
   // rating; only the resort read can fail this route.
-  const [resorts, scores] = await Promise.all([getAllResorts(), loadHeadlineScores()]);
+  const [resorts, scores] = await Promise.all([getAllResorts({ observedDates: true }), loadHeadlineScores()]);
   return <FavoritesPage resorts={resorts} scores={scores} />;
 }

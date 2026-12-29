@@ -4,7 +4,7 @@ import type { DepthSource, ParsedDepth } from "./types";
 // Boyne ReportPal feeds carry only a whole-report UTC `updated` time (report update, not a snow
 // sensor observation). We use it only when the matched location has no granular timestamp field.
 type Rec = Record<string, unknown>;
-type Config = { slug: string; url: string; feedUrl: string; resortName: string; location: string; label: string };
+export type BoyneConfig = { slug: string; url: string; feedUrl: string; resortName: string; location: string; label: string };
 
 const MAX_BODY = 1_000_000;
 const ISO_UTC_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?Z$/;
@@ -39,7 +39,7 @@ const parseRange = (v: unknown): [number, number] | null => {
   return Number.isFinite(min) && Number.isFinite(max) ? [min, max] : null;
 };
 
-function parseBoyne(body: string, cfg: Config): ParsedDepth | null {
+export function parseBoyne(body: string, cfg: BoyneConfig): ParsedDepth | null {
   if (typeof body !== "string" || !body || body.length > MAX_BODY) return null;
   let data: unknown;
   try { data = JSON.parse(body); } catch { return null; }
@@ -60,7 +60,7 @@ function parseBoyne(body: string, cfg: Config): ParsedDepth | null {
   return rng[0] === minIn && rng[1] === maxIn ? { minIn, maxIn, observedAt, label: cfg.label } : null;
 }
 
-const configs: Config[] = [
+const configs: BoyneConfig[] = [
   { slug: "loon", url: "https://www.loonmtn.com/mountain-report", feedUrl: "https://www.loonmtn.com/api/reportpal?resortName=lm&useReportPal=true", resortName: "Loon Mountain", location: "Mountain", label: "Mountain" },
   { slug: "snoqualmie", url: "https://www.summitatsnoqualmie.com/mountain-report", feedUrl: "https://www.summitatsnoqualmie.com/api/reportpal?resortName=ss&useReportPal=true", resortName: "Snoqualmie", location: "Summit West", label: "Summit West" },
 ];

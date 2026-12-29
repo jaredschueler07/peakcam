@@ -65,7 +65,8 @@ export default async function SnowReport() {
   // Next.js keeps serving the last good page instead of caching an empty
   // snow report at 200. The Snow Scores fail soft: without them the table is
   // the conditions-rating one.
-  const [resorts, headlineScores]: [ResortWithData[], HeadlineScoreIndex] = await Promise.all([getAllResorts(), loadHeadlineScores()]);
+  const [resorts, headlineScores]: [ResortWithData[], HeadlineScoreIndex] = await Promise.all([getAllResorts({ observedDates: true }), loadHeadlineScores()]);
+  const nowIso = new Date().toISOString();
 
   return (
     <>
@@ -74,7 +75,7 @@ export default async function SnowReport() {
         dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
       <main id="main-content">
-        <SnowReportPage resorts={resorts} headlineScores={headlineScores} />
+        <SnowReportPage resorts={resorts} headlineScores={headlineScores} nowIso={nowIso} />
       </main>
     </>
   );

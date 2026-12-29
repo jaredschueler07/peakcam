@@ -10,6 +10,8 @@ import { CONDITIONS_LABEL, CONDITIONS_TODAY_LABEL, SNOW_SCORE_LABEL, conditionsT
 import { searchResorts } from "@/lib/resort-search";
 import { recordBugAction } from "@/lib/bug-reports/client";
 import { isModelEstimate } from "@/lib/snow-source";
+import { resortDepthDisplay } from "@/lib/depth-display";
+import { useDepthTime } from "@/lib/use-depth-time";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import { PCT_OF_NORMAL_NULL_COPY, compareNullsLast, displayedPctOfNormal, pctOfNormalStatus } from "@/lib/resort-copy";
 import type { ResortWithData } from "@/lib/types";
@@ -42,10 +44,16 @@ interface SnowReportPageProps {
    * table has no Snow Score column and the conditions rating keeps its chip.
    */
   headlineScores?: HeadlineScoreIndex;
+  /** Server render timestamp (ISO-8601) so official_depth freshness agrees between SSR and hydration. */
+  nowIso?: string;
 }
 
-export function SnowReportPage({ resorts, headlineScores }: SnowReportPageProps) {
-  const [now] = useState(() => new Date());
+export function SnowReportPage({ resorts, headlineScores, nowIso }: SnowReportPageProps) {
+  const { serverNow: now, depthNow } = useDepthTime(nowIso);
+  const depths = useMemo(
+    () => new Map(resorts.map((r) => [r.id, resortDepthDisplay(r.snow_report, depthNow)])),
+    [resorts, depthNow],
+  );
   const [sortKey, setSortKey] = useState<SortKey>("base");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
   const [stateFilter, setStateFilter] = useState("All");
@@ -82,7 +90,11 @@ export function SnowReportPage({ resorts, headlineScores }: SnowReportPageProps)
 
       switch (sortKey) {
         case "name": diff = a.name.localeCompare(b.name); break;
-        case "base": diff = (sa.base_depth ?? -1) - (sb.base_depth ?? -1); break;
+        case "base": {
+          const da = depths.get(a.id)?.value ?? null;
+          const db = depths.get(b.id)?.value ?? null;
+          return compareNullsLast(da, db, sortDir);
+        }
         case "24h": diff = (sa.new_snow_24h ?? -1) - (sb.new_snow_24h ?? -1); break;
         case "48h": diff = (sa.new_snow_48h ?? -1) - (sb.new_snow_48h ?? -1); break;
         case "trails": diff = (sa.trails_open ?? -1) - (sb.trails_open ?? -1); break;
@@ -99,7 +111,7 @@ export function SnowReportPage({ resorts, headlineScores }: SnowReportPageProps)
 
       return sortDir === "desc" ? -diff : diff;
     });
-  }, [resorts, sortKey, sortDir, stateFilter, query, now, verdicts, hasScores]);
+  }, [resorts, sortKey, sortDir, stateFilter, query, now, verdicts, hasScores, depths]);
 
   function handleSort(key: SortKey) {
     if (sortKey === key) {
@@ -209,6 +221,7 @@ export function SnowReportPage({ resorts, headlineScores }: SnowReportPageProps)
             <tbody>
               {sorted.map((resort, i) => {
                 const snow = resort.snow_report!;
+                const depth = depths.get(resort.id) ?? resortDepthDisplay(snow, depthNow);
                 const offSeason = isOffSeason(resort.lat, now);
                 // The publishable figure, or why there is none (lib/resort-copy.ts): the same rule as the API.
                 const pct = pctOfNormalStatus(snow, Boolean(resort.snotel_station_id));
@@ -259,9 +272,26 @@ export function SnowReportPage({ resorts, headlineScores }: SnowReportPageProps)
                     </td>
                     <td className="px-3 py-3 text-bark hidden sm:table-cell">{resort.state}</td>
                     <td className="px-3 py-3 text-right">
-                      <span className="text-ink font-bold tabular-nums">
-                        {snow.base_depth != null ? `${snow.base_depth}″` : "—"}
-                      </span>
+                      <div data-testid="report-depth" className="inline-flex flex-wrap items-baseline justify-end gap-x-1.5">
+                        <span
+                          title={depth.label === "Base" ? depth.title : undefined}
+                          className="text-ink font-bold tabular-nums whitespace-nowrap"
+                        >
+                          {depth.formatted}
+                        </span>
+                        {depth.value != null && depth.label !== "Base" && (
+                          <span
+                            title={depth.title}
+                            className="font-mono text-[10px] font-normal uppercase tracking-[0.06em] text-bark whitespace-nowrap"
+                          >
+                            {depth.label}
+                            {depth.srNote && <span className="sr-only">{depth.srNote}</span>}
+                          </span>
+                        )}
+                        {depth.value != null && depth.label === "Base" && depth.srNote && (
+                          <span className="sr-only">{depth.srNote}</span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-3 py-3 text-right">
                       <span className={`font-bold tabular-nums ${(snow.new_snow_24h ?? 0) >= 8 ? "text-alpen-dk" : "text-bark-dk"}`}>

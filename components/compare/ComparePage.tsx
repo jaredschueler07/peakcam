@@ -9,8 +9,9 @@ import { MAX_COMPARE_RESORTS, buildCompareHref } from "@/lib/compare-params";
 import { isOffSeason, OFF_SEASON_COLOR, parseConditionsString } from "@/lib/map-utils";
 import { headlineRating, type HeadlineRating, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import { CONDITIONS_LABEL, CONDITIONS_TODAY_LABEL, SNOW_SCORE_LABEL, headlineStatusText, ratingWord } from "@/lib/rating-labels";
-import { isModelEstimate, sourceLabel } from "@/lib/snow-source";
-import { depthDisplay } from "@/lib/depth-display";
+import { sourceLabel } from "@/lib/snow-source";
+import { useDepthTime } from "@/lib/use-depth-time";
+import { resortDepthDisplay } from "@/lib/depth-display";
 import { HeadlineBadge } from "@/components/ui/Badge";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import type { ResortWithData, ConditionRating } from "@/lib/types";
@@ -77,6 +78,7 @@ function ResortPicker({
   selectedSlugs: string[];
   onAdd: (resort: ResortWithData) => void;
 }) {
+  const { depthNow } = useDepthTime();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -147,7 +149,7 @@ function ResortPicker({
       {open && results.length > 0 && (
         <div className="absolute top-full left-0 right-0 mt-2 bg-cream-50 border-[1.5px] border-ink rounded-[14px] shadow-stamp z-50 max-h-60 overflow-y-auto">
           {results.map((resort) => {
-            const depth = depthDisplay(resort.snow_report?.base_depth, resort.snow_report?.source);
+            const depth = resortDepthDisplay(resort.snow_report, depthNow);
             return (
               <button
                 key={resort.slug}
@@ -163,8 +165,8 @@ function ResortPicker({
                     title={depth.title}
                     className="font-mono font-bold text-alpen-dk text-[12px] shrink-0 tabular-nums"
                   >
-                    {resort.snow_report.base_depth}″
-                    {isModelEstimate(resort.snow_report.source) && <>{" "}<ModelBadge short /></>}
+                    {depth.formatted}
+                    {depth.isEstimated && <>{" "}<ModelBadge short /></>}
                     {!depth.isEstimated && (
                       <span className="ml-1 font-mono text-[10px] font-normal uppercase tracking-[0.06em] text-bark">
                         {depth.label}
@@ -342,7 +344,7 @@ export function ComparePage({
   loadFailed = false,
   headlineScores,
 }: Props) {
-  const [now] = useState(() => new Date());
+  const { serverNow: now, depthNow } = useDepthTime();
   const initialKey = initialResorts.map((r) => r.slug).join(",");
   const [prevInitialKey, setPrevInitialKey] = useState(initialKey);
   const [resorts, setResorts] = useState<ResortWithData[]>(initialResorts);
@@ -384,7 +386,7 @@ export function ComparePage({
   }
 
   // Pre-compute arrays for "best" highlighting
-  const baseDisplays = resorts.map((r) => depthDisplay(r.snow_report?.base_depth, r.snow_report?.source));
+  const baseDisplays = resorts.map((r) => resortDepthDisplay(r.snow_report, depthNow));
   const baseDepths = baseDisplays.map((d) => d.value);
   const snow24hVals = resorts.map((r) => r.snow_report?.new_snow_24h ?? null);
   const snow48hVals = resorts.map((r) => r.snow_report?.new_snow_48h ?? null);
@@ -430,7 +432,8 @@ export function ComparePage({
       })),
     }] : []),
     {
-      label: "BASE DEPTH",
+      label: baseDisplays.some(d => d.label === "Resort" && d.formatted.includes("–"))
+        ? "BASE DEPTH (ranked by low end)" : "BASE DEPTH",
       values: baseDisplays.map((d, i) => ({
         display: d.formatted,
         note: d.value != null ? d.label : undefined,
@@ -454,9 +457,8 @@ export function ComparePage({
       })),
     },
     {
-      // Where the three numbers above come from: a station reading and a
-      // weather-model estimate are compared side by side, so each says which.
-      label: "SNOW SOURCE",
+      // Base depth has its own source. These labels apply to snowfall only.
+      label: "24H / 48H SNOW SOURCE",
       values: resorts.map((r) => ({
         display: r.snow_report ? sourceLabel(r.snow_report.source) : "—",
         isBest: false,
