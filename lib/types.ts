@@ -281,6 +281,8 @@ export interface SnowReport {
    * known. `updated_at` above is the sync's write time, not the reading time.
    */
   observed_date?: string | null;
+  /** Resort time zone for comparing a daily reading with today's local date. */
+  observed_time_zone?: string | null;
   /** Optional fresh operator-reported base depth range from `resort_depths` via `latest_snow_reports` (migration 045). */
   official_depth?: OfficialDepth | null;
   /** UTC ISO timestamp of the model hour an `open_meteo` row was built from (migration 045). */

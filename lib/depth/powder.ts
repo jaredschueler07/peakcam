@@ -1,6 +1,6 @@
 import type { DepthSource, ParsedDepth } from "./types";
 
-type PowderConfig = { slug: string; url: string; resortId: number; expectedName: string; label?: string; useBaseRange?: boolean };
+type PowderConfig = { slug: string; url: string; resortId: number; expectedName: string; label?: string; useBaseRange?: boolean; midStation?: boolean };
 
 const CONFIGS: readonly PowderConfig[] = [
   { slug: "crystal-mountain", url: "https://www.crystalmountainresort.com/the-mountain/mountain-report-and-webcams", resortId: 80, expectedName: "Crystal Mountain" },
@@ -12,6 +12,14 @@ const CONFIGS: readonly PowderConfig[] = [
   { slug: "bear-mountain", url: "https://www.bigbearmountainresort.com/mountain-information", resortId: 57, expectedName: "Bear Mountain", useBaseRange: true },
   { slug: "mont-tremblant", url: "https://www.tremblant.ca/mountain-village/mountain-report", resortId: 4, expectedName: "Tremblant" },
   { slug: "snow-valley", url: "https://www.bigbearmountainresort.com/mountain-information", resortId: 173, expectedName: "Snow Valley", useBaseRange: true },
+  { slug: "sugarbush", url: "https://www.sugarbush.com/mountain/conditions", resortId: 70, expectedName: "Sugarbush", useBaseRange: true },
+  { slug: "snowshoe", url: "https://www.snowshoemtn.com/mountain-info/mountain-report", resortId: 2, expectedName: "Snowshoe" },
+  { slug: "june-mountain", url: "https://www.junemountain.com/mountain-information/mountain-report", resortId: 59, expectedName: "June Mountain" },
+  { slug: "stratton", url: "https://www.stratton.com/the-mountain/mountain-report", resortId: 1, expectedName: "Stratton" },
+  { slug: "winter-park", url: "https://www.winterparkresort.com/the-mountain/mountain-report", resortId: 5, expectedName: "Winter Park", useBaseRange: true },
+  { slug: "deer-valley", url: "https://www.deervalley.com/explore-the-mountain/mountain-report", resortId: 49, expectedName: "Deer Valley" },
+  { slug: "solitude", url: "https://www.solitudemountain.com/mountain-and-village/conditions-and-maps", resortId: 65, expectedName: "Solitude", midStation: true, label: "Mid-mountain" },
+  { slug: "arapahoe-basin", url: "https://www.arapahoebasin.com/snow-report/", resortId: 93, expectedName: "Arapahoe Basin", midStation: true, label: "Mid-mountain" },
 ];
 
 const MAX_DEPTH_IN = 600;
@@ -98,7 +106,10 @@ function parsePowderFeed(body: string, config: PowderConfig): ParsedDepth | null
   const snow = root.SnowReport;
   if (!isRecord(snow)) return null;
   const observedAt = parseTimestamp(snow.LastUpdate);
-  const baseArea = snow.BaseArea;
+  // Solitude and Arapahoe Basin publish only a mid-mountain base. Only
+  // use that field on the specific reviewed feeds and show its location.
+  const baseArea = config.midStation ? snow.MidMountainArea : snow.BaseArea;
+  if (config.midStation && (!isRecord(baseArea) || baseArea.Name !== "Mid-Mountain")) return null;
   if (!observedAt || !isRecord(baseArea)) return null;
 
   const baseIn = parseDepth(baseArea.BaseIn);

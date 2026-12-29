@@ -371,3 +371,16 @@ test("freshly fetched old daily or model values cannot outrank a current depth",
   assert.equal(current.formatted, "12–18″");
   assert.doesNotMatch(current.title ?? "", /Station 15/);
 });
+
+test("station days expire at local midnight, including after daylight saving changes", () => {
+  const station = { source: "snotel" as const, base_depth: 10, observed_date: "2026-12-28", observed_time_zone: "America/Los_Angeles" };
+  const label = (at: string, extra: Partial<SnowReport> = {}) => resortDepthDisplay({ ...station, ...extra }, new Date(at)).label;
+  assert.equal(label("2026-12-30T00:00:00Z"), "Station");
+  assert.equal(label("2026-12-30T07:59:59Z"), "Station");
+  assert.equal(label("2026-12-30T08:00:00Z"), "Stale");
+  assert.equal(label("2026-12-30T05:00:00Z", { observed_time_zone: "America/New_York" }), "Stale");
+  assert.equal(label("2026-12-30T00:00:00Z", { observed_date: "2026-12-30" }), "Stale");
+  assert.equal(label("2026-12-30T00:00:00Z", { observed_time_zone: "invalid" }), "Stale");
+  assert.equal(label("2026-03-09T06:59:59Z", { observed_date: "2026-03-07" }), "Station");
+  assert.equal(label("2026-03-09T07:00:00Z", { observed_date: "2026-03-07" }), "Stale");
+});

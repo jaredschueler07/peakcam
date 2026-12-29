@@ -17,7 +17,7 @@ const feed = (overrides: Record<string, unknown> = {}, snow: Record<string, unkn
     SnowReport: { LastUpdate: "2026-12-23T10:17:11-0800", SnowBaseRangeIn: "30 - 44", ...snow, BaseArea: { Name: "Main Lodge", BaseIn: "30", ...base } },
   });
 
-test("exports the 8 configured mtnpowder sources", () => {
+test("exports the reviewed MtnPowder sources", () => {
   assert.deepEqual(
     powderSources.map(({ slug, url, feedUrl }) => ({ slug, url, feedUrl })),
     [
@@ -29,6 +29,14 @@ test("exports the 8 configured mtnpowder sources", () => {
       { slug: "bear-mountain", url: "https://www.bigbearmountainresort.com/mountain-information", feedUrl: "https://www.mtnpowder.com/feed?resortId=57" },
       { slug: "mont-tremblant", url: "https://www.tremblant.ca/mountain-village/mountain-report", feedUrl: "https://www.mtnpowder.com/feed?resortId=4" },
       { slug: "snow-valley", url: "https://www.bigbearmountainresort.com/mountain-information", feedUrl: "https://www.mtnpowder.com/feed?resortId=173" },
+      { slug: "sugarbush", url: "https://www.sugarbush.com/mountain/conditions", feedUrl: "https://www.mtnpowder.com/feed?resortId=70" },
+      { slug: "snowshoe", url: "https://www.snowshoemtn.com/mountain-info/mountain-report", feedUrl: "https://www.mtnpowder.com/feed?resortId=2" },
+      { slug: "june-mountain", url: "https://www.junemountain.com/mountain-information/mountain-report", feedUrl: "https://www.mtnpowder.com/feed?resortId=59" },
+      { slug: "stratton", url: "https://www.stratton.com/the-mountain/mountain-report", feedUrl: "https://www.mtnpowder.com/feed?resortId=1" },
+      { slug: "winter-park", url: "https://www.winterparkresort.com/the-mountain/mountain-report", feedUrl: "https://www.mtnpowder.com/feed?resortId=5" },
+      { slug: "deer-valley", url: "https://www.deervalley.com/explore-the-mountain/mountain-report", feedUrl: "https://www.mtnpowder.com/feed?resortId=49" },
+      { slug: "solitude", url: "https://www.solitudemountain.com/mountain-and-village/conditions-and-maps", feedUrl: "https://www.mtnpowder.com/feed?resortId=65" },
+      { slug: "arapahoe-basin", url: "https://www.arapahoebasin.com/snow-report/", feedUrl: "https://www.mtnpowder.com/feed?resortId=93" },
     ],
   );
 });
@@ -43,6 +51,14 @@ test("parses active resorts, preserves labels, fractional depths, Big Bear range
     ["bear-mountain", feed({ Name: "Bear Mountain" }, { LastUpdate: "2026-12-23T09:38:26-0800", SnowBaseRangeIn: "12 - 18" }, { Name: "Bear Mountain ", BaseIn: "12" }), { minIn: 12, maxIn: 18, observedAt: "2026-12-23T17:38:26.000Z", label: "Snow depth" }],
     ["mont-tremblant", feed({ Name: "Tremblant" }, { LastUpdate: "2026-12-23T13:46:01-0500", SnowBaseRangeIn: "18 - 24" }, { Name: "Village", BaseIn: "18" }), { minIn: 18, maxIn: 18, observedAt: "2026-12-23T18:46:01.000Z", label: "Village" }],
     ["snow-valley", feed({ Name: "Snow Valley" }, { LastUpdate: "2026-12-23T09:40:00-0800", SnowBaseRangeIn: "12 - 18" }, { Name: "Snow Valley", BaseIn: "12" }), { minIn: 12, maxIn: 18, observedAt: "2026-12-23T17:40:00.000Z", label: "Snow depth" }],
+    ["sugarbush", feed({ Name: "Sugarbush" }, { LastUpdate: "2026-12-23T08:00:00-0500", SnowBaseRangeIn: "8-20", MidMountainArea: { BaseIn: "14" }, SummitArea: { BaseIn: "20" } }, { Name: "Sugarbush", BaseIn: "8" }), { minIn: 8, maxIn: 20, observedAt: "2026-12-23T13:00:00.000Z", label: "Snow depth" }],
+    ["snowshoe", feed({ Name: "Snowshoe" }, { LastUpdate: "2026-12-23T08:30:00-0500", SnowBaseRangeIn: "50", MidMountainArea: { BaseIn: "50" }, SummitArea: { BaseIn: "50" } }, { Name: "Snowshoe", BaseIn: "50" }), { minIn: 50, maxIn: 50, observedAt: "2026-12-23T13:30:00.000Z", label: "Base" }],
+    ["june-mountain", feed({ Name: "June Mountain" }, { SnowBaseRangeIn: "35" }, { Name: "The Chalet", BaseIn: "35" }), { minIn: 35, maxIn: 35, observedAt: "2026-12-23T18:17:11.000Z", label: "The Chalet" }],
+    ["stratton", feed({ Name: "Stratton" }, { SnowBaseRangeIn: "12" }, { Name: "Base", BaseIn: "12" }), { minIn: 12, maxIn: 12, observedAt: "2026-12-23T18:17:11.000Z", label: "Base" }],
+    ["winter-park", feed({ Name: "Winter Park" }, { SnowBaseRangeIn: "24 - 27" }, { Name: "Village", BaseIn: "24" }), { minIn: 24, maxIn: 27, observedAt: "2026-12-23T18:17:11.000Z", label: "Snow depth" }],
+    ["deer-valley", feed({ Name: "Deer Valley" }, { SnowBaseRangeIn: "26" }, { Name: "Base", BaseIn: "26" }), { minIn: 26, maxIn: 26, observedAt: "2026-12-23T18:17:11.000Z", label: "Base" }],
+    ["solitude", feed({ Name: "Solitude" }, { SnowBaseRangeIn: "39", MidMountainArea: { Name: "Mid-Mountain", BaseIn: "39" } }, { Name: "--", BaseIn: "--" }), { minIn: 39, maxIn: 39, observedAt: "2026-12-23T18:17:11.000Z", label: "Mid-mountain" }],
+    ["arapahoe-basin", feed({ Name: "Arapahoe Basin" }, { SnowBaseRangeIn: "24", MidMountainArea: { Name: "Mid-Mountain", BaseIn: "24" } }, { Name: "--", BaseIn: "--" }), { minIn: 24, maxIn: 24, observedAt: "2026-12-23T18:17:11.000Z", label: "Mid-mountain" }],
     ["snow-valley", feed({ Name: "  snow   valley ", OperatingStatus: "Closed" }, { LastUpdate: "2026-12-23T09:40:00-0800", SnowBaseRangeIn: " 12 – 18 " }, { Name: "Snow Valley", BaseIn: "18" }), { minIn: 12, maxIn: 18, observedAt: "2026-12-23T17:40:00.000Z", label: "Snow depth" }],
     ["snow-summit", feed({ Name: "Snow Summit" }, { LastUpdate: "2026-12-23T09:35:47-0800", SnowBaseRangeIn: "12 - 18" }, { Name: "Summit Base", BaseIn: "15" }), { minIn: 12, maxIn: 18, observedAt: "2026-12-23T17:35:47.000Z", label: "Snow depth" }],
     ["snow-summit", feed({ Name: "Snow Summit" }, { LastUpdate: "2026-12-23T09:35:47-0800", SnowBaseRangeIn: "12 - 12" }, { Name: "Snow Summit", BaseIn: "12" }), { minIn: 12, maxIn: 12, observedAt: "2026-12-23T17:35:47.000Z", label: "Snow depth" }],
@@ -108,6 +124,15 @@ test("rejects mismatched names, placeholders, season closed, bad timestamps, bad
     ["bear-mountain", feed({ Name: "Snow Valley" }, { SnowBaseRangeIn: "12 - 18" }, { BaseIn: "12" }), "bear-mountain got snow-valley"],
     ["snow-valley", feed({ Name: "Snow Summit" }, { SnowBaseRangeIn: "12 - 18" }, { BaseIn: "12" }), "snow-valley got snow-summit"],
     ["snow-valley", feed({ Name: "Bear Mountain" }, { SnowBaseRangeIn: "12 - 18" }, { BaseIn: "12" }), "snow-valley got bear-mountain"],
+    ["sugarbush", feed({ Name: "Sugarbush Resort" }, { LastUpdate: "2026-12-23T08:00:00-0500", SnowBaseRangeIn: "8-20" }, { Name: "Sugarbush", BaseIn: "8" }), "wrong resort sugarbush"],
+    ["sugarbush", feed({ Name: "Snowshoe" }, { LastUpdate: "2026-12-23T08:00:00-0500", SnowBaseRangeIn: "8-20" }, { Name: "Snowshoe", BaseIn: "8" }), "sugarbush got snowshoe"],
+    ["sugarbush", feed({ Name: "Sugarbush", OperatingStatus: "Closed for the season" }, { LastUpdate: "2026-12-23T08:00:00-0500", SnowBaseRangeIn: "8-20" }, { Name: "Sugarbush", BaseIn: "8" }), "sugarbush closed for season"],
+    ["sugarbush", feed({ Name: "Sugarbush" }, { LastUpdate: "2026-12-23T08:00:00-0500", SnowBaseRangeIn: "8-20" }, { Name: "Sugarbush", BaseIn: "7" }), "sugarbush base below range"],
+    ["sugarbush", feed({ Name: "Sugarbush" }, { LastUpdate: "2026-12-23T08:00:00-0500", SnowBaseRangeIn: "8-20" }, { Name: "Sugarbush", BaseIn: "21" }), "sugarbush base above range"],
+    ["snowshoe", feed({ Name: "Snowshoe Mountain" }, { LastUpdate: "2026-12-23T08:30:00-0500", SnowBaseRangeIn: "50" }, { Name: "Snowshoe", BaseIn: "50" }), "wrong resort snowshoe"],
+    ["snowshoe", feed({ Name: "Sugarbush" }, { LastUpdate: "2026-12-23T08:30:00-0500", SnowBaseRangeIn: "50" }, { Name: "Sugarbush", BaseIn: "50" }), "snowshoe got sugarbush"],
+    ["snowshoe", feed({ Name: "Snowshoe", OperatingStatus: "Closed for the season" }, { LastUpdate: "2026-12-23T08:30:00-0500", SnowBaseRangeIn: "50" }, { Name: "Snowshoe", BaseIn: "50" }), "snowshoe closed for season"],
+    ["snowshoe", feed({ Name: "Snowshoe" }, { LastUpdate: "2026-12-23T08:30:00-0500", SnowBaseRangeIn: "--" }, { Name: "Snowshoe", BaseIn: "50" }), "snowshoe bad range"],
     ["snow-valley", feed({ Name: "Snow Valley", OperatingStatus: "Closed for the season" }, { SnowBaseRangeIn: "12 - 18" }, { BaseIn: "12" }), "snow-valley closed for season"],
     ["snow-valley", feed({ Name: "Snow Valley" }, { LastUpdate: "2026-12-23T10:17:11", SnowBaseRangeIn: "12 - 18" }, { BaseIn: "12" }), "snow-valley bad timestamp"],
     ["snow-summit", feed({ Name: "Snow Summit" }, { SnowBaseRangeIn: "12 - 18" }, { BaseIn: "11" }), "base below range"],
@@ -137,4 +162,11 @@ test("rejects mismatched names, placeholders, season closed, bad timestamps, bad
     ...([null, undefined, 42, {}] as unknown[]).map((body, i): [string, string, string] => ["mammoth", body as string, `nonstring#${i}`]),
   ];
   for (const [slug, body, label] of cases) assert.equal(src(slug).parse(body), null, label);
+});
+
+test("a mid-mountain reading is never silently substituted at other mountains", () => {
+  const mid = { Name: "Mid-Mountain", BaseIn: "39" };
+  assert.equal(src("deer-valley").parse(feed({Name:"Deer Valley"}, {MidMountainArea:mid}, {BaseIn:"--"})), null);
+  assert.equal(src("solitude").parse(feed({Name:"Solitude"}, {MidMountainArea:{...mid, Name:"Summit"}})), null);
+  assert.equal(src("arapahoe-basin").parse(feed({Name:"Arapahoe Basin"})), null);
 });

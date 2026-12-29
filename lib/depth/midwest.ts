@@ -146,6 +146,8 @@ export const midwestSources: DepthSource[] = [
   page("crystal-mountain-michigan", "https://www.crystalmountain.com/ski/cams-conditions/mountain-report", /^Mountain Report \| Crystal Mountain Michigan$/i, crystal),
   page("devils-head", "https://www.devilsheadresort.com/ski-resort-mountain-sauk-merrimac-wi-wisconsin/snow-report/", /^Snow Report \| Devil['’]s Head Resort$/i, devilsHead),
   page("granite-peak", "https://www.skigranitepeak.com/mountain-info/snow-weather", /^Snow & Weather \| Granite Peak$/i, granite),
+  page("lutsen", "https://www.lutsen.com/mountain-info/snow-weather", /^Snow & Weather \| Lutsen Mountains$/i, granite),
+  page("snowriver", "https://www.snowriver.com/mountain-info/snow-weather", /^Snow & Weather \| Snowriver Mountain Resort$/i, granite),
   page("schuss-mountain", "https://www.shantycreek.com/ski/conditions-cams/", /^Ski Conditions, Snow Reports.*Shanty Creek Resort$/i, schuss),
   page("ski-brule", "https://skibrule.com/brule-mountain/snow-conditions/", /^Ski Brule Snow Report.*Michigan$/i, brule),
   page("welch-village", "https://www.welchvillage.com/snow-report/", /^Snow Report and Open Runs \| Welch Village$/i, welch),

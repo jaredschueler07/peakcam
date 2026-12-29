@@ -37,6 +37,7 @@ export interface LineupOption {
   officialDepth?: OfficialDepth | null;
   newSnow24hIn: number | null;
   observedDate?: string | null;
+  observedTimeZone?: string | null;
   updatedAt?: string | null;
   modelValidAt?: string | null;
   /** The source of telemetry, independent of a resort-published base. */
@@ -259,6 +260,7 @@ export function HubLineup({ hubLabel, options, nowIso }: Props) {
                 const effectiveSource = option.source ?? (option.modelEstimate ? "open_meteo" : undefined);
                 const depth = resortDepthDisplay({ base_depth: option.baseIn, source: effectiveSource,
                   official_depth: option.officialDepth, observed_date: option.observedDate,
+                  observed_time_zone: option.observedTimeZone,
                   updated_at: option.updatedAt, model_valid_at: option.modelValidAt,
                 }, depthNow);
                 const base = depth.label === "Stale"

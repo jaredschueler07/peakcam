@@ -2,6 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { localReportTime, parseRange, reportText } from "./parse";
 
+test("Canadian resort reports use permanent local clock rules without losing the 2026 spring gap", () => {
+  assert.equal(localReportTime("December 29, 2026 9:47 AM", "America/Edmonton"), "2026-12-29T15:47:00.000Z");
+  assert.equal(localReportTime("December 29, 2026 9:47 AM", "America/Vancouver"), "2026-12-29T16:47:00.000Z");
+  assert.equal(localReportTime("November 1, 2026 1:30 AM", "America/Edmonton"), "2026-11-01T07:30:00.000Z");
+  assert.equal(localReportTime("November 2, 2025 1:30 AM", "America/Edmonton"), null);
+  assert.equal(localReportTime("March 8, 2026 2:30 AM", "America/Vancouver"), null);
+});
+
 test("reportText strips active blocks, comments, tags and decodes entities once", () => {
   const html =
     `<!-- hidden 99-100" --><script>var x = 1; /* 1-2" */</script><style>.a{color:red}</style>` +

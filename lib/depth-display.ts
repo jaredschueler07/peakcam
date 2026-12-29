@@ -8,6 +8,7 @@
 
 import { formatOfficialDepth, freshOfficialDepth, visibleBaseDepth, type OfficialDepth } from "./depth/public";
 import { MODEL_ESTIMATE_TITLE, isModelEstimate } from "./snow-source";
+import { localDay } from "./resort-timezone";
 import type { SnowReportSource } from "./types";
 
 export { visibleBaseDepth };
@@ -100,6 +101,19 @@ export function depthDisplay(
   };
 }
 
+// Compare calendar days at the resort. A UTC midnight rollover can otherwise
+// drop yesterday's daily observation in the middle of the ski day.
+function stationDayCurrent(day: string, now: Date, zone?: string | null): boolean {
+  const reading = Date.parse(day + "T00:00:00Z");
+  if (!Number.isFinite(reading) || new Date(reading).toISOString().slice(0, 10) !== day) return false;
+  try {
+    const today = Date.parse(localDay(now, zone ?? "UTC") + "T00:00:00Z");
+    return reading === today || today - reading === 86_400_000;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Depth display preferring a fresh operator-reported `official_depth` range
  * on the resort cards. The underlying station or model reading stays separate.
@@ -112,6 +126,7 @@ export function resortDepthDisplay(
     source?: SnowReportSource | null;
     official_depth?: OfficialDepth | null;
     observed_date?: string | null;
+    observed_time_zone?: string | null;
     model_valid_at?: string | null;
     updated_at?: string | null;
   } | null | undefined,
@@ -124,11 +139,9 @@ export function resortDepthDisplay(
   const day = base.isStation && report?.observed_date;
   const hour = base.isEstimated && report?.model_valid_at;
   const ms = now.getTime();
-  const dayMs = day ? Date.parse(day + "T00:00:00Z") : NaN;
   const hourMs = hour ? Date.parse(hour) : NaN;
   const stale = Boolean(
-    (day && (!Number.isFinite(ms) || !Number.isFinite(dayMs) || new Date(dayMs).toISOString().slice(0, 10) !== day ||
-      dayMs > ms || ms - dayMs >= 48 * 3_600_000)) ||
+    (day && !stationDayCurrent(day, now, report?.observed_time_zone)) ||
     (hour && (!Number.isFinite(ms) || !Number.isFinite(hourMs) || ms - hourMs > 36 * 3_600_000 || hourMs - ms > 900_000)),
   );
   if (!official) {

@@ -6,6 +6,8 @@ import type { Cam } from "./types";
 const YOUTUBE_ID_RE = /^[\w-]{11}$/;
 const CAMSTREAMER_EMBED_URL_RE = /^https:\/\/camstreamer\.com\/embed\/[A-Za-z0-9]{40}$/;
 const BROWNRICE_EMBED_URL_RE = /^https:\/\/(?:player|live[1-4])\.brownrice\.com\/embed\/[A-Za-z0-9_-]{1,80}$/;
+// Wolf Creek uses a literal &em=1 in the path of the Base iframe on https://wolfcreekski.com/webcams/.
+const WOLF_CREEK_BASE_EMBED_URL = "https://live2.brownrice.com/embed/wolfcreektreasure&em=1";
 
 /** Stable PeakCam redirect URL for a reviewed Big White rotating JPEG, else null. */
 export function bigWhiteFrameUrl(raw: string | null | undefined): string | null {
@@ -52,7 +54,7 @@ export function isTrustedCamStreamerEmbed(raw: string | null | undefined): boole
 
 /** True only for an exact allowlisted Brownrice live embed URL with no query, hash, credentials, or port. */
 export function isTrustedBrownriceEmbed(raw: string | null | undefined): boolean {
-  return !!raw && BROWNRICE_EMBED_URL_RE.test(raw) && cameraFrameSrc(raw) === raw;
+  return !!raw && (BROWNRICE_EMBED_URL_RE.test(raw) || raw === WOLF_CREEK_BASE_EMBED_URL) && cameraFrameSrc(raw) === raw;
 }
 
 /** Resolve safe embed/feed URL for a camera, enforcing HTTPS for iframes and valid IDs for YouTube. */

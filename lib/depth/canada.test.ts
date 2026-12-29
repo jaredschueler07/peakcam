@@ -4,6 +4,8 @@ import { canadaSources } from "./canada";
 
 const sunUrl = "https://www.sunpeaksresort.com/ski-ride/weather-conditions-cams/weather-snow-report";
 const horseUrl = "https://horseshoeresort.com/ski-report-trails/";
+const bigWhiteUrl = "https://www.bigwhite.com/daily-snow-report";
+const seymourUrl = "https://mtseymour.ca/the-mountain/todays-conditions-hours";
 const now = new Date("2026-12-29T22:05:00Z");
 
 function source(slug: string) {
@@ -37,6 +39,7 @@ const cape = (changes: Record<string, unknown> = {}) => JSON.stringify({
 
 test("Canadian sources map only verified official reports and reject conflicting identities", () => {
   assert.deepEqual(canadaSources.map(({slug, url, feedUrl}) => [slug, url, feedUrl]), [
+    ["big-white", bigWhiteUrl, undefined], ["mt-seymour", seymourUrl, undefined],
     ["horseshoe-resort", horseUrl, undefined], ["sun-peaks", sunUrl, undefined],
     ["cape-smokey", "https://www.capesmokey.ca/conditions/", "https://www.capesmokey.ca/api/operations.php"],
   ]);
@@ -48,6 +51,34 @@ test("Canadian sources map only verified official reports and reject conflicting
       "<!--" + html + "-->", "<script>" + html + "</script>", html + html, html + " ".repeat(1_000_000),
     ]) assert.equal(parse(bad, now), null);
   }
+});
+
+test("Big White requires the dated alpine base and matching metric and imperial values", () => {
+  const { parse } = source("big-white");
+  const html = '<head><link rel="canonical" href="' + bigWhiteUrl.replace("https:", "http:") +
+    '"><title>Daily Snow Report | Big White Ski Resort Ltd.</title></head><body>Last Updated: December 29th, 2026 15:31 PM MST ' +
+    'New Snow 1 cm Alpine snow Base 107&nbsp;cm Cumulative snowfall 170 cm Alpine snow Base 42 in Cumulative snowfall 67 in</body>';
+  assert.deepEqual(parse(html), {minIn:42, maxIn:42, observedAt:"2026-12-29T22:31:00.000Z", label:"Alpine"});
+  for (const [from, to] of [["PM", "AM"], ["MST", "PST"], ["29th", "29st"], ["107", "170"], ["42 in", "42 cm"],
+    ["15:31", "25:31"], ["bigwhite.com", "example.com"], ["107", "0"], ["Alpine snow Base", "Alpine snow"]]) {
+    assert.equal(parse(html.replace(from, to)), null, from);
+  }
+});
+
+test("Mt Seymour uses at-the-base snow only on the matching local day", () => {
+  const { parse } = source("mt-seymour");
+  const html = '<head><link rel="canonical" href="' + seymourUrl +
+    '"><title>Today&#039;s Conditions &amp; Hours | Vancouver&#039;s Mt Seymour</title></head><body>' +
+    "Today's Conditions &amp; Hours Last Updated: Tue Dec 29 @ 03:52pm 5 cm 48hr Snowfall " +
+    "155 cm At The Summit 126 cm At The Base 243 cm This Season</body>";
+  const check = new Date("2026-12-30T01:30:00Z");
+  assert.deepEqual(parse(html, check), {minIn:50, maxIn:50, label:"Base", observedAt:"2026-12-29T22:52:00.000Z"});
+  for (const [from, to] of [["Tue", "Wed"], ["29", "28"], ["126", "0"], ["126 cm", "126 in"], ["At The Base", "Year To Date"]]) {
+    assert.equal(parse(html.replace(from, to), check), null);
+  }
+  assert.equal(parse(html, now), null);
+  assert.equal(parse(html, new Date("2026-12-30T08:00:00Z")), null);
+  assert.equal(parse(html), null);
 });
 
 test("Sun Peaks keeps mid-mountain distinct from alpine and requires the local report day and clock", () => {

@@ -23,6 +23,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import { normalizeStrictIsoTimestamp } from "./depth/public";
+import { resortTimeZone, type TimeZoneResort } from "./resort-timezone";
 import { endOfDayUtc } from "./stations/types";
 import type { SnowReport } from "./types";
 
@@ -137,14 +138,18 @@ export function reportModelValidAt(
   return report?.source === "open_meteo" ? normalizeStrictIsoTimestamp(report.model_valid_at) : null;
 }
 
-type ResortWithReport = { id: string; snotel_station_id?: string | null; snow_report: SnowReport | null };
+type ResortWithReport = Partial<TimeZoneResort> & { id: string; snotel_station_id?: string | null; snow_report: SnowReport | null };
 
 /** One resort with its report's reading day filled from the index; the same object when there is nothing to add. */
 export function withObservedDate<T extends ResortWithReport>(resort: T, index: SnowpackDaysIndex | null | undefined): T {
   const report = resort.snow_report;
   if (!report || !index || isIsoDay(report.observed_date)) return resort;
   const day = reportObservedDate(report, resort.snotel_station_id, index.byResort[resort.id], index.readAt);
-  return day ? { ...resort, snow_report: { ...report, observed_date: day } } : resort;
+  if (!day) return resort;
+  const { state, country, lng, lat } = resort;
+  const zone = state && country && typeof lng === "number" && Number.isFinite(lng)
+    ? { observed_time_zone: resortTimeZone({ state, country, lng, lat }) } : {};
+  return { ...resort, snow_report: { ...report, observed_date: day, ...zone } };
 }
 
 /** The catalogue with every station report's reading day filled from the index. Never overwrites a day already on a report. */

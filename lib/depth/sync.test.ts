@@ -377,3 +377,30 @@ test("read errors are not mislabelled as too_large and summary separates stale, 
   assert.match(formatted, /invalid_data 1/);
   assert.ok(!logs.join("\n").includes(CANARY) && !JSON.stringify(summary).includes(CANARY));
 });
+
+test("additional DOR API robot redirects are pinned per host and respect disallow", async () => {
+  for (const domain of ["rideboreal.com", "snowbird.com", "coppercolorado.com", "eldora.com"]) {
+    const url = "https://www." + domain + "/";
+    const feedUrl = "https://api." + domain + "/api/v1/dor/drupal/snow-reports?sort=date&direction=desc";
+    for (const mode of ["allow", "disallow", "wrong-host", "wrong-path"]) {
+      const location = mode === "wrong-host" ? "https://www.mtbachelor.com/" : mode === "wrong-path" ? url + "other" : url;
+      const { fetchImpl, calls } = mockFetch((u, init) => {
+        if (u.href === "https://api." + domain + "/robots.txt") {
+          assert.equal(init?.redirect, "manual");
+          return new Response(null, { status: 301, headers: { location } });
+        }
+        assert.equal(init?.redirect, "error");
+        if (u.href === url + "robots.txt") return txt("User-agent: *\nDisallow: " + (mode === "disallow" ? "/api" : "/admin") + "\n");
+        if (u.href === feedUrl) return txt("ok");
+        throw new Error("unexpected redirect");
+      });
+      const summary = await syncOfficialDepths({
+        sources: [mkSrc({ slug: "test-dor", url, feedUrl })],
+        dryRun: true, now: () => new Date(NOW_MS), sleep: async () => {}, fetchImpl, log: () => {},
+      });
+      assert.equal(get(summary.results, "test-dor").status, mode === "allow" ? "dry_run_ok" : "failed", mode);
+      assert.equal(calls.some(c => c.url === feedUrl), mode === "allow");
+      if (mode.startsWith("wrong")) assert.equal(calls.length, 1);
+    }
+  }
+});

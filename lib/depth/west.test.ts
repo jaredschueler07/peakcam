@@ -19,8 +19,8 @@ const rose = (o: { title?: string; canon?: string | null; up?: string; base?: st
   page(o.title ?? "Mt. Rose Ski Tahoe - Snow Report &amp; Mountain Conditions", o.canon === null ? null : (o.canon ?? "https://skirose.com/snow-report/"), `<div>34-46&quot; Base Depth Updated: December 23, 2026 7:10 am</div>${o.body ?? `<div><strong>Last Update:</strong> ${o.up ?? "December 23, 2026 7:10 am"}</div><div>Conditions – New Snow 14-17&quot; Storm Total ${o.base ?? "34-46&quot; Base Depth"} 90-112&quot; Season Total</div>${o.post ?? "<div>Grooming Report</div>"}`}`);
 
 describe("westSources metadata", () => {
-  it("exports all four official HTTPS sources", () => {
-    assert.deepEqual(westSources.map((s) => s.slug), ["mt-bachelor", "mt-baker", "wolf-creek", "mt-rose"]);
+  it("exports the official HTTPS sources", () => {
+    assert.deepEqual(westSources.map((s) => s.slug), ["mt-bachelor", "boreal", "snowbird", "copper-mountain", "eldora", "mt-baker", "wolf-creek", "mt-rose"]);
     assert.equal(src("mt-bachelor").url, "https://www.mtbachelor.com/the-mountain/mountain-report/");
     assert.equal(src("mt-bachelor").feedUrl, "https://api.mtbachelor.com/api/v1/dor/drupal/snow-reports?sort=date&direction=desc");
     assert.equal(src("mt-baker").url, "https://www.mtbaker.us/snow-report/");
@@ -117,5 +117,25 @@ describe("mt-rose", () => {
       rose({ post: "<div>Conditions Storm Total 34-46&quot; Base Depth</div>" }), "x".repeat(2_000_001),
     ];
     for (const html of cases) assert.equal(s.parse(html), null);
+  });
+});
+
+describe("DOR primary measuring locations", () => {
+  for (const [slug, domain, uuid, hour] of [
+    ["boreal", "rideboreal.com", "c39dce9e-f885-46fd-b905-48afe0c34308", "15"],
+    ["snowbird", "snowbird.com", "6aecc5ce-a27a-4ff6-9780-8a2f6d9dc9d0", "14"],
+    ["copper-mountain", "coppercolorado.com", "790d9d98-8f25-4ed7-a231-408e4a0eeeff", "14"],
+    ["eldora", "eldora.com", "4e83fa50-f14e-4235-b3a4-9684034f43be", "14"],
+  ]) it(slug + " uses its own site, local time and primary location", () => {
+    const source = src(slug);
+    assert.equal(new URL(source.url).hostname, "www." + domain);
+    assert.equal(new URL(source.feedUrl!).hostname, "api." + domain);
+    const row = bachRow({ location: { uuid, name: "Primary" }, author: { image: "https://cms." + domain + "/a.png" } });
+    const read = (input: unknown) => source.parse(JSON.stringify([input]));
+    assert.equal(read(row)?.observedAt, "2026-12-23T" + hour + ":00:00.000Z");
+    assert.equal(read({ ...row, location: { name: "Primary" } }), null);
+    assert.equal(read({ ...row, location: { uuid: PRIMARY, name: "Primary" } }), null);
+    assert.equal(read({ ...row, author: { image: "https://" + domain + ".invalid/image" } }), null);
+    assert.equal(read({ ...row, unit_of_measurement: "cm" }), null);
   });
 });

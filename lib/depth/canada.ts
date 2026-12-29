@@ -1,3 +1,4 @@
+import { resortClockZone } from "../resort-timezone";
 import { MAX_BODY, only, reportBody } from "./report-body";
 import { localReportTime, reportText } from "./parse";
 import { normalizeStrictIsoTimestamp } from "./public";
@@ -5,8 +6,10 @@ import type { DepthSource, ParsedDepth } from "./types";
 
 const SUN_PEAKS = "https://www.sunpeaksresort.com/ski-ride/weather-conditions-cams/weather-snow-report";
 const HORSESHOE = "https://horseshoeresort.com/ski-report-trails/";
+const BIG_WHITE = "https://www.bigwhite.com/daily-snow-report";
+const SEYMOUR = "https://mtseymour.ca/the-mountain/todays-conditions-hours";
 
-function metricDepth(minCm: number, maxCm: number, observedAt: string | null, label: string): ParsedDepth | null {
+export function metricDepth(minCm: number, maxCm: number, observedAt: string | null, label: string): ParsedDepth | null {
   if (!observedAt || !Number.isSafeInteger(minCm) || !Number.isSafeInteger(maxCm) || minCm < 1 || minCm > maxCm) return null;
   const minIn = Math.round(minCm / 2.54);
   const maxIn = Math.round(maxCm / 2.54);
@@ -29,9 +32,45 @@ function horseshoe(html: string): ParsedDepth | null {
   return metricDepth(+cm[1], +(cm[2] ?? cm[1]), observedAt, "Alpine (date only)");
 }
 
-const sunDate = new Intl.DateTimeFormat("en-US", {
-  timeZone: "America/Vancouver", year: "numeric", month: "long", day: "numeric",
+const bcDate = (instant: Date, short = false) => new Intl.DateTimeFormat("en-US", {
+  timeZone: resortClockZone(instant, "America/Vancouver"), year: "numeric",
+  month: short ? "short" : "long", day: "numeric", ...(short ? { weekday: "short" } : {}),
 });
+
+function seymour(html: string, fetchedAt?: Date): ParsedDepth | null {
+  const body = reportBody(html, SEYMOUR, "Today's Conditions & Hours | Vancouver's Mt Seymour");
+  if (!body || !fetchedAt || !Number.isFinite(fetchedAt.getTime())) return null;
+  const text = reportText(body);
+  const at = only(text, /Today's Conditions & Hours Last Updated: (\w{3}) (\w{3}) (\d{1,2}) @ (\d{1,2}:\d{2}[ap]m)\b/gi);
+  const base = only(text, /\d{1,4} cm At The Summit (\d{1,4}) cm At The Base \d{1,4} cm This Season\b/gi);
+  if (!at || !base || base.index < at.index || base.index - at.index > 600) return null;
+  // No year is published. Accept only the resort's current day and weekday.
+  const day = Object.fromEntries(bcDate(fetchedAt, true).formatToParts(fetchedAt).map(p => [p.type, p.value]));
+  if (day.weekday !== at[1] || day.month !== at[2] || +day.day !== +at[3]) return null;
+  const time = localReportTime(bcDate(fetchedAt).format(fetchedAt) + " " + at[4], "America/Vancouver");
+  if (!time || Date.parse(time) > fetchedAt.getTime()) return null;
+  return metricDepth(+base[1], +base[1], time, "Base");
+}
+
+function bigWhite(html: string): ParsedDepth | null {
+  // Only the site's canonical metadata still says http. Always fetch and link via HTTPS.
+  const title = "Daily Snow Report | Big White Ski Resort Ltd.";
+  const body = reportBody(html, BIG_WHITE, title) ?? reportBody(html, BIG_WHITE.replace("https:", "http:"), title);
+  if (!body) return null;
+  const text = reportText(body);
+  const at = only(text, /Last Updated: ([A-Z][a-z]+) (\d{1,2})(st|nd|rd|th), (\d{4}) (\d{1,2}):(\d{2}) (AM|PM) (?:MST|PDT)\b/g);
+  const cm = only(text, /Alpine snow Base (\d{1,4}) cm Cumulative snowfall\b/gi);
+  const imperial = only(text, /Alpine snow Base (\d{1,4}) in Cumulative snowfall\b/gi);
+  if (!at || !cm || !imperial || at.index >= cm.index || cm.index >= imperial.index || imperial.index - at.index > 1400) return null;
+  if (Math.round(+cm[1] / 2.54) !== +imperial[1]) return null;
+  const d = +at[2], hour = +at[5];
+  const suffix = d >= 11 && d <= 13 ? "th" : (["th", "st", "nd", "rd"][d % 10] ?? "th");
+  // The operator writes 24-hour times with redundant meridiem, e.g. 15:31 PM MST.
+  if (suffix !== at[3] || hour > 23 || (hour >= 13 && at[7] !== "PM") || (!hour && at[7] !== "AM")) return null;
+  const clock = String(hour % 12 || 12) + ":" + at[6] + " " + at[7];
+  const time = localReportTime(at[1] + " " + d + ", " + at[4] + " " + clock, "Etc/GMT+7");
+  return metricDepth(+cm[1], +cm[1], time, "Alpine");
+}
 
 function sunPeaks(html: string, fetchedAt?: Date): ParsedDepth | null {
   const body = reportBody(html, SUN_PEAKS, "Weather & Snow Report | Sun Peaks Resort");
@@ -46,6 +85,7 @@ function sunPeaks(html: string, fetchedAt?: Date): ParsedDepth | null {
   const reading = /^Mid Mountain (\d{1,4}) cm Alpine \d{1,4} cm$/.exec(reportText(base[1]));
   if (!reading) return null;
   // Only supply the omitted year when the operator's month and day are today locally.
+  const sunDate = bcDate(fetchedAt);
   const parts = Object.fromEntries(sunDate.formatToParts(fetchedAt).map(({ type, value }) => [type, value]));
   const day = Number(parts.day);
   const suffix = day >= 11 && day <= 13 ? "th" : (["th", "st", "nd", "rd"][day % 10] ?? "th");
@@ -72,6 +112,8 @@ function capeSmokey(body: string): ParsedDepth | null {
 }
 
 export const canadaSources: DepthSource[] = [
+  { slug: "big-white", url: BIG_WHITE, parse: bigWhite },
+  { slug: "mt-seymour", url: SEYMOUR, parse: seymour },
   { slug: "horseshoe-resort", url: HORSESHOE, parse: horseshoe },
   { slug: "sun-peaks", url: SUN_PEAKS, parse: sunPeaks },
   { slug: "cape-smokey", url: "https://www.capesmokey.ca/conditions/", feedUrl: "https://www.capesmokey.ca/api/operations.php", parse: capeSmokey },

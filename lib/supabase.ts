@@ -241,7 +241,7 @@ const fetchAllResortsSingleFlight = singleFlight(fetchAllResorts);
 // Do not serve cached point depths after switching to the operator's full base range.
 const getAllResortsCached = unstable_cache(
   () => fetchAllResortsSingleFlight(),
-  ["peakcam:get-all-resorts:v3", supabaseUrl],
+  ["peakcam:get-all-resorts:v4", supabaseUrl],
   { revalidate: RESORT_CATALOG_REVALIDATE_SECONDS, tags: ["peakcam-resort-catalog"] },
 );
 

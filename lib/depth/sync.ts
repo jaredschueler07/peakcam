@@ -17,6 +17,10 @@ const CODE_RE = /^[A-Z0-9]{5,8}$/;
 const ERR_NAME_RE = /^[A-Za-z][A-Za-z0-9]*$/;
 const VETTED_ROBOTS_REDIRECTS = new Map<string, string>([
   ["https://api.mtbachelor.com", "https://www.mtbachelor.com"],
+  ["https://api.snowbird.com", "https://www.snowbird.com"],
+  ["https://api.coppercolorado.com", "https://www.coppercolorado.com"],
+  ["https://api.eldora.com", "https://www.eldora.com"],
+  ["https://api.rideboreal.com", "https://www.rideboreal.com"],
 ]);
 
 export type DepthFailureReason =

@@ -100,3 +100,36 @@ test("the Brownrice referrer exception excludes invalid paths, canonicalization 
     assert.ok(html === "" || /referrerPolicy="no-referrer"/i.test(html));
   }
 });
+
+const wolfCreekBase = "https://live2.brownrice.com/embed/wolfcreektreasure&em=1";
+
+test("the reviewed Wolf Creek Base Brownrice URL receives only the embedding origin without extra permissions", () => {
+  assert.equal(isTrustedBrownriceEmbed(wolfCreekBase), true);
+  assert.equal(isTrustedCamStreamerEmbed(wolfCreekBase), false);
+  const html = render(wolfCreekBase);
+  assert.match(html, /src="https:\/\/live2\.brownrice\.com\/embed\/wolfcreektreasure&amp;em=1"/);
+  assert.match(html, /referrerPolicy="strict-origin"/i);
+  assert.match(html, /allow="autoplay; fullscreen"/);
+  assert.match(html, /sandbox="allow-scripts allow-same-origin"/);
+});
+
+test("Wolf Creek’s literal path is the only Brownrice suffix exception", () => {
+  for (const src of [
+    wolfCreekBase.replace("live2.", "player."),
+    wolfCreekBase.replace("treasure", "summit"),
+    wolfCreekBase.replace("treasure", "TREASURE"),
+    wolfCreekBase.replace("&em=1", "?em=1"),
+    wolfCreekBase.replace("&", "%26"),
+    wolfCreekBase.replace("em=1", "em=0"),
+    wolfCreekBase + "&em=1",
+    wolfCreekBase + "/",
+    wolfCreekBase + "?v=1",
+    wolfCreekBase + "#x",
+    wolfCreekBase + "\n",
+    wolfCreekBase.replace(".com/", ".com:443/"),
+  ]) {
+    assert.equal(isTrustedBrownriceEmbed(src), false);
+    assert.match(render(src), /referrerPolicy="no-referrer"/i);
+  }
+  assert.equal(render(wolfCreekBase.replace("live2.", "user@live2.")), "");
+});

@@ -3,7 +3,6 @@ import type { DepthSource, ParsedDepth } from "./types";
 
 const MAX_BODY_CHARS = 2_000_000, DAY_MS = 86_400_000;
 const PACIFIC_TZ = "America/Los_Angeles", MOUNTAIN_TZ = "America/Denver";
-const BACHELOR_PRIMARY_UUID = "d23b232c-529b-4408-9a10-602ab79c548a";
 const TZ_OPT = "((?:AK|H|P|M|C|E)[SD]T|UTC|GMT)";
 const DATE_RE = "([A-Za-z]+\\.?\\s+\\d{1,2},\\s+\\d{4})";
 const SINGLE_IN_RE = /^(\d+)\s*(?:inches|inch|in\.?|["″])$/i;
@@ -61,7 +60,17 @@ function parseDepthIn(raw: string): { minIn: number; maxIn: number } | null {
   return single === null ? null : { minIn: single, maxIn: single };
 }
 
-function parseMtBachelor(body: string): ParsedDepth | null {
+// DOR reports have multiple measuring locations per resort. A pinned
+// location and local time zone prevent accidental cross-resort substitution.
+function dorSource(slug: string, domain: string, reportPath: string, primary: string, zone: string): DepthSource {
+  return {
+    slug, url: `https://www.${domain}/${reportPath}`,
+    feedUrl: `https://api.${domain}/api/v1/dor/drupal/snow-reports?sort=date&direction=desc`,
+    parse: body => parseDor(body, primary, zone, domain),
+  };
+}
+
+function parseDor(body: string, primary: string, zone: string, domain: string): ParsedDepth | null {
   if (!isBounded(body)) return null;
   let data: unknown;
   try { data = JSON.parse(body); } catch { return null; }
@@ -71,10 +80,10 @@ function parseMtBachelor(body: string): ParsedDepth | null {
     if (!isObj(item) || !isObj(item.location)) continue;
     const uuid = typeof item.location.uuid === "string" ? item.location.uuid.trim().toLowerCase() : "";
     const locName = typeof item.location.name === "string" ? item.location.name.trim().toLowerCase() : "";
-    if (uuid === BACHELOR_PRIMARY_UUID && locName !== "primary") return null;
-    if (uuid !== BACHELOR_PRIMARY_UUID || locName !== "primary") continue;
+    if (uuid === primary && locName !== "primary") return null;
+    if (uuid !== primary || locName !== "primary") continue;
     const dm = typeof item.date === "string" ? /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})$/.exec(item.date.trim()) : null;
-    const observedAt = dm ? localReportTime(`${dm[1]} ${dm[2]}`, PACIFIC_TZ) : null;
+    const observedAt = dm ? localReportTime(`${dm[1]} ${dm[2]}`, zone) : null;
     if (!dm || !observedAt) return null;
     rows.push({ row: item, observedAt, ms: Date.parse(observedAt), d: dm[1], t: dm[2] });
   }
@@ -92,7 +101,7 @@ function parseMtBachelor(body: string): ParsedDepth | null {
       let u: URL | null = null;
       try { u = new URL(row.author.image.trim()); } catch {}
       const h = u?.hostname.toLowerCase() ?? "";
-      if (!u || u.protocol !== "https:" || (h !== "mtbachelor.com" && !h.endsWith(".mtbachelor.com"))) return null;
+      if (!u || u.protocol !== "https:" || (h !== domain && !h.endsWith("." + domain))) return null;
     }
     if (row.created != null && (typeof row.created !== "number" || !Number.isFinite(row.created) || row.created <= 0 || Math.abs(row.created * 1000 - ms) > DAY_MS)) return null;
     if (typeof row.unit_of_measurement !== "string" || row.unit_of_measurement.trim().toLowerCase() !== "in") return null;
@@ -146,7 +155,11 @@ function parseMtRose(body: string): ParsedDepth | null {
 }
 
 export const westSources: DepthSource[] = [
-  { slug: "mt-bachelor", url: "https://www.mtbachelor.com/the-mountain/mountain-report/", feedUrl: "https://api.mtbachelor.com/api/v1/dor/drupal/snow-reports?sort=date&direction=desc", parse: parseMtBachelor },
+  dorSource("mt-bachelor", "mtbachelor.com", "the-mountain/mountain-report/", "d23b232c-529b-4408-9a10-602ab79c548a", PACIFIC_TZ),
+  dorSource("boreal", "rideboreal.com", "explore/status-conditions/recent-snowfall/", "c39dce9e-f885-46fd-b905-48afe0c34308", PACIFIC_TZ),
+  dorSource("snowbird", "snowbird.com", "the-mountain/mountain-report/current-conditions-weather/", "6aecc5ce-a27a-4ff6-9780-8a2f6d9dc9d0", MOUNTAIN_TZ),
+  dorSource("copper-mountain", "coppercolorado.com", "the-mountain/conditions-weather/snow-report/", "790d9d98-8f25-4ed7-a231-408e4a0eeeff", MOUNTAIN_TZ),
+  dorSource("eldora", "eldora.com", "the-mountain/current-conditions/snow-report-weather/", "4e83fa50-f14e-4235-b3a4-9684034f43be", MOUNTAIN_TZ),
   { slug: "mt-baker", url: "https://www.mtbaker.us/snow-report/", parse: parseMtBaker },
   { slug: "wolf-creek", url: "https://wolfcreekski.com/wcs-snow-report/", parse: parseWolfCreek },
   { slug: "mt-rose", url: "https://skirose.com/snow-report/", parse: parseMtRose },

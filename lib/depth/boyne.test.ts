@@ -20,24 +20,50 @@ const stake = (Name: string, DisplayName: string, snowDepth: number, updateDate:
   Name, DisplayName, CurrentData: { updateDate, snowDepth },
 });
 
-test("exports Loon and Snoqualmie reportpal sources plus Big Sky snow stake source", () => {
+test("exports reviewed ReportPal sources and Big Sky snow stakes", () => {
   assert.deepEqual(
     boyneSources.map((s) => [s.slug, s.url, s.feedUrl]),
     [
+      ["cypress-mountain", "https://www.cypressmountain.com/mountain-report", "https://www.cypressmountain.com/api/reportpal?resortName=cy&useReportPal=true"],
       ["loon", "https://www.loonmtn.com/mountain-report", "https://www.loonmtn.com/api/reportpal?resortName=lm&useReportPal=true"],
       ["snoqualmie", "https://www.summitatsnoqualmie.com/mountain-report", "https://www.summitatsnoqualmie.com/api/reportpal?resortName=ss&useReportPal=true"],
+      ["sugarloaf", "https://www.sugarloaf.com/mountain-report", "https://www.sugarloaf.com/api/reportpal?resortName=sl&useReportPal=true"],
+      ["brighton", "https://www.brightonresort.com/conditions", "https://www.brightonresort.com/api/reportpal?resortName=br&useReportPal=true"],
       ["big-sky", "https://www.bigskyresort.com/current-conditions", "https://app-int-eus-bsr-snowdepth-dev.azurewebsites.net/"],
     ],
   );
 });
 
-test("parses Loon range, Snoqualmie Summit West, and Big Sky snow stakes without generic fallback", () => {
+test("Cypress uses only the mid-mountain base and verifies metric and imperial readings agree", () => {
+  const src = bySlug.get("cypress-mountain")!;
+  const reading = { inches: "76", centimeters: "193" };
+  const mid = loc("Mid Mountain", "76", "76", "76", {base: reading, baseMin: reading, baseMax: reading});
+  const parse = (...rows: object[]) => src.parse(feed("Cypress Mountain", [
+    loc("Cypress Base", "0", "0", "0"), loc("Nordic", "44", "44", "44"), ...rows,
+  ], { units: "Metric" }));
+  assert.deepEqual(parse(mid), {minIn: 76, maxIn: 76, observedAt: "2026-12-23T18:00:00Z", label: "Mid-mountain"});
+  assert.equal(parse(), null);
+  assert.equal(parse(mid, mid), null);
+  assert.equal(parse({ ...mid, base: { ...reading, centimeters: "76" } }), null);
+  assert.equal(parse({ ...mid, baseMin: { inches: "76" } }), null);
+  const swapped = { inches: "193", centimeters: "76" };
+  assert.equal(parse({ ...mid, base: swapped, baseMin: swapped, baseMax: swapped }), null);
+  assert.equal(src.parse(feed("Cypress Mountain", [mid])), null);
+});
+
+test("parses ReportPal ranges and Big Sky snow stakes without generic fallback", () => {
   const loon = bySlug.get("loon")!.parse(feed("Loon Mountain", [loc("Mountain", "12 - 24", "12", "24"), loc("Nordic", "0", "0", "0")]));
   assert.deepEqual(loon && [loon.minIn, loon.maxIn, loon.observedAt], [12, 24, "2026-12-23T18:00:00Z"]);
   assert.equal(loon!.label, "Mountain");
   const sq = bySlug.get("snoqualmie")!.parse(feed("Snoqualmie", [loc("Alpental", "37", "37", "37"), loc("Summit West", "38", "38", "38"), loc("Nordic", "0", "0", "0")]));
   assert.deepEqual(sq && [sq.minIn, sq.maxIn, sq.observedAt], [38, 38, "2026-12-23T18:00:00Z"]);
   assert.equal(sq!.label, "Summit West");
+  const sl = bySlug.get("sugarloaf")!.parse(feed("Sugarloaf", [loc("Sugarloaf", "24", "24", "24")]));
+  assert.deepEqual(sl && [sl.minIn, sl.maxIn, sl.observedAt], [24, 24, "2026-12-23T18:00:00Z"]);
+  assert.equal(sl!.label, "Base");
+  const brighton = bySlug.get("brighton")!;
+  assert.equal(brighton.parse(feed("Brighton", [loc("Brighton", "45", "45", "45")]))?.minIn, 45);
+  assert.equal(brighton.parse(feed("Mt. Brighton", [loc("Brighton", "45", "45", "45")])), null);
   const bs = bySlug.get("big-sky")!.parse(bigSkyHtml([
     stake("andesite", "Andesite", 24, "2026-12-23T11:00:00"),
     stake("bavaria", "Bavaria", 42, "2026-12-23T12:00:00"),
@@ -51,6 +77,8 @@ test("every Boyne parsed sample passes freshOfficialDepth at report time", () =>
   const samples: Array<[string, string]> = [
     ["loon", feed("Loon Mountain", [loc("Mountain", "12 - 24", "12", "24")])],
     ["snoqualmie", feed("Snoqualmie", [loc("Summit West", "38", "38", "38")])],
+    ["sugarloaf", feed("Sugarloaf", [loc("Sugarloaf", "24", "24", "24")])],
+    ["brighton", feed("Brighton", [loc("Brighton", "45", "45", "45")])],
     ["big-sky", bigSkyHtml([
       stake("andesite", "Andesite", 24, "2026-12-23T11:00:00"),
       stake("bavaria", "Bavaria", 42, "2026-12-23T12:00:00"),
@@ -69,7 +97,7 @@ test("every Boyne parsed sample passes freshOfficialDepth at report time", () =>
 });
 
 test("rejects wrong resort, units, station, labels, mismatches, placeholders, and bad times", () => {
-  const loon = bySlug.get("loon")!, sq = bySlug.get("snoqualmie")!;
+  const loon = bySlug.get("loon")!, sq = bySlug.get("snoqualmie")!, sl = bySlug.get("sugarloaf")!;
   const bad: [typeof loon, string][] = [
     [loon, ""], [loon, "{bad"], [loon, " ".repeat(1_000_001)],
     [loon, feed("Big Sky", [loc("Mountain", "12 - 24", "12", "24")])],
@@ -95,6 +123,11 @@ test("rejects wrong resort, units, station, labels, mismatches, placeholders, an
     [loon, JSON.stringify([])],
     [loon, feed("Loon Mountain", [loc("Mountain", "12 - 24", "12", "24")], { currentConditions: { resortLocations: { location: {} } } })],
     [sq, feed("Snoqualmie", [loc("Alpental", "37", "37", "37")])],
+    [sl, feed("Loon Mountain", [loc("Sugarloaf", "24", "24", "24")])],
+    [sl, feed("Sugarloaf", [loc("Sugarloaf", "24", "24", "24")], { operations: { resortStatus: "Closed" } })],
+    [sl, feed("Sugarloaf", [loc("Sugarloaf", "24", "24", "24")], { operations: { resortStatus: "Not Open" } })],
+    [sl, feed("Sugarloaf", [loc("Other", "24", "24", "24")])],
+    [sl, feed("Sugarloaf", [loc("Sugarloaf", "0", "0", "0")])],
   ];
   for (const [src, body] of bad) assert.equal(src.parse(body), null, body.slice(0, 120));
 });

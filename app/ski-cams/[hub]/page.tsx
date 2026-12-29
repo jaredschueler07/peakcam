@@ -164,6 +164,7 @@ export default async function HubPage({ params }: { params: Params }) {
     baseIn: resort.snow_report?.base_depth ?? null,
     officialDepth: resort.snow_report?.official_depth ?? null,
     observedDate: resort.snow_report?.observed_date ?? null,
+    observedTimeZone: resort.snow_report?.observed_time_zone ?? null,
     updatedAt: resort.snow_report?.updated_at ?? null,
     modelValidAt: resort.snow_report?.model_valid_at ?? null,
     source: resort.snow_report?.source ?? null,

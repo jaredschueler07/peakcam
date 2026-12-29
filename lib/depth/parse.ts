@@ -1,3 +1,5 @@
+import { resortClockZone } from "../resort-timezone";
+
 const ENTITIES: Record<string, string> = {
   nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", ndash: "–", mdash: "—",
   minus: "−", Prime: "″", prime: "′", deg: "°", thinsp: " ", ensp: " ", emsp: " ",
@@ -96,10 +98,13 @@ export function localReportTime(text: string, zone: string): string | null {
   const dt = new Date(utcMs(y, m, d));
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return null;
   if (rawWd !== undefined && dt.getUTCDay() !== own(DAYS, rawWd.toLowerCase())) return null;
+  // Match the public site's clock rules on runtimes with old Canadian time
+  // zone data. Leave the spring transition day and explicit zones to Intl.
+  const timeZone = rawTz ? zone : resortClockZone(dt, zone);
   let fmt: Intl.DateTimeFormat;
   try {
     fmt = new Intl.DateTimeFormat("en-US", {
-      timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
+      timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
       hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short",
     });
   } catch { return null; }

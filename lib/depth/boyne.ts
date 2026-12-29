@@ -4,7 +4,7 @@ import type { DepthSource, ParsedDepth } from "./types";
 // Boyne ReportPal feeds carry only a whole-report UTC `updated` time (report update, not a snow
 // sensor observation). We use it only when the matched location has no granular timestamp field.
 type Rec = Record<string, unknown>;
-export type BoyneConfig = { slug: string; url: string; feedUrl: string; resortName: string; location: string; label: string };
+export type BoyneConfig = { slug: string; url: string; feedUrl: string; resortName: string; location: string; label: string; units?: "Metric" };
 
 const MAX_BODY = 1_000_000;
 const ISO_UTC_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?Z$/;
@@ -43,7 +43,7 @@ export function parseBoyne(body: string, cfg: BoyneConfig): ParsedDepth | null {
   if (typeof body !== "string" || !body || body.length > MAX_BODY) return null;
   let data: unknown;
   try { data = JSON.parse(body); } catch { return null; }
-  if (!isRec(data) || data.name !== cfg.resortName || data.units !== "USC") return null;
+  if (!isRec(data) || data.name !== cfg.resortName || data.units !== (cfg.units ?? "USC")) return null;
   const status = isRec(data.operations) ? data.operations.resortStatus : undefined;
   if (status != null && (typeof status !== "string" || !/^open\b/i.test(status.trim()))) return null;
   const observedAt = parseUtcIso(data.updated);
@@ -57,12 +57,23 @@ export function parseBoyne(body: string, cfg: BoyneConfig): ParsedDepth | null {
   if (!isRec(loc.base) || !isRec(loc.baseMin) || !isRec(loc.baseMax)) return null;
   const minIn = parseNum(loc.baseMin.inches), maxIn = parseNum(loc.baseMax.inches), rng = parseRange(loc.base.inches);
   if (minIn === null || maxIn === null || !rng || minIn <= 0 || maxIn <= 0 || minIn > maxIn) return null;
+  if (cfg.units === "Metric") {
+    // Cypress publishes both units at three stations. Accept only a matching
+    // pair at the selected alpine station, never the Nordic or lower base.
+    const min = parseNum(loc.baseMin.centimeters), max = parseNum(loc.baseMax.centimeters);
+    const range = parseRange(loc.base.centimeters);
+    if (!range || min === null || max === null || min > max || min !== range[0] || max !== range[1] ||
+        Math.round(min / 2.54) !== minIn || Math.round(max / 2.54) !== maxIn || maxIn > 600) return null;
+  }
   return rng[0] === minIn && rng[1] === maxIn ? { minIn, maxIn, observedAt, label: cfg.label } : null;
 }
 
 const configs: BoyneConfig[] = [
+  { slug: "cypress-mountain", url: "https://www.cypressmountain.com/mountain-report", feedUrl: "https://www.cypressmountain.com/api/reportpal?resortName=cy&useReportPal=true", resortName: "Cypress Mountain", location: "Mid Mountain", label: "Mid-mountain", units: "Metric" },
   { slug: "loon", url: "https://www.loonmtn.com/mountain-report", feedUrl: "https://www.loonmtn.com/api/reportpal?resortName=lm&useReportPal=true", resortName: "Loon Mountain", location: "Mountain", label: "Mountain" },
   { slug: "snoqualmie", url: "https://www.summitatsnoqualmie.com/mountain-report", feedUrl: "https://www.summitatsnoqualmie.com/api/reportpal?resortName=ss&useReportPal=true", resortName: "Snoqualmie", location: "Summit West", label: "Summit West" },
+  { slug: "sugarloaf", url: "https://www.sugarloaf.com/mountain-report", feedUrl: "https://www.sugarloaf.com/api/reportpal?resortName=sl&useReportPal=true", resortName: "Sugarloaf", location: "Sugarloaf", label: "Base" },
+  { slug: "brighton", url: "https://www.brightonresort.com/conditions", feedUrl: "https://www.brightonresort.com/api/reportpal?resortName=br&useReportPal=true", resortName: "Brighton", location: "Brighton", label: "Base" },
 ];
 
 export const boyneSources: DepthSource[] = [
