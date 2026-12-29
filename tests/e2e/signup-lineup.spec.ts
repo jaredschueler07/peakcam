@@ -761,3 +761,55 @@ test("resort placeholders contact no camera provider until the visitor opens a c
   await expect.poll(() => providers.some((url) => url.startsWith("https://www.youtube.com/embed/"))).toBe(true);
   expect(providers.every((url) => url.startsWith("https://www.youtube.com/embed/"))).toBe(true);
 });
+
+test("a camera outage offers the operator page and a retry without trapping the player", async ({ page }) => {
+  let checks = 0;
+  let loads = 0;
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.route("https://g1.ipcamlive.com/**", route => {
+    loads++;
+    return route.fulfill({ contentType: "text/html", body: "<p>Fixture stream</p>" });
+  });
+  const id = "10000000-0000-4000-8000-000000000006";
+  await page.route("**/api/cams/" + id + "/status", route => {
+    checks++;
+    return route.fulfill({ json: {
+      state: "unavailable", checkedAt: "2026-12-28T12:00:00Z",
+      resortUrl: "https://www.breckenridge.example.invalid/webcams",
+    } });
+  });
+  await page.goto("/resorts/breckenridge/webcams");
+  const tile = page.locator("#cam-" + id);
+  const play = tile.getByRole("button", { name: /Overlook.*Tap to load/i });
+  await expect(play).toBeVisible();
+  expect([checks, loads]).toEqual([0, 0]);
+  await play.click();
+  const message = tile.getByRole("status").filter({ hasText: "Camera unavailable" });
+  await expect(message).toBeVisible();
+  await expect(tile.locator("iframe")).toHaveCount(0);
+  const open = message.getByRole("link", { name: /Open provider/ });
+  await expect(open).toHaveAttribute("href", "https://www.breckenridge.example.invalid/webcams");
+  await expect(open).toHaveAttribute("rel", /noopener/);
+  expect(await message.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)).toBe(true);
+  const before = loads;
+  await message.getByRole("button", { name: "Retry camera" }).click();
+  await expect.poll(() => checks).toBeGreaterThan(1);
+  await expect.poll(() => loads).toBeGreaterThan(before);
+  await expect(tile.locator("iframe")).toHaveAttribute("sandbox", "allow-scripts allow-same-origin");
+  await tile.getByRole("button", { name: "Camera not playing?" }).click();
+  await expect(open).toBeVisible();
+});
+
+test("an inconclusive camera check leaves playback available", async ({ page }) => {
+  const id = "10000000-0000-4000-8000-000000000006";
+  await page.route("https://g1.ipcamlive.com/**", route =>
+    route.fulfill({ contentType: "text/html", body: "<p>Fixture stream</p>" }));
+  await page.route("**/api/cams/" + id + "/status", route => route.fulfill({ status: 503 }));
+  await page.goto("/resorts/breckenridge/webcams");
+  const tile = page.locator("#cam-" + id);
+  const response = page.waitForResponse(r => r.url().endsWith("/api/cams/" + id + "/status"));
+  await tile.getByRole("button", { name: /Overlook.*Tap to load/i }).click();
+  expect((await response).status()).toBe(503);
+  await expect(tile.locator("iframe")).toBeVisible();
+  await expect(tile.getByText("Camera unavailable")).toHaveCount(0);
+});

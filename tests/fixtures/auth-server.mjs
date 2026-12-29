@@ -71,6 +71,10 @@ const RESORT_SCORES = [
 }));
 
 const CAMS = [
+  { id: '10000000-0000-4000-8000-000000000006', resort_id: RESORTS[0].id, name: 'Overlook', elevation: null,
+    embed_type: 'iframe', embed_url: 'https://g1.ipcamlive.com/player/player.php?alias=fixture123', youtube_id: null,
+    is_active: true, consecutive_failures: 0, auto_disabled: false, last_checked_at: '2026-10-24T13:00:00Z',
+    created_at: '2026-01-01T00:00:00Z', preview_rank: 3, card_preview: false },
   { id: '10000000-0000-4000-8000-000000000001', resort_id: RESORTS[0].id, name: 'Peak 8 Summit', elevation: '12,840', embed_type: 'youtube', embed_url: null, youtube_id: 'dQw4w9WgXcQ', is_active: true, consecutive_failures: 0, auto_disabled: false, last_checked_at: '2026-10-24T13:00:00Z', created_at: '2026-01-01T00:00:00Z', preview_rank: 1, card_preview: true },
   { id: '10000000-0000-4000-8000-000000000002', resort_id: RESORTS[0].id, name: 'Main Street', elevation: '9,600', embed_type: 'image', embed_url: 'https://example.invalid/breck-main.jpg', youtube_id: null, is_active: true, consecutive_failures: 0, auto_disabled: false, last_checked_at: '2026-10-24T13:00:00Z', created_at: '2026-01-01T00:00:00Z', preview_rank: 2, card_preview: true },
   { id: '10000000-0000-4000-8000-000000000003', resort_id: RESORTS[1].id, name: 'Summit Base', elevation: '13,050', embed_type: 'youtube', embed_url: null, youtube_id: 'M7lc1UVf-VE', is_active: true, consecutive_failures: 0, auto_disabled: false, last_checked_at: '2026-10-24T13:00:00Z', created_at: '2026-01-01T00:00:00Z', preview_rank: 1, card_preview: true },

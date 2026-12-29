@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { unstable_cache } from "next/cache";
 import { supabase } from "@/lib/supabase";
-import { brownriceCamera, checkBrownrice } from "@/lib/cam-status/brownrice";
+import { checkCamera, hasAvailabilityCheck } from "@/lib/cam-status/availability";
 
-const check = unstable_cache(async (embed: string) => ({ state: await checkBrownrice(embed), checkedAt: new Date().toISOString() }), ["camera-playlist-status-v1"], { revalidate: 60 });
+const check = unstable_cache(async (embed: string) => ({ state: await checkCamera(embed), checkedAt: new Date().toISOString() }), ["camera-availability-v2"], { revalidate: 60 });
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) return Response.json({ error: "Invalid camera" }, { status: 400 });
@@ -14,6 +14,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const raw = resort?.cam_page_url || resort?.website_url;
   let resortUrl: string | null = null;
   try { const u = new URL(raw ?? ""); if (u.protocol === "https:" && !u.username && !u.password) resortUrl = u.href; } catch { /* no fallback URL */ }
-  const result = cam.embed_type === "iframe" && brownriceCamera(cam.embed_url ?? "") ? await check(cam.embed_url) : { state: "unknown", checkedAt: new Date().toISOString() };
+  const result = cam.embed_type === "iframe" && hasAvailabilityCheck(cam.embed_url ?? "") ? await check(cam.embed_url) : { state: "unknown", checkedAt: new Date().toISOString() };
   return Response.json({ ...result, resortUrl }, { headers: { "Cache-Control": "public, s-maxage=60, max-age=0" } });
 }

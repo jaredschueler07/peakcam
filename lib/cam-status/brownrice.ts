@@ -38,7 +38,7 @@ export function streamURL(script: string, camera: string): string | null {
   const suffix = field("typeid") === "20" ? ".stream_360p/playlist.m3u8" : field("typeid") === "5" ? ".stream_aac/playlist.m3u8" : ".stream/main_playlist.m3u8";
   return new URL(`/${camera}/${camera}${suffix}`, base).href;
 }
-async function boundedText(response: Response, limit: number): Promise<string> {
+export async function boundedText(response: Response, limit: number): Promise<string> {
   const reader = response.body?.getReader(); if (!reader) throw new Error("empty");
   let size = 0, text = ""; const decoder = new TextDecoder();
   try {

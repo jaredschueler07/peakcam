@@ -8,6 +8,23 @@ The separate [mobile conditions migration](../supabase/migrations/20261229202144
 
 Check both an active and an unknown UUID after applying the migration. Verify that the raw views still deny anonymous reads. To suspend this read with owner approval, revoke the anonymous execute grant on the public function. The endpoint will return 503. The deletion queue and its policy are independent.
 
+## Verified app links
+
+The two dynamic endpoints are disabled by default. On both `www.peakcam.io` and `peakcam.io`, a missing or malformed setting returns 404 without caching. Other hosts, including preview deployments, never claim the app. Set only the public identifiers after signing has been verified.
+
+| Path under `/.well-known/` | Server setting | Public value |
+| --- | --- | --- |
+| `apple-app-site-association` | `PEAKCAM_APPLE_APP_ID_PREFIX` | The ten-character prefix from the profile for `io.peakcam.app`. It can differ from the Team ID. |
+| `assetlinks.json` | `PEAKCAM_PLAY_APP_SIGNING_SHA256` | Colon-separated Play app-signing SHA-256 certificate fingerprints, separated by commas during rotation. Exclude debug and upload keys. |
+
+Before release, check that the two URLs on each origin serve JSON directly with HTTP 200. A domain-level redirect from the apex would need a hosting change before verification. Only the canonical host associates the iOS signup callback with a nonempty token hash. Check [Apple's associated domain setup](https://developer.apple.com/documentation/xcode/supporting-associated-domains) and [Android's asset links requirements](https://developer.android.com/training/app-links/configure-assetlinks) on signed devices. Test a resort detail and a signup link, then verify that the account deletion instructions remain in the browser.
+
+## Camera status
+
+The camera endpoint uses the active catalog entry and queries only recognized Brownrice and IPCamLive players. An explicit missing stream shows retry and operator controls. Timeouts and unrecognized responses leave the player available. A retry can override the one-minute cached outage.
+
+Mountain High rotated Upper Chisholm, Borderline and East Summit on December 17. The updated seed IDs were verified against [the resort's live listings](https://www.youtube.com/@MountainHighResort/streams) and the watch pages. This branch changes only the seed data. The operator should recheck the IDs immediately before any separate, approved catalog update. Preserve the existing camera IDs and favorites. A blanket reimport can overwrite unrelated operator changes.
+
 ## Account deletion
 
 `/account/delete` explains what is removed, the separate alert subscription and the email option. It is reachable from Account and the privacy section. A visitor can sign in and return here. Neither opening the page nor reviewing a request submits anything.
