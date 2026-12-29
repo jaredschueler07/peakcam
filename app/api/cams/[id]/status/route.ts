@@ -3,7 +3,7 @@ import { unstable_cache } from "next/cache";
 import { supabase } from "@/lib/supabase";
 import { brownriceCamera, checkBrownrice } from "@/lib/cam-status/brownrice";
 
-const check = unstable_cache(async (embed: string) => ({ state: await checkBrownrice(embed), checkedAt: new Date().toISOString() }), ["camera-playlist-status-v1"], { revalidate: 60 });
+const check = unstable_cache(async (embed: string) => ({ state: await checkBrownrice(embed), checkedAt: new Date().toISOString() }), ["camera-playlist-status-v2"], { revalidate: 60 });
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) return Response.json({ error: "Invalid camera" }, { status: 400 });

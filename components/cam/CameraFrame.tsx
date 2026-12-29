@@ -1,4 +1,4 @@
-import { cameraFrameSrc, isTrustedCamStreamerEmbed } from "@/lib/cam-url";
+import { cameraFrameSrc, isTrustedBrownriceEmbed, isTrustedCamStreamerEmbed } from "@/lib/cam-url";
 
 interface Props {
   src: string;
@@ -11,7 +11,8 @@ interface Props {
 // Keep camera scripts in a third-party frame. Media players need their own
 // origin for streaming requests. They cannot open windows, submit forms,
 // download files or navigate PeakCam. YouTube (including exact reviewed
-// CamStreamer YouTube-backed embeds) needs an origin for playback.
+// CamStreamer YouTube-backed embeds) and exact reviewed Brownrice live embeds
+// need an origin for playback.
 export function CameraFrame({ src, title, className, onLoad, onError }: Props) {
   const url = cameraFrameSrc(src);
   if (!url) return null;
@@ -22,7 +23,7 @@ export function CameraFrame({ src, title, className, onLoad, onError }: Props) {
     className={className}
     sandbox="allow-scripts allow-same-origin"
     allow={youtubePolicy ? "autoplay; encrypted-media; fullscreen; picture-in-picture" : "autoplay; fullscreen"}
-    referrerPolicy={youtubePolicy ? "strict-origin" : "no-referrer"}
+    referrerPolicy={youtubePolicy || isTrustedBrownriceEmbed(src) ? "strict-origin" : "no-referrer"}
     onLoad={onLoad}
     onError={onError}
   />;

@@ -66,3 +66,24 @@ test("inbox filters and review updates reject injected filters and malformed dup
   const parsed = triageSchema.parse({ revision: 0, status: "triaged", note: " Investigating ", duplicateOf: null, actor: "forged-admin" });
   assert.equal(parsed.note, "Investigating"); assert.ok(!("actor" in parsed));
 });
+
+test("Brownrice supports scoped player metadata without mixing fields across camera objects", async () => {
+  const scoped = config.replaceAll("camera[", "camera_0123456789abcdef1234[");
+  const player = html.replace("live5.", "live8p.");
+  const fixture = fetchFixture([player, scoped, master, media]);
+  assert.equal(await checkBrownrice(embed, fixture.fetcher), "available");
+  assert.equal(fixture.calls.length, 4);
+  assert.equal(streamURL(scoped, "vailch21"), streamURL(config, "vailch21"));
+  assert.equal(streamURL(scoped.replace("live9.brownrice.com:444", "streamer8.brownrice.com"), "vailch21"),
+    "https://streamer8.brownrice.com/vailch21/vailch21.stream/main_playlist.m3u8");
+  for (const invalid of [
+    scoped.replace("0123456789abcdef1234", "0123456789abcdef1235"),
+    scoped.replace("0123456789abcdef1234", "notanid"),
+    scoped + config, scoped + scoped,
+    scoped.replace("live9.brownrice.com:444", "streamer8.brownrice.com:8443"),
+    scoped.replace("live9.brownrice.com", "live9p.brownrice.com"),
+    scoped.replace("live9.brownrice.com", "live9.brownrice.com.example.org"),
+  ]) assert.equal(streamURL(invalid, "vailch21"), null);
+  assert.equal(playerScript(player.replace("live8p.", "streamer8."), "vailch21"), null);
+  assert.equal(await checkBrownrice(embed, fetchFixture([player, scoped, 404]).fetcher), "unavailable");
+});

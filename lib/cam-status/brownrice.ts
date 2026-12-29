@@ -6,25 +6,41 @@ export function brownriceCamera(url: string): string | null {
     return u.origin === "https://player.brownrice.com" && !u.username && !u.password ? /^\/embed\/([a-zA-Z0-9_-]{1,80})\/?$/.exec(u.pathname)?.[1] ?? null : null;
   } catch { return null; }
 }
-function providerURL(raw: string): URL | null {
+function providerURL(raw: string, kind: "player" | "stream"): URL | null {
   try {
     const u = new URL(raw.replaceAll("&amp;", "&"));
-    return u.protocol === "https:" && /^live\d{1,3}\.brownrice\.com$/.test(u.hostname) && (!u.port || u.port === "444") && !u.username && !u.password ? u : null;
+    if (u.protocol !== "https:" || u.username || u.password) return null;
+    if (kind === "player") {
+      return /^live\d{1,3}p?\.brownrice\.com$/.test(u.hostname) && !u.port ? u : null;
+    }
+    // Current Brownrice players use liveN on 444 or streamerN on default HTTPS.
+    if (/^streamer\d{1,3}\.brownrice\.com$/.test(u.hostname)) return !u.port ? u : null;
+    return /^live\d{1,3}\.brownrice\.com$/.test(u.hostname) && (!u.port || u.port === "444") ? u : null;
   } catch { return null; }
 }
 export function playerScript(html: string, camera: string): string | null {
   for (const match of html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)) {
-    const u = providerURL(match[1]);
+    const u = providerURL(match[1], "player");
     if (u && u.pathname === "/" && u.searchParams.get("sn") === camera && !u.port) return u.href;
   }
   return null;
 }
 export function streamURL(script: string, camera: string): string | null {
-  const field = (name: string) => new RegExp(`camera\\[['"]${name}['"]\\]\\s*=\\s*['"]([^'"]*)['"]`).exec(script)?.[1];
-  if (field("name") !== camera) return null;
-  const base = providerURL(field("streamurl") ?? "");
+  // Multiple embeds can share a page. Bind all three fields to one provider
+  // object and reject mixed or repeated assignments. Do not execute the script.
+  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(camera)) return null;
+  const fields = new Map<string, string>();
+  let object: string | undefined;
+  const assignment = /\b(camera(?:_[a-f0-9]{20})?)\[['"](name|streamurl|typeid)['"]\]\s*=\s*(['"])([^'"\r\n]*)\3/g;
+  for (const [, id, key, , value] of script.matchAll(assignment)) {
+    if ((object && object !== id) || fields.has(key)) return null;
+    object = id;
+    fields.set(key, value);
+  }
+  if (fields.get("name") !== camera) return null;
+  const base = providerURL(fields.get("streamurl") ?? "", "stream");
   if (!base || base.pathname !== "/" || base.search || base.hash) return null;
-  const suffix = field("typeid") === "20" ? ".stream_360p/playlist.m3u8" : field("typeid") === "5" ? ".stream_aac/playlist.m3u8" : ".stream/main_playlist.m3u8";
+  const suffix = fields.get("typeid") === "20" ? ".stream_360p/playlist.m3u8" : fields.get("typeid") === "5" ? ".stream_aac/playlist.m3u8" : ".stream/main_playlist.m3u8";
   return new URL(`/${camera}/${camera}${suffix}`, base).href;
 }
 async function boundedText(response: Response, limit: number): Promise<string> {
