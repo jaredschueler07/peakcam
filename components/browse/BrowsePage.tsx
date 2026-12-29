@@ -3,7 +3,8 @@
 import { Fragment, useState, useMemo, useCallback, useEffect, useRef } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import Fuse from "fuse.js";
+import { STATE_NAMES } from "@/lib/hubs";
+import { searchResorts } from "@/lib/resort-search";
 import { Search, SlidersHorizontal, MapPin, ChevronDown, Snowflake } from "lucide-react";
 import { Header } from "@/components/layout/Header";
 import { SummitResortCard } from "@/components/browse/SummitResortCard";
@@ -73,9 +74,12 @@ type StateFilter = string;
 // rating when it has no usable score) and are also the analytics values, so
 // they keep their names.
 type ConditionFilter = HeadlineFilter;
-type SortOption = "popular" | "best" | "snow" | "name";
+type SortOption = "relevance" | "popular" | "best" | "snow" | "name";
+const BROWSE_SORTS: SortOption[] = ["popular", "best", "snow", "name"];
+const SEARCH_SORTS: SortOption[] = ["relevance", ...BROWSE_SORTS];
 
 const SORT_LABEL: Record<SortOption, string> = {
+  relevance: "Relevance",
   popular: "Popular",
   best:    "Best",
   snow:    "Snow",
@@ -98,19 +102,6 @@ function sortTitle(sort: SortOption, basis: HeadlineKind): string | undefined {
 /** Full-country state values (not US/CA abbreviations). */
 const SA_STATES = new Set(["Chile", "Argentina"]);
 
-const STATE_NAMES: Record<string, string> = {
-  AZ: "Arizona", BC: "British Columbia", CA: "California", CO: "Colorado",
-  ID: "Idaho", MA: "Massachusetts", MD: "Maryland", ME: "Maine",
-  MI: "Michigan", MN: "Minnesota", MT: "Montana", NH: "New Hampshire",
-  NM: "New Mexico", NV: "Nevada", NY: "New York", OR: "Oregon",
-  PA: "Pennsylvania", UT: "Utah", VA: "Virginia", VT: "Vermont",
-  WA: "Washington", WI: "Wisconsin", WV: "West Virginia", WY: "Wyoming",
-  AK: "Alaska", SD: "South Dakota", OH: "Ohio", MO: "Missouri", IN: "Indiana", NJ: "New Jersey", NC: "North Carolina",
-  AB: "Alberta", ON: "Ontario", QC: "Quebec", NB: "New Brunswick", NS: "Nova Scotia", NL: "Newfoundland and Labrador",
-  Chile: "Chile",
-  Argentina: "Argentina",
-};
-
 function stateButtonLabel(stateFilter: string): string {
   if (stateFilter === "All") return "All States";
   // Full-country values (Chile, Argentina) — no "CODE — Name" redundancy
@@ -118,16 +109,6 @@ function stateButtonLabel(stateFilter: string): string {
   const full = STATE_NAMES[stateFilter];
   return full ? `${stateFilter} — ${full}` : stateFilter;
 }
-
-const FUSE_OPTIONS: import("fuse.js").IFuseOptions<ResortWithData> = {
-  keys: [
-    { name: "name", weight: 0.5 },
-    { name: "region", weight: 0.3 },
-    { name: "state", weight: 0.2 },
-  ],
-  threshold: 0.35,
-  ignoreLocation: true,
-};
 
 // ── Filter chip ──────────────────────────────────────────────────────────────
 
@@ -183,6 +164,7 @@ function FilterSheet({
   showFavorites,
   setShowFavorites,
   canFavorite,
+  sortOptions,
   sort,
   setSort,
 }: {
@@ -199,6 +181,7 @@ function FilterSheet({
   showFavorites: boolean;
   setShowFavorites: (v: boolean) => void;
   canFavorite: boolean;
+  sortOptions: SortOption[];
   sort: SortOption;
   setSort: (s: SortOption) => void;
 }) {
@@ -247,7 +230,7 @@ function FilterSheet({
 
           <div className="pc-eyebrow mb-2" style={{ color: "var(--pc-bark)" }}>Sort by</div>
           <div className="flex flex-wrap gap-2 mb-6">
-            {(["popular", "best", "snow", "name"] as SortOption[]).map((opt) => (
+            {sortOptions.map((opt) => (
               <FilterChip key={opt} label={SORT_LABEL[opt]} active={sort === opt} onClick={() => setSort(opt)} title={sortTitle(opt, basis)} />
             ))}
           </div>
@@ -472,6 +455,19 @@ function SouthernSeasonBanner({
 
 export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFeatured = null, powderRows = [] }: Props) {
   const [search, setSearch] = useState("");
+  const query = search.trim();
+  const searchResults = useRef<HTMLHeadingElement>(null);
+  const conditionsRef = useRef<HTMLDivElement>(null);
+
+  // A query can start on a deep link or many cards down the page. Bring
+  // the matches below the sticky filters without stealing focus while typing.
+  const showResults = useCallback(() => {
+    const top = conditionsRef.current?.getBoundingClientRect().top;
+    if (top && Math.abs(top) > 1) window.scrollBy({ top, behavior: "instant" });
+  }, []);
+  useEffect(() => {
+    if (query) showResults();
+  }, [query, showResults]);
   const [southOffSeason] = useState(() => isOffSeason(-33, new Date()));
 
   // Header search on inner pages routes here as /?q=… (the resort list only
@@ -484,7 +480,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
     if (!q) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate ?q= from the URL after SSR
     setSearch(q);
-    searchInputRef.current?.focus();
+    searchInputRef.current?.focus({ preventScroll: true });
     // Drop ?q= so a reload doesn't re-apply a search the user has since cleared.
     params.delete("q");
     const qs = params.toString();
@@ -495,7 +491,11 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
   const [hasLiveCams, setHasLiveCams] = useState(false);
   const [freshSnow, setFreshSnow] = useState(false);
   const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
-  const [sort, setSort] = useState<SortOption>("popular");
+  const [browseSort, setBrowseSort] = useState<SortOption>("popular");
+  const [searchSort, setSearchSort] = useState<SortOption>("relevance");
+  const sortOptions = query ? SEARCH_SORTS : BROWSE_SORTS;
+  const sort = query ? searchSort : browseSort;
+  const setSort = query ? setSearchSort : setBrowseSort;
   const [hoveredSlug, setHoveredSlug] = useState<string | null>(null);
   const [showMap, setShowMap] = useState(false);
   const [showStates, setShowStates] = useState(false);
@@ -511,7 +511,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
     (freshSnow ? 1 : 0) +
     (hasLiveCams ? 1 : 0) +
     (showFavoritesOnly ? 1 : 0) +
-    (sort !== "popular" ? 1 : 0);
+    (sort !== sortOptions[0] ? 1 : 0);
   const { user, isFavorite, toggle: toggleFav } = useFavorites();
 
   // One verdict per resort for its card, the rating filters and the Best sort
@@ -538,14 +538,10 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
     [resorts],
   );
 
-  const fuse = useMemo(() => new Fuse(resorts, FUSE_OPTIONS), [resorts]);
+  const matches = useMemo(() => query ? searchResorts(resorts, query) : resorts, [resorts, query]);
 
   const filtered = useMemo(() => {
-    let list = resorts;
-
-    if (search.trim()) {
-      list = fuse.search(search.trim()).map((result) => result.item);
-    }
+    let list = matches;
 
     if (stateFilter !== "All") list = list.filter((r) => r.state === stateFilter);
     // "The Goods" and the four tier chips read the verdict's word, whichever
@@ -585,9 +581,13 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
     }
 
     return list;
-  }, [resorts, fuse, search, stateFilter, condFilter, hasLiveCams, freshSnow, showFavoritesOnly, isFavorite, sort, headlines]);
+  }, [matches, stateFilter, condFilter, hasLiveCams, freshSnow, showFavoritesOnly, isFavorite, sort, headlines]);
 
-  const handleClearSearch = useCallback(() => setSearch(""), []);
+  const handleClearSearch = useCallback(() => {
+    setSearch("");
+    setSearchSort("relevance");
+    searchInputRef.current?.focus({ preventScroll: true });
+  }, []);
 
   // Progressive disclosure: render 24 cards at a time instead of all ~148.
   // Full-list SEO is preserved by the server-rendered ItemList JSON-LD in
@@ -634,7 +634,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
   }, [hasLiveCams]);
 
   return (
-    <div id="conditions" className="min-h-screen scroll-mt-16 pc-paper">
+    <div id="conditions" ref={conditionsRef} className="min-h-screen scroll-mt-16 pc-paper">
       {/* Single Header for the home page: sticky on mobile (the hero has no nav
           below md), unwrapped on desktop where the Header is sticky by itself. */}
       <div className="sticky top-0 z-50 md:contents"><Header showSearch={false} /></div>
@@ -664,7 +664,20 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
                 spellCheck={false}
                 enterKeyHint="search"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={event => {
+                  setSearch(event.target.value);
+                  if (!event.target.value.trim()) setSearchSort("relevance");
+                  setShowStates(false);
+                }}
+                onKeyDown={event => {
+                  if (event.nativeEvent.isComposing || !query) return;
+                  if (event.key === "Escape") handleClearSearch();
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    showResults();
+                    searchResults.current?.focus({ preventScroll: true });
+                  }
+                }}
                 placeholder={`Search ${resorts.length} resorts…`}
                 className="w-full pl-12 pr-10 pointer-coarse:pr-14 py-3 bg-snow text-ink placeholder:text-bark
                            border-[1.5px] border-ink rounded-full shadow-stamp
@@ -785,7 +798,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
             ))}
 
             {/* Sort + Map toggle */}
-            <div className="ml-auto flex items-center gap-1.5">
+            <div className="ml-auto flex flex-wrap items-center gap-1.5">
               {/* lg: matches the map wrapper's `hidden lg:block` — the toggle
                   is only shown when the map can actually appear, so there's no
                   dead tap on 768–1023px tablets. */}
@@ -804,7 +817,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
               </button>
               <SlidersHorizontal size={14} className="text-bark" />
               <span className="font-mono text-[11px] text-bark uppercase tracking-[0.14em] hidden sm:block">Sort:</span>
-              {(["popular", "best", "snow", "name"] as SortOption[]).map((opt) => (
+              {sortOptions.map((opt) => (
                 <button
                   key={opt}
                   type="button"
@@ -848,41 +861,47 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
         {basis === "conditions" && resorts.length > 0 && (
           <p className="order-first mb-5 text-sm text-bark" data-testid="snow-scores-unavailable">{SNOW_SCORES_UNAVAILABLE_NOTICE}</p>
         )}
-        <div className="order-last mt-8 md:order-first md:mt-0">
-        <SouthernSeasonBanner
-          saCount={saCount}
-          offSeason={southOffSeason}
-          stateFilter={stateFilter}
-          onFilterChile={() => {
-            setStateFilter((s) => (s === "Chile" ? "All" : "Chile"));
-            setShowStates(false);
-          }}
-          onFilterArgentina={() => {
-            setStateFilter((s) => (s === "Argentina" ? "All" : "Argentina"));
-            setShowStates(false);
-          }}
-        />
-        <FeaturedRow resorts={resorts} scores={featured} />
-        {/* This block sits under the grid on phones (order-last), so the slot is
-            repeated inside the grid there; see the md:hidden copy below. */}
-        {afterFeatured ? <div className="hidden md:block" data-testid="feature-showcase-wide">{afterFeatured}</div> : null}
-        <PowderAlert rows={powderRows} />
+        {!query && <div className="order-last mt-8 md:order-first md:mt-0">
+          <SouthernSeasonBanner
+            saCount={saCount}
+            offSeason={southOffSeason}
+            stateFilter={stateFilter}
+            onFilterChile={() => {
+              setStateFilter((s) => (s === "Chile" ? "All" : "Chile"));
+              setShowStates(false);
+            }}
+            onFilterArgentina={() => {
+              setStateFilter((s) => (s === "Argentina" ? "All" : "Argentina"));
+              setShowStates(false);
+            }}
+          />
+          <FeaturedRow resorts={resorts} scores={featured} />
+          {/* This block sits under the grid on phones (order-last), so the slot is
+              repeated inside the grid there; see the md:hidden copy below. */}
+          {afterFeatured ? <div className="hidden md:block" data-testid="feature-showcase-wide">{afterFeatured}</div> : null}
+          <PowderAlert rows={powderRows} />
 
-        <div className="hidden md:block"><AlertSignupBanner resorts={resorts} /></div>
-
-        </div>
+          <div className="hidden md:block"><AlertSignupBanner resorts={resorts} /></div>
+        </div>}
 
         {/* Section header */}
-        <div className="flex items-end justify-between gap-4 mb-5 md:mb-8 flex-wrap">
-          <div>
-            <div className="pc-eyebrow mb-1" style={{ color: "var(--pc-bark)" }}>
-              Latest reports · {filtered.length} of {resorts.length}{condFilter === "goods" ? ` · ${goodsFilterActive(basis)}` : ""}
+        {query ? (
+          <h2 ref={searchResults} tabIndex={-1} aria-live="polite" aria-atomic="true"
+            className="mb-4 min-w-0 font-display text-xl font-black leading-tight text-ink [overflow-wrap:anywhere] md:text-2xl">
+            {filtered.length} {filtered.length === 1 ? "resort" : "resorts"} for “{query}”
+          </h2>
+        ) : (
+          <div className="flex items-end justify-between gap-4 mb-5 md:mb-8 flex-wrap">
+            <div>
+              <div className="pc-eyebrow mb-1" style={{ color: "var(--pc-bark)" }}>
+                Latest reports · {filtered.length} of {resorts.length}{condFilter === "goods" ? ` · ${goodsFilterActive(basis)}` : ""}
+              </div>
+              <h2 className="font-display font-black text-3xl md:text-6xl text-ink leading-[0.95] tracking-[-0.02em]">
+                Today&apos;s <em className="text-alpen italic font-bold">conditions</em>.
+              </h2>
             </div>
-            <h2 className="font-display font-black text-3xl md:text-6xl text-ink leading-[0.95] tracking-[-0.02em]">
-              Today&apos;s <em className="text-alpen italic font-bold">conditions</em>.
-            </h2>
           </div>
-        </div>
+        )}
 
         <div className={`grid gap-6 ${showMap ? "lg:grid-cols-[1fr_380px]" : ""}`}>
           {/* Resort grid */}
@@ -890,15 +909,25 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
             {filtered.length === 0 ? (
               <div className="text-center py-20 text-bark">
                 <p className="font-display font-black text-2xl text-ink">No resorts found.</p>
-                <p className="text-sm mt-1 text-bark">Try a different search or clear your filters.</p>
+                <p className="text-sm mt-1 text-bark">
+                  {matches.length ? "Try clearing your filters." : "Try a different resort, state or region."}
+                </p>
                 <button
-                  onClick={() => { setSearch(""); setStateFilter("All"); setCondFilter("all"); setHasLiveCams(false); setFreshSnow(false); setShowFavoritesOnly(false); }}
+                  type="button"
+                  onClick={() => {
+                    if (!matches.length) return handleClearSearch();
+                    setStateFilter("All");
+                    setCondFilter("all");
+                    setHasLiveCams(false);
+                    setFreshSnow(false);
+                    setShowFavoritesOnly(false);
+                  }}
                   className="mt-4 inline-flex items-center gap-2 font-semibold text-[13px] pointer-coarse:min-h-11
                              bg-ink text-cream-50 border-[1.5px] border-ink rounded-full px-4 py-2
                              shadow-stamp-sm hover:shadow-stamp hover:-translate-x-[1px] hover:-translate-y-[1px]
                              transition-[transform,box-shadow] duration-100"
                 >
-                  Clear all filters →
+                  {matches.length ? "Clear all filters →" : "Clear search →"}
                 </button>
               </div>
             ) : (
@@ -927,8 +956,8 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
                         animate={i < 12}
                       />
                     </div>
-                    {afterFeatured && i === Math.min(1, visibleResorts.length - 1) && <div className="md:hidden min-w-0" data-testid="feature-showcase-inline">{afterFeatured}</div>}
-                    {i === Math.min(3, visibleResorts.length - 1) && <div className="md:hidden"><AlertSignupBanner resorts={resorts} /></div>}
+                    {!query && afterFeatured && i === Math.min(1, visibleResorts.length - 1) && <div className="md:hidden min-w-0" data-testid="feature-showcase-inline">{afterFeatured}</div>}
+                    {!query && i === Math.min(3, visibleResorts.length - 1) && <div className="md:hidden"><AlertSignupBanner resorts={resorts} /></div>}
                     </Fragment>
                   ))}
                 </div>
@@ -998,6 +1027,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
         showFavorites={showFavoritesOnly}
         setShowFavorites={setShowFavoritesOnly}
         canFavorite={!!user}
+        sortOptions={sortOptions}
         sort={sort}
         setSort={setSort}
       />

@@ -7,7 +7,7 @@ import { ConditionBadge, HeadlineBadge, HeadlineChip } from "@/components/ui/Bad
 import { headlineRating, type HeadlineRating, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import { isOffSeason, OFF_SEASON_COLOR } from "@/lib/map-utils";
 import { CONDITIONS_LABEL, CONDITIONS_TODAY_LABEL, SNOW_SCORE_LABEL, conditionsText, conditionsTitle, headlineStatusText, ratingWord } from "@/lib/rating-labels";
-import { matchesResortSearch } from "@/lib/resort-search";
+import { searchResorts } from "@/lib/resort-search";
 import { recordBugAction } from "@/lib/bug-reports/client";
 import { isModelEstimate } from "@/lib/snow-source";
 import { ModelBadge } from "@/components/ui/ModelBadge";
@@ -72,7 +72,7 @@ export function SnowReportPage({ resorts, headlineScores }: SnowReportPageProps)
     // Beside a Snow Score column an off-season row prints a dash under "Conditions today", so it has no rank there.
     const conditionsRank = (r: ResortWithData) => (hasScores && isOffSeason(r.lat, now) ? null : CONDITION_ORDER[r.cond_rating] ?? 99);
 
-    let list = resorts.filter((r) => r.snow_report && matchesResortSearch(r, query));
+    let list = searchResorts(resorts, query).filter((r) => r.snow_report);
     if (stateFilter !== "All") list = list.filter((r) => r.state === stateFilter);
 
     return [...list].sort((a, b) => {

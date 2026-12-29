@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Check, Loader2, Search } from "lucide-react";
+import { searchResorts } from "@/lib/resort-search";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { AuthModal } from "@/components/auth/AuthModal";
@@ -27,6 +28,8 @@ export interface LineupOption {
   id: string;
   name: string;
   slug: string;
+  state?: string;
+  country?: string;
   region: string | null;
   baseIn: number | null;
   newSnow24hIn: number | null;
@@ -76,14 +79,7 @@ export function HubLineup({ hubLabel, options }: Props) {
   );
   const count = selectedOptions.length;
   const atLimit = count >= MAX_LINEUP_SELECTION;
-  const normalizedQuery = query.trim().toLowerCase();
-  const visible = normalizedQuery
-    ? options.filter(
-        (option) =>
-          option.name.toLowerCase().includes(normalizedQuery) ||
-          (option.region ?? "").toLowerCase().includes(normalizedQuery),
-      )
-    : options;
+  const visible = useMemo(() => searchResorts(options, query), [options, query]);
 
   const resetResult = () => {
     setSaveState("idle");

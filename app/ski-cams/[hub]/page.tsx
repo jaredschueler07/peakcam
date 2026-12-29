@@ -148,12 +148,14 @@ export default async function HubPage({ params }: { params: Params }) {
     ? []
     : table.filter((r) => (r.snow_report?.new_snow_24h ?? 0) >= 6).slice(0, 4);
   const featured = featuredHubCams(resorts, 3, scores);
-  // Only the fields the chooser renders cross to the browser: real snow and
+  // Only the fields the chooser searches or renders go to the browser. Real snow and
   // cam counts, no emails, no cam URLs and no second copy of the catalog.
   const lineupOptions: LineupOption[] = table.map((resort) => ({
     id: resort.id,
     name: resort.name,
     slug: resort.slug,
+    state: resort.state,
+    country: resort.country,
     region: resort.region || null,
     baseIn: resort.snow_report?.base_depth ?? null,
     newSnow24hIn: resort.snow_report?.new_snow_24h ?? null,

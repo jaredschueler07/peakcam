@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { Check, Loader2, Search, X } from "lucide-react";
+import { searchResorts } from "@/lib/resort-search";
 import type { Resort } from "@/lib/types";
 import { POPULAR_SLUGS } from "@/lib/popular-resorts";
 import { DEFAULT_THRESHOLD, thresholdOptionsFor } from "@/lib/alerts/client";
@@ -153,10 +154,8 @@ export function PowderAlertForm({
     setStep("email");
   };
 
-  const query = search.trim().toLowerCase();
-  const filteredResorts = query
-    ? resorts.filter((r) => r.name.toLowerCase().includes(query) || r.state.toLowerCase().includes(query))
-    : resorts;
+  const query = search.trim();
+  const filteredResorts = useMemo(() => searchResorts(resorts, query), [resorts, query]);
   const popular = useMemo(
     () =>
       POPULAR_SLUGS.map((slug) => bySlug.get(slug))
