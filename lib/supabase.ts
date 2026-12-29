@@ -5,7 +5,7 @@ import { cache } from "react";
 import type { Resort, Cam, SnowReport, ResortWithData, PowderProbability, PowderProbabilityForecast, PowderProbabilityWindow, ResortStationJoined, StationObservation, StationRole, StationRow, OperatorStatusRow, OperatorRecentReading, ResortScoreRow } from "./types";
 import { openingStatus, type ResortOpening } from "./openings";
 import { localDay, resortTimeZone } from "./resort-timezone";
-import { EMPTY_SNOWPACK_DAYS, MODEL_STATION_ID, type SnowpackDayRef, type SnowpackDaysIndex } from "./provenance";
+import { withObservedDates, EMPTY_SNOWPACK_DAYS, MODEL_STATION_ID, type SnowpackDayRef, type SnowpackDaysIndex } from "./provenance";
 import type { StationNormalsSummary } from "./resort-faq";
 import { withResolvedCamNames } from "./cam-name";
 import { CAPTURE_INTERVAL_S, clampHours, filterRetained, KEEPER_RETENTION_DAYS, MAX_TIMELINE_HOURS, pickResortTimeline, shapeTimeline, THIN_BUCKET_HOURS, toFrame, type CamStillRow, type CamTimeline, type CamTimelineFrame } from "./cam-timeline";
@@ -238,15 +238,18 @@ async function fetchAllResorts(): Promise<ResortWithData[]> {
 // single-flight above also avoids duplicate PostgREST work when several cold
 // renders overlap in one runtime.
 const fetchAllResortsSingleFlight = singleFlight(fetchAllResorts);
-// Older entries predate migration 045 and the filter for modeled zero depths.
+// Do not serve cached point depths after switching to the operator's full base range.
 const getAllResortsCached = unstable_cache(
   () => fetchAllResortsSingleFlight(),
-  ["peakcam:get-all-resorts:v2", supabaseUrl],
+  ["peakcam:get-all-resorts:v3", supabaseUrl],
   { revalidate: RESORT_CATALOG_REVALIDATE_SECONDS, tags: ["peakcam-resort-catalog"] },
 );
 
-export function getAllResorts(): Promise<ResortWithData[]> {
-  return getAllResortsCached();
+export function getAllResorts(options?: { observedDates?: boolean }): Promise<ResortWithData[]> {
+  if (!options?.observedDates) return getAllResortsCached();
+  // A successful sync may have re-fetched an older daily measurement.
+  return Promise.all([getAllResortsCached(), getLatestSnowpackDays()])
+    .then(([resorts, days]) => withObservedDates(resorts, days));
 }
 
 /**

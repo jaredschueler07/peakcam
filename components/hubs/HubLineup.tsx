@@ -20,7 +20,9 @@ import {
 import { EVENTS, track } from "@/lib/analytics-events";
 import { useAuthUser } from "@/lib/use-auth-user";
 import { ModelBadge } from "@/components/ui/ModelBadge";
-import { depthDisplay } from "@/lib/depth-display";
+import type { OfficialDepth } from "@/lib/depth/public";
+import { useDepthTime } from "@/lib/use-depth-time";
+import { resortDepthDisplay } from "@/lib/depth-display";
 import type { SnowReportSource } from "@/lib/types";
 
 /** The slice of a hub resort the chooser renders — real readings only, never placeholder numbers. */
@@ -32,8 +34,12 @@ export interface LineupOption {
   country?: string;
   region: string | null;
   baseIn: number | null;
+  officialDepth?: OfficialDepth | null;
   newSnow24hIn: number | null;
-  /** True when the two numbers are weather-model estimates (snow_reports.source = 'open_meteo'). */
+  observedDate?: string | null;
+  updatedAt?: string | null;
+  modelValidAt?: string | null;
+  /** The source of telemetry, independent of a resort-published base. */
   modelEstimate?: boolean;
   /** Optional snow_reports.source when passed by the server. */
   source?: SnowReportSource | null;
@@ -44,6 +50,7 @@ interface Props {
   hubSlug: string;
   hubLabel: string;
   options: LineupOption[];
+  nowIso?: string;
 }
 
 type SaveState = "idle" | "saving" | "saved" | "error";
@@ -60,7 +67,8 @@ const SOURCE = "hub_lineup";
  * Changing the selection after an inline result returns the chooser to an
  * actionable save state instead of leaving a stale success message.
  */
-export function HubLineup({ hubLabel, options }: Props) {
+export function HubLineup({ hubLabel, options, nowIso }: Props) {
+  const { depthNow } = useDepthTime(nowIso);
   const { user, loaded } = useAuthUser();
   const [chooserOpen, setChooserOpen] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
@@ -249,8 +257,13 @@ export function HubLineup({ hubLabel, options }: Props) {
                 const isSelected = selected.has(option.id);
                 const disabled = !isSelected && atLimit;
                 const effectiveSource = option.source ?? (option.modelEstimate ? "open_meteo" : undefined);
-                const depth = depthDisplay(option.baseIn, effectiveSource);
-                const base = depth.value == null ? "No base reading" : `${depth.formatted} ${depth.label.toLowerCase()}`;
+                const depth = resortDepthDisplay({ base_depth: option.baseIn, source: effectiveSource,
+                  official_depth: option.officialDepth, observed_date: option.observedDate,
+                  updated_at: option.updatedAt, model_valid_at: option.modelValidAt,
+                }, depthNow);
+                const base = depth.label === "Stale"
+                  ? "Base reading out of date"
+                  : depth.value == null ? "No base reading" : `${depth.formatted} ${depth.label.toLowerCase()}`;
                 const fresh = option.newSnow24hIn == null ? "No 24h reading" : `${option.newSnow24hIn}″ in 24h`;
                 const cams = option.camCount === 1 ? "1 cam" : `${option.camCount} cams`;
                 return (
@@ -289,15 +302,12 @@ export function HubLineup({ hubLabel, options }: Props) {
                           {depth.value != null && depth.srNote && <span className="sr-only">{depth.srNote}</span>}
                         </span>
                         <span aria-hidden>·</span>
-                        <span>{fresh}</span>
+                        <span>
+                          {fresh}
+                          {option.modelEstimate && option.newSnow24hIn != null && <>{" "}<ModelBadge short /></>}
+                        </span>
                         <span aria-hidden>·</span>
                         <span>{cams}</span>
-                        {option.modelEstimate && (
-                          <>
-                            <span aria-hidden>·</span>
-                            <ModelBadge />
-                          </>
-                        )}
                       </span>
                     </label>
                   </li>

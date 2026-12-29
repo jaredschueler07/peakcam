@@ -3,7 +3,7 @@ import type { DepthSource, ParsedDepth } from "./types";
 
 type Zone = "America/Los_Angeles" | "America/Denver" | "America/New_York";
 type Obj = Record<string, unknown>;
-type Site = readonly [slug: string, url: string, id: number, zone: Zone, label?: string];
+type Site = readonly [slug: string, url: string, id: number, zone: Zone, label?: string, settingsId?: string];
 
 const MAX_BODY = 2_000_000;
 const MAX_LINE = 16_384;
@@ -33,6 +33,13 @@ const SITES: readonly Site[] = [
   ["park-city", "https://www.parkcitymountain.com/the-mountain/mountain-conditions/weather-report.aspx", 53, "America/Denver"],
   ["beaver-creek", "https://www.beavercreek.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 2, "America/Denver"],
   ["wildcat", "https://www.skiwildcat.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 44, "America/New_York"],
+  ["mt-brighton", "https://www.mtbrighton.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 0, "America/New_York", "Base", "b329050f-c77a-4899-8a23-3e0cc248c470"],
+  ["mount-snow", "https://www.mountsnow.com/the-mountain/mountain-conditions/weather-report.aspx", 0, "America/New_York", "Base", "1569ab12-532d-4d3c-856e-a5d5ffa99047"],
+  ["mount-sunapee", "https://www.mountsunapee.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 87, "America/New_York"],
+  ["keystone", "https://www.keystoneresort.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 3, "America/Denver"],
+  ["crested-butte", "https://www.skicb.com/the-mountain/mountain-conditions/weather-report.aspx", 15, "America/Denver"],
+  ["kirkwood", "https://www.kirkwood.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 52, "America/Los_Angeles"],
+  ["whistler-blackcomb", "https://www.whistlerblackcomb.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 80, "America/Los_Angeles"],
 ];
 
 const has = (o: Obj, k: string) => Object.hasOwn(o, k);
@@ -80,7 +87,7 @@ function extractFr(html: string): { snowReportSettings: Obj; snowReportData: Obj
   return out.snowReportSettings && out.snowReportData ? { snowReportSettings: out.snowReportSettings, snowReportData: out.snowReportData } : null;
 }
 
-function createParser([, url, id, zone, label = "Base"]: Site): (body: string) => ParsedDepth | null {
+function createParser([slug, url, id, zone, label = "Base", settingsId]: Site): (body: string) => ParsedDepth | null {
   const expected = new URL(url);
   return (body) => {
     if (typeof body !== "string" || !body || body.length > MAX_BODY) return null;
@@ -91,12 +98,19 @@ function createParser([, url, id, zone, label = "Base"]: Site): (body: string) =
     const fr = extractFr(html);
     if (!fr) return null;
     const { snowReportSettings: s, snowReportData: d } = fr;
-    if (!has(s, "SnowAndWebcamResortId") || s.SnowAndWebcamResortId !== id || !has(s, "HideSnowReport") || s.HideSnowReport !== false || !has(s, "BaseDepth") || s.BaseDepth !== true) return null;
+    if (!has(s, "SnowAndWebcamResortId") || s.SnowAndWebcamResortId !== id) return null;
+    // Several sites use 0 as a placeholder. Pin the resort-specific settings GUID too.
+    if (id === 0 && (!settingsId || !has(s, "Id") || s.Id !== settingsId)) return null;
+    if (!has(s, "HideSnowReport") || s.HideSnowReport !== false || !has(s, "BaseDepth") || s.BaseDepth !== true) return null;
     if (has(d, "OverallSnowConditions") && d.OverallSnowConditions != null && (typeof d.OverallSnowConditions !== "string" || CLOSED_RE.test(d.OverallSnowConditions.trim()))) return null;
     if (!has(d, "BaseDepth") || !isObj(d.BaseDepth) || !has(d.BaseDepth, "Inches")) return null;
     const depth = parseNum(d.BaseDepth.Inches, true);
     if (depth === null) return null;
-    if (has(d.BaseDepth, "Centimeters") && d.BaseDepth.Centimeters != null && d.BaseDepth.Centimeters !== "") {
+    if (slug === "whistler-blackcomb") {
+      // Whistler reports whole cm first and truncates its displayed inches (210 cm → 82 in).
+      const cm = has(d.BaseDepth, "Centimeters") ? parseNum(d.BaseDepth.Centimeters, true) : null;
+      if (cm === null || Math.floor(cm / 2.54) !== depth) return null;
+    } else if (has(d.BaseDepth, "Centimeters") && d.BaseDepth.Centimeters != null && d.BaseDepth.Centimeters !== "") {
       const cm = parseNum(d.BaseDepth.Centimeters, false);
       if (cm === null || Math.abs(cm - depth * 2.54) > 1.5) return null;
     }

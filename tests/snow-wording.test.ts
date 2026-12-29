@@ -136,7 +136,8 @@ test("map markers prefix a model number in the base-depth and 24 h modes, and th
   // rendered here: the expression and the legend line are checked in the source.
   // lib/map-utils.test.ts covers the `modelEstimate` flag the expression reads.
   const mapView = code("components/map/MapView.tsx");
-  for (const metric of ["baseDepth", "snow24h"]) {
+  assert.match(mapView, /"baseEstimated"\], MODEL_MARKER_PREFIX, ""\], \["get", "baseText"\]/);
+  for (const metric of ["snow24h"]) {
     assert.ok(
       mapView.includes(`["concat", ["case", ["get", "modelEstimate"], MODEL_MARKER_PREFIX, ""], ["to-string", ["get", "${metric}"]], '"'],`),
       `the ${metric} marker prints a model number bare`,
@@ -144,7 +145,7 @@ test("map markers prefix a model number in the base-depth and 24 h modes, and th
   }
   // The verdict mode prints the Snow Score, or the rating word for a resort without one, with no prefix.
   assert.match(mapView, /case "headline":\s*return \["case", \["!=", \["get", "snowScore"\], null\], \["to-string", \["get", "snowScore"\]\], \["get", "headlineRating"\]\];/);
-  assert.equal(mapView.match(/modelEstimate/g)?.length, 2);
+  assert.equal(mapView.match(/modelEstimate|baseEstimated/g)?.length, 2);
 
   const legend = code("components/map/MapLegend.tsx");
   const ramp = legend.slice(legend.indexOf("{seq ? ("), legend.indexOf(") : ("));
@@ -413,7 +414,7 @@ test("the resort grid is not called real-time", () => {
 
 test("compare names each resort's snow source, and llms.txt keeps live for webcams", () => {
   const compare = code("components/compare/ComparePage.tsx");
-  assert.match(compare, /label: "SNOW SOURCE"/);
+  assert.match(compare, /label: "24H \/ 48H SNOW SOURCE"/);
   assert.match(compare, /sourceLabel\(r\.snow_report\.source\)/);
 
   // The "Add a resort…" list prints a base depth too: a model row carries the mark there as well.
@@ -421,8 +422,9 @@ test("compare names each resort's snow source, and llms.txt keeps live for webca
   const pickerEnd = compare.indexOf("function ResortColumnHeader(");
   assert.ok(pickerStart > 0 && pickerEnd > pickerStart, "ResortPicker moved: update this test");
   const picker = compare.slice(pickerStart, pickerEnd);
-  assert.match(picker, /\{resort\.snow_report\.base_depth\}/);
-  assert.match(picker, /isModelEstimate\(resort\.snow_report\.source\) && [^\n]*<ModelBadge short /, "the picker prints a model base depth bare");
+  assert.match(picker, /resortDepthDisplay\(resort\.snow_report, depthNow\)/);
+  assert.match(picker, /\{depth\.formatted\}/);
+  assert.match(picker, /depth\.isEstimated && [^\n]*<ModelBadge short /, "the picker prints a model base depth bare");
 
   const llms = code("app/llms.txt/route.ts");
   assert.doesNotMatch(llms, /live snow|live\s+summary|measured numbers/i);

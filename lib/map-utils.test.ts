@@ -159,3 +159,17 @@ test("resortsToGeoJSON and mapListText hide nonpositive model base depth and inv
   assert.equal(mapListText(resorts[2], DECEMBER), "fair conditions, 0 inch base.");
   assert.equal(mapListText(resorts[3], DECEMBER), "fair conditions.");
 });
+
+test("depth pins show the complete operator range independent of the snowfall model", () => {
+  const resort = { name: "Bear Mountain", slug: "bear-mountain", cams: [], lat: 34, lng: -116,
+    cond_rating: "good", snow_report: { source: "open_meteo", base_depth: null, new_snow_24h: 1,
+      official_depth: { minIn: 12, maxIn: 18, observedAt: "2026-12-29T16:12:25Z", label: "Base", url: "https://example.com/mountain" } },
+  } as unknown as ResortWithData;
+  const now = new Date("2026-12-29T20:00:00Z");
+  const props = resortsToGeoJSON([resort], now).features[0].properties;
+  assert.equal(props.modelEstimate, true);
+  assert.equal(props.baseEstimated, false);
+  assert.equal(props.baseDepth, 12);
+  assert.equal(metricValue(props, "baseDepth"), "12–18″");
+  assert.match(mapListText(resort, now), /12–18 inch base \(resort-reported\)/);
+});

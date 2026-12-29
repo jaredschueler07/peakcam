@@ -109,6 +109,12 @@ export function telemetryDepthMeta(
 }
 
 /** Structured LocationFeatureSpecification for a fresh resort-reported depth, or null. */
+function reportDate(depth: OfficialDepth): string {
+  // Date-only adapters age their reports from the start of the local day.
+  // All current date-only sources are in North America and retain the same UTC day.
+  return depth.label.endsWith("(date only)") ? depth.observedAt.slice(0, 10) : depth.observedAt;
+}
+
 export function officialDepthAmenityFeature(
   depth: OfficialDepth | null | undefined,
 ): Record<string, string> | null {
@@ -120,7 +126,7 @@ export function officialDepthAmenityFeature(
     name: label ? `${OFFICIAL_DEPTH_LABEL} (${label})` : OFFICIAL_DEPTH_LABEL,
     value: formatOfficialDepth(depth),
     ...(url ? { url } : {}),
-    description: `${OFFICIAL_DEPTH_LABEL}${label ? ` (${label})` : ""}, reported ${depth.observedAt}.`,
+    description: `${OFFICIAL_DEPTH_LABEL}${label ? ` (${label})` : ""}, reported ${reportDate(depth)}.`,
   };
 }
 
@@ -162,6 +168,7 @@ export function OfficialDepthCallout({
   className,
 }: OfficialDepthCalloutProps) {
   const Heading = headingAs;
+  const date = reportDate(depth);
   const label = depth.label.trim();
   const safeUrl = safeExternalUrl(depth.url);
   const linkLabel = sourceLinkText ?? (resortName ? `${resortName} snow report ↗` : "Resort snow report ↗");
@@ -190,7 +197,7 @@ export function OfficialDepthCallout({
             )}
           </div>
           <p className="mt-2 text-xs text-bark">
-            Reported <time dateTime={depth.observedAt}>{formatDateTimeInZone(depth.observedAt, timeZone)}</time>
+            Reported <time dateTime={date}>{date.length === 10 ? formatIsoDayUtc(date) : formatDateTimeInZone(date, timeZone)}</time>
           </p>
         </div>
         {safeUrl && (

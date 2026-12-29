@@ -17,7 +17,7 @@ const feed = (overrides: Record<string, unknown> = {}, snow: Record<string, unkn
     SnowReport: { LastUpdate: "2026-12-23T10:17:11-0800", SnowBaseRangeIn: "30 - 44", ...snow, BaseArea: { Name: "Main Lodge", BaseIn: "30", ...base } },
   });
 
-test("exports the 7 configured mtnpowder sources", () => {
+test("exports the 8 configured mtnpowder sources", () => {
   assert.deepEqual(
     powderSources.map(({ slug, url, feedUrl }) => ({ slug, url, feedUrl })),
     [
@@ -28,31 +28,97 @@ test("exports the 7 configured mtnpowder sources", () => {
       { slug: "steamboat", url: "https://www.steamboat.com/the-mountain/mountain-report", feedUrl: "https://www.mtnpowder.com/feed?resortId=6" },
       { slug: "bear-mountain", url: "https://www.bigbearmountainresort.com/mountain-information", feedUrl: "https://www.mtnpowder.com/feed?resortId=57" },
       { slug: "mont-tremblant", url: "https://www.tremblant.ca/mountain-village/mountain-report", feedUrl: "https://www.mtnpowder.com/feed?resortId=4" },
+      { slug: "snow-valley", url: "https://www.bigbearmountainresort.com/mountain-information", feedUrl: "https://www.mtnpowder.com/feed?resortId=173" },
     ],
   );
 });
 
-test("parses active resorts, preserves labels, fractional depths, and normalizes offsets", () => {
+test("parses active resorts, preserves labels, fractional depths, Big Bear ranges, and normalizes offsets", () => {
   const cases: Array<[string, string, { minIn: number; maxIn: number; observedAt: string; label: string }]> = [
     ["crystal-mountain", feed({ Name: "Crystal Mountain", OperatingStatus: "Closed" }, { LastUpdate: "2026-12-23T09:42:43-0800", SnowBaseRangeIn: "46 - 76" }, { Name: "Base", BaseIn: "46" }), { minIn: 46, maxIn: 46, observedAt: "2026-12-23T17:42:43.000Z", label: "Base" }],
     ["palisades-tahoe", feed({ Name: "Palisades Tahoe" }, { LastUpdate: "2026-12-23T07:12:12-0800", SnowBaseRangeIn: "32 - 40" }, { Name: "Palisades Base, el. 6200'", BaseIn: "32" }), { minIn: 32, maxIn: 32, observedAt: "2026-12-23T15:12:12.000Z", label: "Palisades Base, el. 6200'" }],
-    ["snow-summit", feed({ Name: "Snow Summit" }, { LastUpdate: "2026-12-23T09:35:47-0800", SnowBaseRangeIn: "12 - 18" }, { Name: "Snow Summit", BaseIn: "12" }), { minIn: 12, maxIn: 12, observedAt: "2026-12-23T17:35:47.000Z", label: "Base" }],
+    ["snow-summit", feed({ Name: "Snow Summit" }, { LastUpdate: "2026-12-23T09:35:47-0800", SnowBaseRangeIn: "12 - 18" }, { Name: "Snow Summit", BaseIn: "12" }), { minIn: 12, maxIn: 18, observedAt: "2026-12-23T17:35:47.000Z", label: "Snow depth" }],
     ["mammoth", feed(), { minIn: 30, maxIn: 30, observedAt: "2026-12-23T18:17:11.000Z", label: "Main Lodge" }],
     ["steamboat", feed({ Name: "Steamboat" }, { LastUpdate: "2026-12-23T05:35:38-0700", SnowBaseRangeIn: "22 - 36" }, { Name: "Base", BaseIn: "22" }), { minIn: 22, maxIn: 22, observedAt: "2026-12-23T12:35:38.000Z", label: "Mid-mountain" }],
-    ["bear-mountain", feed({ Name: "Bear Mountain" }, { LastUpdate: "2026-12-23T09:38:26-0800", SnowBaseRangeIn: "12 - 18" }, { Name: "Bear Mountain ", BaseIn: "12" }), { minIn: 12, maxIn: 12, observedAt: "2026-12-23T17:38:26.000Z", label: "Base" }],
+    ["bear-mountain", feed({ Name: "Bear Mountain" }, { LastUpdate: "2026-12-23T09:38:26-0800", SnowBaseRangeIn: "12 - 18" }, { Name: "Bear Mountain ", BaseIn: "12" }), { minIn: 12, maxIn: 18, observedAt: "2026-12-23T17:38:26.000Z", label: "Snow depth" }],
     ["mont-tremblant", feed({ Name: "Tremblant" }, { LastUpdate: "2026-12-23T13:46:01-0500", SnowBaseRangeIn: "18 - 24" }, { Name: "Village", BaseIn: "18" }), { minIn: 18, maxIn: 18, observedAt: "2026-12-23T18:46:01.000Z", label: "Village" }],
+    ["snow-valley", feed({ Name: "Snow Valley" }, { LastUpdate: "2026-12-23T09:40:00-0800", SnowBaseRangeIn: "12 - 18" }, { Name: "Snow Valley", BaseIn: "12" }), { minIn: 12, maxIn: 18, observedAt: "2026-12-23T17:40:00.000Z", label: "Snow depth" }],
+    ["snow-valley", feed({ Name: "  snow   valley ", OperatingStatus: "Closed" }, { LastUpdate: "2026-12-23T09:40:00-0800", SnowBaseRangeIn: " 12 – 18 " }, { Name: "Snow Valley", BaseIn: "18" }), { minIn: 12, maxIn: 18, observedAt: "2026-12-23T17:40:00.000Z", label: "Snow depth" }],
+    ["snow-summit", feed({ Name: "Snow Summit" }, { LastUpdate: "2026-12-23T09:35:47-0800", SnowBaseRangeIn: "12 - 18" }, { Name: "Summit Base", BaseIn: "15" }), { minIn: 12, maxIn: 18, observedAt: "2026-12-23T17:35:47.000Z", label: "Snow depth" }],
+    ["snow-summit", feed({ Name: "Snow Summit" }, { LastUpdate: "2026-12-23T09:35:47-0800", SnowBaseRangeIn: "12 - 12" }, { Name: "Snow Summit", BaseIn: "12" }), { minIn: 12, maxIn: 12, observedAt: "2026-12-23T17:35:47.000Z", label: "Snow depth" }],
+    ["snow-summit", feed({ Name: "Snow Summit" }, { LastUpdate: "2026-12-23T09:35:47-0800", SnowBaseRangeIn: "12" }, { Name: "Snow Summit", BaseIn: "12" }), { minIn: 12, maxIn: 12, observedAt: "2026-12-23T17:35:47.000Z", label: "Snow depth" }],
+    ["snow-summit", feed({ Name: "Snow Summit" }, { LastUpdate: "2026-12-23T09:35:47-0800", SnowBaseRangeIn: 12 }, { Name: "Snow Summit", BaseIn: 12 }), { minIn: 12, maxIn: 12, observedAt: "2026-12-23T17:35:47.000Z", label: "Snow depth" }],
+    ["snow-summit", feed({ Name: "Snow Summit" }, { LastUpdate: "2026-12-23T09:35:47-0800", SnowBaseRangeIn: "12.5 - 18.5" }, { Name: "Snow Summit", BaseIn: "12.5" }), { minIn: 12.5, maxIn: 18.5, observedAt: "2026-12-23T17:35:47.000Z", label: "Snow depth" }],
+    ["snow-summit", feed({ Name: "Snow Summit" }, { LastUpdate: "2026-12-23T09:35:47-0800", SnowBaseRangeIn: "12 - 18" }, { Name: "Snow Summit", BaseIn: "12.5" }), { minIn: 12, maxIn: 18, observedAt: "2026-12-23T17:35:47.000Z", label: "Snow depth" }],
+    ["snow-summit", feed({ Name: "Snow Summit" }, { LastUpdate: "2026-12-23T09:35:47-0800", SnowBaseRangeIn: "1 - 600" }, { Name: "Snow Summit", BaseIn: "1" }), { minIn: 1, maxIn: 600, observedAt: "2026-12-23T17:35:47.000Z", label: "Snow depth" }],
+    ["snow-summit", feed({ Name: "Snow Summit" }, { LastUpdate: "2026-12-23T09:35:47-0800", SnowBaseRangeIn: "600 - 600" }, { Name: "Snow Summit", BaseIn: "600" }), { minIn: 600, maxIn: 600, observedAt: "2026-12-23T17:35:47.000Z", label: "Snow depth" }],
+    ["snow-summit", feed({ Name: "Snow Summit" }, { LastUpdate: "2026-12-23T09:35:47-0800", SnowBaseRangeIn: undefined }, { Name: "Snow Summit", BaseIn: "12" }), { minIn: 12, maxIn: 12, observedAt: "2026-12-23T17:35:47.000Z", label: "Base" }],
+    ["bear-mountain", feed({ Name: "Bear Mountain" }, { LastUpdate: "2026-12-23T09:38:26-0800", SnowBaseRangeIn: undefined }, { Name: "Bear Mountain", BaseIn: "12.5" }), { minIn: 12.5, maxIn: 12.5, observedAt: "2026-12-23T17:38:26.000Z", label: "Base" }],
+    ["snow-valley", feed({ Name: "Snow Valley" }, { LastUpdate: "2026-12-23T09:40:00-0800", SnowBaseRangeIn: undefined }, { Name: "Snow Valley", BaseIn: "12" }), { minIn: 12, maxIn: 12, observedAt: "2026-12-23T17:40:00.000Z", label: "Base" }],
     ["mammoth", feed({ Name: "  mammoth   mountain " }, { LastUpdate: "2026-12-23T10:17:11.5-08:00", SnowBaseRangeIn: undefined }, { BaseIn: "12.5" }), { minIn: 12.5, maxIn: 12.5, observedAt: "2026-12-23T18:17:11.500Z", label: "Main Lodge" }],
     ["mammoth", feed({}, { LastUpdate: "2026-12-23T18:17:11Z" }, { BaseIn: 12.75 }), { minIn: 12.75, maxIn: 12.75, observedAt: "2026-12-23T18:17:11.000Z", label: "Main Lodge" }],
   ];
   for (const [slug, body, expected] of cases) assert.deepEqual(src(slug).parse(body), expected, slug);
 });
 
-test("rejects mismatched names, placeholders, season closed, bad timestamps, bad depths, and malformed payloads", () => {
+test("rejects mismatched names, placeholders, season closed, bad timestamps, bad depths, bad Big Bear ranges, and malformed payloads", () => {
   const badTs = [undefined, null, "", "--", "2026-12-23T10:17:11", "2026-12-23 10:17:11-0800", "2026-02-30T10:17:11-0800", "2026-12-23T25:00:00-0800", "2026-12-23T10:17:11+15:00", "2026-12-23T10:17:11-15:00", "2026-12-23T10:17:11-08:60", "2026-12-23T10:17:11-8:00", "1970-01-01T00:00:00Z", "0001-01-01T00:00:00Z"];
   const badDepths = [undefined, null, "", "--", "-", "N/A", "0", "0.0", 0, "-5", -5, "30 - 44", '30"', "30 in", "1e2", "NaN", "Infinity"];
   const badRanges = ["--", "-", "", "0", "0 - 0", "-5", "-5 - 10", "N/A", null];
+  const badBigBearRanges: unknown[] = [
+    ...badRanges,
+    " ",
+    "—",
+    "none",
+    "tbd",
+    "0 - 18",
+    "0.0 - 18",
+    "18 - 12",
+    "12.5 - 12.4",
+    "12 - 601",
+    "12 - 600.1",
+    "600.1 - 601",
+    "601 - 700",
+    "601",
+    601,
+    0,
+    -5,
+    `${"9".repeat(400)} - ${"9".repeat(400)}`,
+    `${"0".repeat(65)} - 18`,
+    "12 - ",
+    " - 18",
+    "12 - 18 - 24",
+    "12--18",
+    "12 - -18",
+    "12 to 18",
+    '12" - 18"',
+    "12 - 18 in",
+    "12 - abc",
+    "abc",
+    "1e2 - 2e2",
+    "12.5.1 - 18",
+    true,
+    false,
+    [],
+    {},
+  ];
   const cases: Array<[string, string, string]> = [
-    ["snow-summit", feed({ Name: "Bear Mountain" }, {}, { BaseIn: "12" }), "wrong resort"],
+    ["snow-summit", feed({ Name: "Bear Mountain" }, { SnowBaseRangeIn: "12 - 18" }, { BaseIn: "12" }), "wrong resort snow-summit"],
+    ["snow-summit", feed({ Name: "Snow Valley" }, { SnowBaseRangeIn: "12 - 18" }, { BaseIn: "12" }), "snow-summit got snow-valley"],
+    ["bear-mountain", feed({ Name: "Snow Valley" }, { SnowBaseRangeIn: "12 - 18" }, { BaseIn: "12" }), "bear-mountain got snow-valley"],
+    ["snow-valley", feed({ Name: "Snow Summit" }, { SnowBaseRangeIn: "12 - 18" }, { BaseIn: "12" }), "snow-valley got snow-summit"],
+    ["snow-valley", feed({ Name: "Bear Mountain" }, { SnowBaseRangeIn: "12 - 18" }, { BaseIn: "12" }), "snow-valley got bear-mountain"],
+    ["snow-valley", feed({ Name: "Snow Valley", OperatingStatus: "Closed for the season" }, { SnowBaseRangeIn: "12 - 18" }, { BaseIn: "12" }), "snow-valley closed for season"],
+    ["snow-valley", feed({ Name: "Snow Valley" }, { LastUpdate: "2026-12-23T10:17:11", SnowBaseRangeIn: "12 - 18" }, { BaseIn: "12" }), "snow-valley bad timestamp"],
+    ["snow-summit", feed({ Name: "Snow Summit" }, { SnowBaseRangeIn: "12 - 18" }, { BaseIn: "11" }), "base below range"],
+    ["snow-summit", feed({ Name: "Snow Summit" }, { SnowBaseRangeIn: "12 - 18" }, { BaseIn: "11.9" }), "base just below range"],
+    ["bear-mountain", feed({ Name: "Bear Mountain" }, { SnowBaseRangeIn: "12 - 18" }, { BaseIn: "19" }), "base above range"],
+    ["snow-valley", feed({ Name: "Snow Valley" }, { SnowBaseRangeIn: "12 - 18" }, { BaseIn: "18.1" }), "base just above range"],
+    ["snow-summit", feed({ Name: "Snow Summit" }, { SnowBaseRangeIn: "12.5 - 18.5" }, { BaseIn: "12" }), "base below fractional range"],
+    ["snow-summit", feed({ Name: "Snow Summit" }, { SnowBaseRangeIn: "12.5 - 18.5" }, { BaseIn: "18.6" }), "base above fractional range"],
+    ["snow-summit", feed({ Name: "Snow Summit" }, { SnowBaseRangeIn: "12" }, { BaseIn: "15" }), "base outside single-value range"],
+    ["snow-summit", feed({ Name: "Snow Summit" }, { SnowBaseRangeIn: "12 - 18" }, { BaseIn: undefined }), "range missing base"],
+    ["snow-summit", feed({ Name: "Snow Summit" }, { SnowBaseRangeIn: "12 - 18" }, { BaseIn: "0" }), "range zero base"],
     ["crystal-mountain", feed({ Name: "Crystal Mountain Michigan" }), "partial name"],
     ["mammoth", feed({ Name: "" }), "empty name"],
     ["mammoth", feed({ Name: undefined }), "missing name"],
@@ -64,6 +130,7 @@ test("rejects mismatched names, placeholders, season closed, bad timestamps, bad
     ...badTs.map((LastUpdate): [string, string, string] => ["mammoth", feed({}, { LastUpdate }), `ts=${String(LastUpdate)}`]),
     ...badDepths.map((BaseIn): [string, string, string] => ["mammoth", feed({}, {}, { BaseIn }), `depth=${String(BaseIn)}`]),
     ...badRanges.map((SnowBaseRangeIn): [string, string, string] => ["mammoth", feed({}, { SnowBaseRangeIn }), `range=${String(SnowBaseRangeIn)}`]),
+    ...badBigBearRanges.map((SnowBaseRangeIn): [string, string, string] => ["snow-summit", feed({ Name: "Snow Summit" }, { SnowBaseRangeIn }, { Name: "Snow Summit", BaseIn: "12" }), `bigbear-range=${String(SnowBaseRangeIn)}`]),
     ...["", "{", "[]", "null", '"x"', JSON.stringify({ Name: "Mammoth Mountain", SnowReport: null }), JSON.stringify({ Name: "Mammoth Mountain", SnowReport: { LastUpdate: "2026-12-23T10:17:11-0800", BaseArea: [] } }), JSON.stringify({ Name: "Mammoth Mountain", SnowReport: { LastUpdate: "2026-12-23T10:17:11" + "0".repeat(100_000), BaseArea: { BaseIn: "30" } } })].map(
       (body, i): [string, string, string] => ["mammoth", body, `malformed#${i}`],
     ),

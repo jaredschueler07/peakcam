@@ -6,13 +6,13 @@
 // server code into the browser bundle.
 // ─────────────────────────────────────────────────────────────
 
-import { visibleBaseDepth } from "./depth/public";
+import { formatOfficialDepth, freshOfficialDepth, visibleBaseDepth, type OfficialDepth } from "./depth/public";
 import { MODEL_ESTIMATE_TITLE, isModelEstimate } from "./snow-source";
 import type { SnowReportSource } from "./types";
 
 export { visibleBaseDepth };
 
-export type DepthOriginLabel = "Station" | "Est." | "Base";
+export type DepthOriginLabel = "Station" | "Resort" | "Est." | "Base" | "Stale";
 
 export interface DepthDisplay {
   /** Base depth in inches, or null when absent or a suppressed modeled zero. */
@@ -95,6 +95,54 @@ export function depthDisplay(
     label: "Base",
     title,
     srNote,
+    isEstimated: false,
+    isStation: false,
+  };
+}
+
+/**
+ * Depth display preferring a fresh operator-reported `official_depth` range
+ * on the resort cards. The underlying station or model reading stays separate.
+ * A measured station zero remains a reading when the resort has no report.
+ * Sets `value` to `official.minIn` for range sorting only.
+ */
+export function resortDepthDisplay(
+  report: {
+    base_depth?: number | null;
+    source?: SnowReportSource | null;
+    official_depth?: OfficialDepth | null;
+    observed_date?: string | null;
+    model_valid_at?: string | null;
+    updated_at?: string | null;
+  } | null | undefined,
+  now: Date = new Date(),
+): DepthDisplay {
+  const base = depthDisplay(report?.base_depth, report?.source);
+  const official = freshOfficialDepth(report, now);
+  // SNOTEL gives a calendar day, not a time of day. Tolerate the ordinary
+  // one-day reporting lag. A re-fetch of an older day never makes it current.
+  const day = base.isStation && report?.observed_date;
+  const hour = base.isEstimated && report?.model_valid_at;
+  const ms = now.getTime();
+  const dayMs = day ? Date.parse(day + "T00:00:00Z") : NaN;
+  const hourMs = hour ? Date.parse(hour) : NaN;
+  const stale = Boolean(
+    (day && (!Number.isFinite(ms) || !Number.isFinite(dayMs) || new Date(dayMs).toISOString().slice(0, 10) !== day ||
+      dayMs > ms || ms - dayMs >= 48 * 3_600_000)) ||
+    (hour && (!Number.isFinite(ms) || !Number.isFinite(hourMs) || ms - hourMs > 36 * 3_600_000 || hourMs - ms > 900_000)),
+  );
+  if (!official) {
+    if (!stale || base.value == null) return base;
+    const title = "Outdated " + (day ? "station reading from " + day : "model estimate from " + hour);
+    return { ...depthDisplay(null, report?.source), label: "Stale", title, srNote: " (" + title + ")" };
+  }
+  const station = base.isStation && !stale ? ` · Station ${base.formatted}` : "";
+  return {
+    value: official.minIn,
+    formatted: formatOfficialDepth(official),
+    label: "Resort",
+    title: `${RESORT_DEPTH_TITLE} (${official.label})${station}`,
+    srNote: ` (resort-reported base depth, ${official.label}${station})`,
     isEstimated: false,
     isStation: false,
   };

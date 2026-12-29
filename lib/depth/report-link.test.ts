@@ -23,6 +23,8 @@ const EXPECTED_URLS: ReadonlyArray<readonly [string, string]> = [
   ["sugar-mountain", "https://skisugar.com/"],
   ["hunter", "https://www.huntermtn.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx"],
   ["snow-summit", "https://www.bigbearmountainresort.com/mountain-information"],
+  ["bear-mountain", "https://www.bigbearmountainresort.com/mountain-information"],
+  ["snow-valley", "https://www.bigbearmountainresort.com/mountain-information"],
   ["mammoth", "https://www.mammothmountain.com/on-the-mountain/mountain-report"],
   ["jay-peak", "https://digital.jaypeakresort.com/conditions/snow-report/printable-report/"],
   ["massanutten", "https://www.massresort.com/snow-sports/conditions-webcams/"],

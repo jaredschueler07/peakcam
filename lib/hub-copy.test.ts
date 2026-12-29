@@ -25,7 +25,7 @@ import {
   sortHubTable,
   upcomingHubSeasonLabel,
 } from "./hub-copy";
-import { REGION_HUB_MIN_COUNT, groupByRegion, groupByState, listHubs, resolveHub, stateHub, type Hub, type RegionHub } from "./hubs";
+import { REGION_HUB_MIN_COUNT, groupByRegion, groupByState, hubSummary, listHubs, resolveHub, stateHub, type Hub, type RegionHub } from "./hubs";
 import { camLive } from "./cam-health";
 import type { HeadlineScoreIndex } from "./headline-rating";
 import type { Cam, ResortWithData, SnowReport } from "./types";
@@ -257,6 +257,31 @@ test("sortHubTable orders by base desc, then name, with no-report rows last", ()
     rows.map((row) => row.name),
     ["Deep", "Alpha", "Las Leñas", "Zed", "Zero", "No Report", "Null Base"],
   );
+});
+
+test("hub metadata, rankings and featured ties use the same resort range until expiry", () => {
+  const report = makeSnow({
+    source: "open_meteo", base_depth: 2,
+    official_depth: {
+      minIn: 15, maxIn: 24, label: "Base",
+      observedAt: "2026-01-14T00:00:00Z", url: "https://example.com/snow",
+    },
+  });
+  const resorts = [
+    makeResort({ name: "Bee", snow_report: makeSnow({ base_depth: 15 }) }),
+    makeResort({ name: "Ace", snow_report: report }),
+  ];
+  const after = new Date(WINTER.getTime() + 1);
+  for (const [now, winner] of [[WINTER, "Ace"], [after, "Bee"]] as const) {
+    assert.equal(sortHubTable(resorts, now)[0].name, winner);
+    assert.equal(hubSummary(resorts, now).deepestBase?.name, winner);
+    assert.equal(featuredHubCams(resorts, 1, {}, now)[0].resort.name, winner);
+  }
+  const description = buildHubMetaDescription(stateHub("UT"), resorts, WINTER);
+  assert.ok(description.length <= META_DESCRIPTION_MAX);
+  assert.match(description, /15–24″ at Ace \(resort-reported\)/);
+  assert.doesNotMatch(buildHubMetaDescription(stateHub("UT"), resorts, after), /15–24″/);
+  assert.equal(hubSummary(resorts, after).resortDepthCount, undefined);
 });
 
 test("featuredHubCams takes the first playable YouTube cam of the best-rated resorts", () => {

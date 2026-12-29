@@ -4,7 +4,7 @@
 // bounding box computation, and default view state.
 // ─────────────────────────────────────────────────────────────
 
-import { visibleBaseDepth } from "@/lib/depth/public";
+import { resortDepthDisplay } from "@/lib/depth-display";
 import type { ResortWithData, ConditionRating } from "@/lib/types";
 import { conditionsOutranks, headlineRating, type HeadlineKind, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import { conditionsTodayText, headlineCaption, headlineStatusText, ratingWord } from "@/lib/rating-labels";
@@ -27,7 +27,10 @@ export interface ResortFeatureProperties {
   /** The Snow Score, 0–100; null when the verdict is the conditions-rating fallback. A null property is left out of the tile, like baseDepth. */
   snowScore: number | null;
   offSeason: boolean;
+  /** Lower bound for depth-based color, with the full range for the text layer. */
   baseDepth: number | null;
+  baseText: string;
+  baseEstimated: boolean;
   snow24h: number | null;
   snow48h: number | null;
   trailsOpen: number | null;
@@ -98,6 +101,7 @@ export function resortsToGeoJSON(
     type: "FeatureCollection",
     features: resorts.map((resort) => {
       const snow = resort.snow_report;
+      const depth = resortDepthDisplay(snow, now);
       const headline = headlineRating(resort, headlineScores?.[resort.id]);
       return {
         type: "Feature" as const,
@@ -114,7 +118,9 @@ export function resortsToGeoJSON(
           headlineRating: headline?.rating ?? resort.cond_rating,
           snowScore: headline?.kind === "score" ? headline.score : null,
           offSeason: isOffSeason(resort.lat, now),
-          baseDepth: visibleBaseDepth(snow),
+          baseDepth: depth.value,
+          baseText: depth.formatted,
+          baseEstimated: depth.isEstimated,
           snow24h: snow?.new_snow_24h ?? null,
           snow48h: snow?.new_snow_48h ?? null,
           trailsOpen: snow?.trails_open ?? null,
@@ -171,7 +177,7 @@ export function metricValue(
 ): string {
   switch (metric) {
     case "baseDepth":
-      return props.baseDepth != null ? `${props.baseDepth}"` : "—";
+      return props.baseText;
     case "snow24h":
       return props.snow24h != null ? `${props.snow24h}"` : "—";
     case "headline":
@@ -207,8 +213,9 @@ export function metricLabel(metric: MapMetric, basis: HeadlineKind): string {
 export function mapListText(resort: ResortWithData, now: Date, headlineScores?: HeadlineScoreIndex | null): string {
   if (isOffSeason(resort.lat, now)) return "Off-season.";
   const snow = resort.snow_report;
-  const depth = visibleBaseDepth(snow);
-  const base = depth != null ? `${depth} inch base${isModelEstimate(snow?.source) ? " (model estimate)" : ""}` : null;
+  const depth = resortDepthDisplay(snow, now);
+  const base = depth.value == null ? null : depth.formatted.replace("″", " inch base") +
+    (depth.isEstimated ? " (model estimate)" : depth.label === "Resort" ? " (resort-reported)" : "");
   const headline = headlineRating(resort, headlineScores?.[resort.id]);
   if (headline?.kind !== "score") return `${resort.cond_rating} conditions${base ? `, ${base}` : ""}.`;
   const status = headline.status ? `, ${headlineStatusText(headline.status).toLowerCase()}` : "";

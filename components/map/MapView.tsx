@@ -2,6 +2,7 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useState, useCallback, useMemo, useRef, useEffect } from "react";
+import { useDepthTime } from "@/lib/use-depth-time";
 import Map, {
   Source,
   Layer,
@@ -230,14 +231,15 @@ export default function MapView({
   // Build GeoJSON from resorts
   // Filter off-season resorts out BEFORE clustering (so off-season-only regions
   // don't leave a stray cluster) when the "in-season only" toggle is on.
+  const { depthNow } = useDepthTime();
   const geojson = useMemo(() => {
-    const fc = resortsToGeoJSON(resorts, undefined, headlineScores);
+    const fc = resortsToGeoJSON(resorts, depthNow, headlineScores);
     if (!inSeasonOnly) return fc;
     return {
       ...fc,
       features: fc.features.filter((f) => !f.properties.offSeason),
     };
-  }, [resorts, inSeasonOnly, headlineScores]);
+  }, [resorts, inSeasonOnly, headlineScores, depthNow]);
 
   // Which system the verdicts come from: the Snow Score once any resort has
   // one. It names the third metric pill and heads the legend.
@@ -317,7 +319,7 @@ export default function MapView({
           return [
             "case",
             ["!=", ["get", "baseDepth"], null],
-            ["concat", ["case", ["get", "modelEstimate"], MODEL_MARKER_PREFIX, ""], ["to-string", ["get", "baseDepth"]], '"'],
+            ["concat", ["case", ["get", "baseEstimated"], MODEL_MARKER_PREFIX, ""], ["get", "baseText"]],
             "—",
           ];
         case "snow24h":

@@ -81,7 +81,7 @@ test("the map still opens on Base Depth, and the verdict is the third pill", () 
 test("MapView takes one optional score index and derives everything else from it", () => {
   const view = code("components/map/MapView.tsx");
   assert.match(view, /headlineScores\?: HeadlineScoreIndex;/);
-  assert.match(view, /resortsToGeoJSON\(resorts, undefined, headlineScores\)/);
+  assert.match(view, /resortsToGeoJSON\(resorts, depthNow, headlineScores\)/);
   assert.match(view, /const basis = useMemo\(\(\) => headlineBasis\(headlineScores\), \[headlineScores\]\);/);
   assert.match(view, /<MapLegend metric=\{metric\} basis=\{basis\} unscoredPins=\{unscoredPins\} \/>/);
   assert.match(view, /<MapControls\s+metric=\{metric\}\s+onMetricChange=\{setMetric\}\s+basis=\{basis\}/);
@@ -300,7 +300,7 @@ test("the popup and the sheet draw their chip with the shared badge, not a palet
 test("/map reads the scores once, fail soft, and hands the light index to the list, the map and the sheet", () => {
   const page = code("app/map/page.tsx");
   // loadHeadlineScores() catches its own failure: a score outage must not fail the page the way a resort outage does.
-  assert.match(page, /const \[resorts, radarFrames, headlineScores\] = await Promise\.all\(\[\s*getAllResorts\(\),\s*getRadarFrames\(\)\.catch\(\(\) => \[\]\),\s*loadHeadlineScores\(\),\s*\]\);/);
+  assert.match(page, /const \[resorts, radarFrames, headlineScores\] = await Promise\.all\(\[\s*getAllResorts\(\{ observedDates: true \}\),\s*getRadarFrames\(\)\.catch\(\(\) => \[\]\),\s*loadHeadlineScores\(\),\s*\]\);/);
   assert.match(page, /\{mapListText\(r, now, headlineScores\)\}/);
   assert.match(page, /<FullPageMap resorts=\{resorts\} radarFrames=\{radarFrames\} headlineScores=\{headlineScores\} \/>/);
   // The raw rows (components jsonb, about 250 KB) never reach a client component.

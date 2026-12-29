@@ -241,11 +241,10 @@ test("FeaturedRow labels base depth per origin and suppresses modeled zero", (t)
   assert.doesNotMatch(text, /Modelzero .* 0″/);
 });
 
-test("BrowsePage snow sort uses visibleBaseDepth and never coerces null or mixes official depth", () => {
+test("BrowsePage sorts by the depth displayed on the card and keeps missing readings last", () => {
   const source = code("components/browse/BrowsePage.tsx");
-  assert.match(source, /visibleBaseDepth\(b\.snow_report\)\s*\?\?\s*-1/);
-  assert.match(source, /visibleBaseDepth\(a\.snow_report\)\s*\?\?\s*-1/);
-  assert.doesNotMatch(source, /official_depth/);
+  assert.match(source, /resortDepthDisplay\(r\.snow_report, depthNow\)\.value\s*\?\?\s*-1/);
+  assert.match(source, /inches\.get\(b\.id\)! - inches\.get\(a\.id\)!/);
 });
 
 // ── MapPopupCard, MapBottomSheet & MapView ───────────────────────────────────
@@ -286,12 +285,12 @@ test("MapPopupCard and MapBottomSheet label origin, preserve station zero, and h
 
 test("MapView delegates GeoJSON baseDepth normalization to resortsToGeoJSON without shadowing React Map", () => {
   const mapUtils = code("lib/map-utils.ts");
-  assert.match(mapUtils, /baseDepth:\s*visibleBaseDepth\(snow\)/);
+  assert.match(mapUtils, /baseDepth:\s*depth\.value/);
   const mapView = code("components/map/MapView.tsx");
   assert.doesNotMatch(mapView, /visibleBaseDepth/);
   assert.doesNotMatch(mapView, /\bnew Map\s*\(/);
-  assert.match(mapView, /resortsToGeoJSON\(resorts, undefined, headlineScores\)/);
-  assert.equal(mapView.match(/modelEstimate/g)?.length, 2);
+  assert.match(mapView, /resortsToGeoJSON\(resorts, depthNow, headlineScores\)/);
+  assert.equal(mapView.match(/modelEstimate|baseEstimated/g)?.length, 2);
 });
 
 // ── ComparePage ──────────────────────────────────────────────────────────────
@@ -317,7 +316,7 @@ test("ComparePage BASE DEPTH row labels origin, preserves station zero, and hide
   // ResortPicker hides modeled zero and labels origin while keeping snow-wording contract.
   const compareSrc = code("components/compare/ComparePage.tsx");
   const picker = compareSrc.slice(compareSrc.indexOf("function ResortPicker("), compareSrc.indexOf("function ResortColumnHeader("));
-  assert.match(picker, /depthDisplay\(/);
+  assert.match(picker, /resortDepthDisplay\(/);
   assert.match(picker, /depth\.value != null/);
 });
 
@@ -400,11 +399,11 @@ test("HubSummaryStrip labels deepest base origin and suppresses modeled zero", (
 test("HubLineup and SnowCams wire depthDisplay to suppress modeled zero and label origin", () => {
   const lineup = code("components/hubs/HubLineup.tsx");
   assert.match(lineup, /source\?: SnowReportSource \| null/);
-  assert.match(lineup, /depthDisplay\(option\.baseIn,/);
+  assert.match(lineup, /resortDepthDisplay\(\{ base_depth: option\.baseIn,/);
   assert.match(lineup, /No base reading/);
 
   const snowCams = code("components/home/SnowCams.tsx");
-  assert.match(snowCams, /depthDisplay\(snow\?\.base_depth, snow\?\.source\)/);
+  assert.match(snowCams, /resortDepthDisplay\(snow, now\)/);
   assert.match(snowCams, /depth\.value != null/);
   assert.match(snowCams, /depth\.label\.toLowerCase\(\)/);
 });

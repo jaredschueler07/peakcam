@@ -1,13 +1,13 @@
 "use client";
 
-import { useForecastTime } from "@/lib/use-forecast-time";
 import { hasFreshSnowForecast } from "@/lib/snow-forecast";
 import type { MouseEvent } from "react";
 import type { ResortWithData } from "@/lib/types";
 import { headlineRating, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import { isOffSeason, timeAgo, OFF_SEASON_COLOR } from "@/lib/map-utils";
 import { isModelEstimate } from "@/lib/snow-source";
-import { depthDisplay } from "@/lib/depth-display";
+import { useDepthTime } from "@/lib/use-depth-time";
+import { resortDepthDisplay } from "@/lib/depth-display";
 import { HeadlineBadge } from "@/components/ui/Badge";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import dynamic from "next/dynamic";
@@ -29,8 +29,8 @@ interface MapPopupCardProps {
 // Poster popup — paper bg is applied by the wrapping maplibregl popup CSS in globals.css
 export default function MapPopupCard({ resort, headlineScores, onViewResort }: MapPopupCardProps) {
   const snow = resort.snow_report;
-  const depth = depthDisplay(snow?.base_depth, snow?.source);
-  const forecastTime = useForecastTime();
+  const { forecastTime, depthNow } = useDepthTime();
+  const depth = resortDepthDisplay(snow, depthNow);
   // The one verdict, the same one the pin and the resort's card show.
   const headline = headlineRating(resort, headlineScores?.[resort.id]);
 

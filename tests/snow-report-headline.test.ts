@@ -176,7 +176,7 @@ test("the Snow Score sort ranks by the number, rows without one last in both dir
 
 test("the page reads the scores beside the resorts, fail soft, and passes the light index", () => {
   const page = readFileSync("app/snow-report/page.tsx", "utf8");
-  assert.match(page, /await Promise\.all\(\[getAllResorts\(\), loadHeadlineScores\(\)\]\)/);
-  assert.match(page, /<SnowReportPage resorts=\{resorts\} headlineScores=\{headlineScores\} \/>/);
+  assert.match(page, /await Promise\.all\(\[getAllResorts\(\{ observedDates: true \}\), loadHeadlineScores\(\)\]\)/);
+  assert.match(page, /<SnowReportPage resorts=\{resorts\} headlineScores=\{headlineScores\} nowIso=\{nowIso\} \/>/);
   assert.doesNotMatch(page, /getLatestScoresIndex/);
 });

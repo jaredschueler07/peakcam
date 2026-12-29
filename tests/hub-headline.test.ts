@@ -111,6 +111,42 @@ function about(html: string): string {
   return text(html.match(/<section aria-labelledby="hub-about-heading"[\s\S]*?<\/section>/)![0]);
 }
 
+test("resort ranges agree across hub ordering, summary, FAQ and source labels", async (t) => {
+  const north = resort("north", "North", null);
+  north.snow_report = {
+    ...north.snow_report!,
+    source: "open_meteo", new_snow_24h: 7, base_depth: 5,
+    official_depth: {
+      minIn: 24, maxIn: 36, label: "Mid-mountain",
+      observedAt: "2026-12-09T15:00:00Z", url: "https://example.com/north",
+    },
+  };
+  const south = resort("south", "South", 39);
+  south.snow_report = {
+    ...south.snow_report!,
+    official_depth: {
+      minIn: 12, maxIn: 50, label: "Base",
+      observedAt: "2026-12-09T14:00:00Z", url: "https://example.com/south",
+    },
+  };
+  const old = resort("old", "Old", 88);
+  old.snow_report = { ...old.snow_report!, observed_date: "2026-12-04" };
+  const html = await page(t, "utah", [south, old, north, resort("east", "East", 18)], async () => ({}));
+  assert.deepEqual(table(html).cells.map(({ name }) => name), ["North", "East", "South", "Old"]);
+  const strip = text(html.match(/<dl [^>]*aria-label="Summary"[\s\S]*?<\/dl>/)![0]);
+  assert.match(strip, /Deepest base 24–36″ Resort .* North/);
+  assert.match(strip, /Most new snow · 24h 7″ Model/);
+  assert.match(html, /"dateModified":"2026-12-09T15:00:00Z"/);
+  const body = text(html.match(/<tbody[^>]*>[\s\S]*?<\/tbody>/)![0]);
+  assert.match(body, /North (?:Wasatch Range ){1,2}24–36″ Resort .* 7″ est\./);
+  assert.match(body, /Old (?:Wasatch Range ){1,2}Stale/);
+  assert.match(about(html), /2 resorts report base depth directly/);
+  assert.match(about(html), /24–36 inches \(resort-reported\) at North/);
+  assert.match(about(html), /South at 12–50 inches \(resort-reported\)/);
+  assert.match(text(html), /North has the deepest base in Utah right now at 24–36 inches \(resort-reported\)/);
+  assert.doesNotMatch(about(html), /every snow figure|are sensor readings/);
+});
+
 // ── A scored hub ─────────────────────────────────────────────
 
 test("the table's last column is the Snow Score, deepest base first as before", async (t) => {

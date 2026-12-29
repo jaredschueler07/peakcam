@@ -1,3 +1,4 @@
+import { resortDepthDisplay, type DepthDisplay } from "@/lib/depth-display";
 import { headlineRating, type HeadlineRating, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import type { ConditionRating, SnowReport, SnowReportSource } from "@/lib/types";
 
@@ -350,19 +351,23 @@ export interface HubResortStat {
   slug: string;
   name: string;
   value: number;
-  /** `snow_reports.source` of the row the number came from (`open_meteo` = weather-model estimate); null when the row does not carry it. */
+  /** Source of this particular stat. A resort can have a reported base and modeled snowfall. */
   source: SnowReportSource | null;
+  /** A resort report retains its full range while value holds the minimum used for ranking. */
+  depth?: DepthDisplay;
 }
 
 export interface HubSummary {
   count: number;
-  /** Largest `base_depth` above zero, or null when nothing is reporting a base. */
+  /** Largest displayed base minimum above zero, or null when nothing is reporting a base. */
   deepestBase: HubResortStat | null;
   /** Largest `new_snow_24h` above zero, or null when nothing fell. */
   mostNewSnow24h: HubResortStat | null;
   /** Best `cond_rating` across the hub (great > good > fair > poor). */
   bestRating: ConditionRating | null;
-  /** Latest `snow_report.updated_at` as the original ISO string — the hub's dateModified. */
+  /** Number of resorts with a displayed official base, omitted if none. */
+  resortDepthCount?: number;
+  /** Most recent telemetry update or displayed official report time. */
   newestReportAt: string | null;
 }
 
@@ -371,7 +376,7 @@ export interface HubSummaryResortLike {
   slug: string;
   name: string;
   cond_rating: ConditionRating | null;
-  snow_report: (Pick<SnowReport, "base_depth" | "new_snow_24h" | "updated_at"> & { source?: SnowReportSource | null }) | null;
+  snow_report: (Pick<SnowReport, "base_depth" | "new_snow_24h" | "updated_at" | "official_depth" | "observed_date" | "model_valid_at"> & { source?: SnowReportSource | null }) | null;
 }
 
 const RATING_RANK: Record<ConditionRating, number> = { great: 3, good: 2, fair: 1, poor: 0 };
@@ -382,38 +387,47 @@ function isRating(value: unknown): value is ConditionRating {
   return typeof value === "string" && RATINGS.has(value);
 }
 
-/**
- * Highest positive value wins; ties go to the alphabetically-first resort so
- * the strip never flips between renders. Zero is excluded on purpose: an
- * off-season hub full of 0″ bases has no "deepest base", and saying so beats
- * headlining "0″ at Vail".
- */
-function maxStat<T extends HubSummaryResortLike>(
-  resorts: readonly T[],
-  pick: (resort: T) => number | null | undefined,
-): HubResortStat | null {
-  let best: HubResortStat | null = null;
-  for (const resort of resorts) {
-    const value = pick(resort);
-    if (value == null || !Number.isFinite(value) || value <= 0) continue;
-    if (!best || value > best.value || (value === best.value && compareText(resort.name, best.name) < 0)) {
-      best = { slug: resort.slug, name: resort.name, value, source: resort.snow_report?.source ?? null };
-    }
-  }
-  return best;
+/** The display and the ranking use the same source and report cutoff. */
+export function hubBaseStat(resort: HubSummaryResortLike, now: Date): HubResortStat | null {
+  const depth = resortDepthDisplay(resort.snow_report, now);
+  if (depth.value == null) return null;
+  const row = { slug: resort.slug, name: resort.name, value: depth.value };
+  return depth.label === "Resort"
+    ? { ...row, source: "resort", depth }
+    : { ...row, source: resort.snow_report?.source ?? null };
 }
 
-export function hubSummary<T extends HubSummaryResortLike>(resorts: readonly T[]): HubSummary {
+// Exclude zero from superlatives but preserve it as a reading in the table.
+function higher(best: HubResortStat | null, row: HubResortStat | null): HubResortStat | null {
+  if (!row || !Number.isFinite(row.value) || row.value <= 0) return best;
+  return !best || row.value > best.value || (row.value === best.value && compareText(row.name, best.name) < 0)
+    ? row : best;
+}
+
+export function hubSummary<T extends HubSummaryResortLike>(resorts: readonly T[], now = new Date()): HubSummary {
   let bestRating: ConditionRating | null = null;
   let newest: { iso: string; ms: number } | null = null;
+  let deepestBase: HubResortStat | null = null;
+  let mostNewSnow24h: HubResortStat | null = null;
+  let resortDepthCount = 0;
 
   for (const resort of resorts) {
     const rating = resort.cond_rating;
     if (isRating(rating) && (!bestRating || RATING_RANK[rating] > RATING_RANK[bestRating])) {
       bestRating = rating;
     }
-    const iso = resort.snow_report?.updated_at;
-    if (iso) {
+    const snow = resort.snow_report;
+    if (!snow) continue;
+    const base = hubBaseStat(resort, now);
+    deepestBase = higher(deepestBase, base);
+    if (base?.depth) resortDepthCount++;
+    if (snow.new_snow_24h != null) {
+      mostNewSnow24h = higher(mostNewSnow24h, {
+        slug: resort.slug, name: resort.name, value: snow.new_snow_24h, source: snow.source ?? null,
+      });
+    }
+    for (const iso of [snow.updated_at, base?.depth && snow.official_depth?.observedAt]) {
+      if (!iso) continue;
       const ms = Date.parse(iso);
       if (Number.isFinite(ms) && (!newest || ms > newest.ms)) newest = { iso, ms };
     }
@@ -421,8 +435,9 @@ export function hubSummary<T extends HubSummaryResortLike>(resorts: readonly T[]
 
   return {
     count: resorts.length,
-    deepestBase: maxStat(resorts, (resort) => resort.snow_report?.base_depth),
-    mostNewSnow24h: maxStat(resorts, (resort) => resort.snow_report?.new_snow_24h),
+    deepestBase,
+    mostNewSnow24h,
+    ...(resortDepthCount ? { resortDepthCount } : {}),
     bestRating,
     newestReportAt: newest?.iso ?? null,
   };
@@ -447,7 +462,7 @@ export interface HubTopScore {
  * strip then shows "Best conditions"). Literal: a resort whose score counted a
  * pre-season mountain can lead, with that status beside it, because the table
  * under the strip prints the same number. Ties go to the alphabetically-first
- * resort, as in maxStat. Kept out of HubSummary, which is rows only.
+ * resort, as in the depth table. Kept out of HubSummary, which is rows only.
  */
 export function hubTopScore(
   resorts: readonly { id: string; slug: string; name: string; cond_rating: ConditionRating | null; snow_report: Pick<SnowReport, "base_depth"> | null }[],

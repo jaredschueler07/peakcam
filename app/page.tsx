@@ -69,7 +69,7 @@ export default async function Home() {
   // empty state at 200. Radar is best-effort so a RainViewer outage never
   // blocks the page (or the sidebar map's radar layer).
   const [resorts, radarFrames, openings, headlineScores] = await Promise.all([
-    getAllResorts(),
+    getAllResorts({ observedDates: true }),
     getRadarFrames().catch(() => []),
     // Only the off-season sentence reads these; a missing table is already
     // handled inside getResortOpenings (returns []), a failed query fails the
@@ -82,6 +82,11 @@ export default async function Home() {
     loadHeadlineScores(),
   ]);
 
+  // One render timestamp shared across server helpers and client hydration so
+  // freshness checks (official_depth) agree between SSR HTML and hydration.
+  const now = new Date();
+  const nowIso = now.toISOString();
+
   // "Where's it good?": the strip ranks on the score when any resort has one,
   // under a sentence dated by the score day (lib/quotable.ts scoreLeadersSentence).
   // The sentence names exactly the scored resorts on the cards below it, in
@@ -89,18 +94,18 @@ export default async function Home() {
   // a resort whose score counted pre-season or closed for the season. Null
   // when no resort has a usable score: BrowsePage then says so near its filters.
   const featured: FeaturedScores | null = headlineBasis(headlineScores) === "score"
-    ? { scores: headlineScores, sentence: { segments: scoreLeadersSentence(featuredLeaders(resorts, headlineScores, new Date()), FEATURED_LIMIT).segments } }
+    ? { scores: headlineScores, sentence: { segments: scoreLeadersSentence(featuredLeaders(resorts, headlineScores, now), FEATURED_LIMIT).segments } }
     : null;
 
   // The quotable line under the wordmark: dated by the newest report, not by
-  // this render. `new Date()` is used only to decide which openings are still
-  // ahead, and ISR re-renders hourly so it tracks the calendar within a day.
-  const freshness = homeSentence(resorts, openings, new Date());
+  // this render. `now` is used only to decide which openings are still ahead,
+  // and ISR re-renders hourly so it tracks the calendar within a day.
+  const freshness = homeSentence(resorts, openings, now);
 
   // One list for the ticker and the "Pow Day" banner: 8″ or more in the latest
   // report, model rows flagged, resorts whose dates say they are not operating
   // left out (lib/powder-ticker.ts).
-  const powderRows = powderTickerRows(resorts, openings, new Date());
+  const powderRows = powderTickerRows(resorts, openings, now);
 
   // Collect featured cams for the webcams section (first 4 embeddable healthy cams)
   const featuredCams = resorts
@@ -152,7 +157,8 @@ export default async function Home() {
           powderRows={powderRows}
           radarFrames={radarFrames}
           featured={featured}
-          afterFeatured={<FeatureShowcase resort={pickShowcaseResort(resorts, headlineScores, new Date())} />}
+          afterFeatured={<FeatureShowcase resort={pickShowcaseResort(resorts, headlineScores, now)} />}
+          nowIso={nowIso}
         />
         {/* No <Suspense> around these two: neither suspends (plain client
             components; SnowCams reads its clock through useSyncExternalStore

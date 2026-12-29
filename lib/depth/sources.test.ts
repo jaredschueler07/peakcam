@@ -9,6 +9,9 @@ import { depthSources } from "./sources";
 
 // The five zero-depth mismatches from the Dec 23 traffic-ranked audit.
 const AUDITED_ZERO_SLUGS = ["camelback", "sugar-mountain", "hunter", "snow-summit", "belleayre"] as const;
+// All three Big Bear Mountain Resort mountains share the same official report URL.
+const BIG_BEAR_SLUGS = ["snow-summit", "bear-mountain", "snow-valley"] as const;
+const BIG_BEAR_URL = "https://www.bigbearmountainresort.com/mountain-information";
 
 test("depthSources registry maps unique active CSV resorts with safe HTTPS URLs and parsers", () => {
   const rows = parse(readFileSync(resolve(__dirname, "../../data/resorts.csv"), "utf8"), { columns: true, skip_empty_lines: true }) as { slug: string; is_active: string }[];
@@ -41,5 +44,11 @@ test("depthSources registry maps unique active CSV resorts with safe HTTPS URLs 
     assert.ok(seen.has(slug), `missing audited zero resort: ${slug}`);
     assert.ok(fb && safeHttpsUrl(fb) === fb, `missing or unsafe fallback for ${slug}`);
     assert.equal(fb, urlBySlug.get(slug), `fallback mismatch for ${slug}`);
+  }
+  for (const slug of BIG_BEAR_SLUGS) {
+    assertActive(slug);
+    assert.ok(seen.has(slug), `missing Big Bear resort: ${slug}`);
+    assert.equal(urlBySlug.get(slug), BIG_BEAR_URL, `source url mismatch for ${slug}`);
+    assert.equal(resortConditionsUrl(slug), BIG_BEAR_URL, `fallback mismatch for ${slug}`);
   }
 });

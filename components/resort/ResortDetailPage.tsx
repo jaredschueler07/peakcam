@@ -265,11 +265,12 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
   const [fallbackOfficial] = useState<OfficialDepth | null>(() =>
     officialDepth === undefined ? freshOfficialDepth(snow) : null,
   );
-  const resolvedOfficial = officialDepth === undefined ? fallbackOfficial : officialDepth;
+  const forecastTime = useForecastTime();
+  const serverOfficial = officialDepth === undefined ? fallbackOfficial : officialDepth;
+  const resolvedOfficial = forecastTime == null ? serverOfficial : freshOfficialDepth({ official_depth: serverOfficial }, new Date(forecastTime));
   const timeZone = conditions?.timeZone ?? resortTimeZone(resort);
   const safeResortUrl = safeExternalUrl(resort.website_url);
   const depthNote = snowMeta ? modelDepthNote({ slug: resort.slug, resortName: resort.name, kind: snowMeta.kind, baseDepth: snowMeta.baseDepth, hasOfficialDepth: Boolean(resolvedOfficial), safeFallbackUrl: safeResortUrl }) : null;
-  const forecastTime = useForecastTime();
   const [offSeason] = useState(() => isOffSeason(resort.lat, new Date()));
   // Audit #6: says so when the conditions rating is a Fair with no percent of normal behind it, or a Poor on a deep base.
   const ratingLine = offSeason ? null : ratingBasisLine(resortForCopy);
@@ -794,7 +795,7 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
                   const isLead = cam.id === leadCam?.id;
                   if (isLead && !mountDesktopOnly) return null;
                   return (
-                    <div key={cam.id} className={isLead ? "hidden lg:block" : undefined}>
+                    <div key={cam.id} data-camera-id={cam.id} className={isLead ? "hidden lg:block" : undefined}>
                       <CamPlayer
                         cam={cam}
                         resortSlug={resort.slug}

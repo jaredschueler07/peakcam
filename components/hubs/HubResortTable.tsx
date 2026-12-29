@@ -6,7 +6,7 @@ import { regionHubPath, slugifyHub, stateHubPath, stateLabel } from "@/lib/hubs"
 import { hasOpenLifts, hubDisplayRating, liftsCellLabel, liftsCellText, liftsFootnote, liftsMobileText, opensToday, type HubLiftsIndex } from "@/lib/hub-lifts";
 import { conditionsText, headlineCaption, headlineStatusText } from "@/lib/rating-labels";
 import { isModelEstimate } from "@/lib/snow-source";
-import { depthDisplay, visibleBaseDepth } from "@/lib/depth-display";
+import { resortDepthDisplay, visibleBaseDepth } from "@/lib/depth-display";
 import { HeadlineChip } from "@/components/ui/Badge";
 import { ModelBadge } from "@/components/ui/ModelBadge";
 import { HubRatingPill } from "./HubRatingPill";
@@ -31,12 +31,14 @@ const num = "font-mono text-[13px] font-bold tabular-nums";
 
 function Inches({
   value,
+  formatted,
   strong = false,
   label,
   title,
   srNote,
 }: {
   value: number | null | undefined;
+  formatted?: string;
   strong?: boolean;
   label?: string;
   title?: string;
@@ -44,14 +46,14 @@ function Inches({
 }) {
   if (value == null) {
     return (
-      <span aria-label="No reading" className={`${num} text-bark`}>
-        —
+      <span aria-label={title ?? "No reading"} title={title} className={`${num} text-bark`}>
+        {label === "Stale" ? "Stale" : "—"}
       </span>
     );
   }
   return (
     <span className={`${num} ${strong && value > 0 ? "text-ink" : "text-bark-dk"}`}>
-      {value}″
+      {formatted ?? `${value}″`}
       {label && (
         <span title={title} className="ml-1 font-mono text-[10px] font-normal uppercase tracking-[0.06em] text-bark">
           {label}
@@ -148,7 +150,7 @@ export function HubResortTable({ resorts, placeColumn, linkedRegionSlugs, now, l
         <tbody className="divide-y divide-ink/10">
           {resorts.map((resort) => {
             const snow = resort.snow_report;
-            const base = depthDisplay(snow?.base_depth, snow?.source);
+            const base = resortDepthDisplay(snow, now);
             const cams = resort.cams.filter((cam) => cam.is_active).length;
             const resortLifts = lifts[resort.id];
             return (
@@ -157,8 +159,8 @@ export function HubResortTable({ resorts, placeColumn, linkedRegionSlugs, now, l
                   <Link href={`/resorts/${resort.slug}`} className="font-bold text-ink underline-offset-2 hover:underline">
                     {resort.name}
                   </Link>
-                  {/* Base and 24h in this row are weather-model estimates: said beside the name at every width. */}
-                  {isModelEstimate(snow?.source) && <>{" "}<ModelBadge /></>}
+                  {/* The 24h figure can still be a model estimate alongside a resort-reported depth. */}
+                  {base.label !== "Resort" && isModelEstimate(snow?.source) && <>{" "}<ModelBadge /></>}
                   {resortLifts && (hasOpenLifts(resortLifts) || opensToday(resortLifts)) && (
                     <>
                       {" "}
@@ -176,14 +178,18 @@ export function HubResortTable({ resorts, placeColumn, linkedRegionSlugs, now, l
                 <td className="whitespace-nowrap px-3 py-3 text-right">
                   <Inches
                     value={base.value}
+                    formatted={base.formatted}
                     strong
-                    label={base.value != null ? base.label : undefined}
+                    label={base.label}
                     title={base.title}
                     srNote={base.srNote}
                   />
                 </td>
                 <td className="px-3 py-3 text-right">
                   <Inches value={snow?.new_snow_24h} strong />
+                  {base.label === "Resort" && isModelEstimate(snow?.source) && snow?.new_snow_24h != null && (
+                    <>{" "}<ModelBadge short /></>
+                  )}
                 </td>
                 <td className={`${num} hidden whitespace-nowrap px-3 py-3 text-right sm:table-cell ${hasOpenLifts(resortLifts) ? "text-ink" : "text-bark"}`}>
                   {liftsCellText(resortLifts) ?? "—"}
