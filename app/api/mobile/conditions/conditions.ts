@@ -1,9 +1,9 @@
 // Ported from lib/user-conditions/public-reports.ts and migration 039.
 type Row = Record<string, unknown>;
-type Reader = (id: string) => Promise<{ live: Row | null; reports: Row[] } | null>;
+type Reader = (id: string) => Promise<{ live: Row | null; reports: Row[] } | "missing" | null>;
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
-export const liveColumns = "resort_id,top_snow_quality,snow_quality_votes,snow_quality_score,top_comfort,comfort_votes,comfort_score,total_votes_12h";
-export const reportColumns = "id,resort_id,snow_quality,visibility,wind,trail_conditions,notes,created_at";
+const liveColumns = "resort_id,top_snow_quality,snow_quality_votes,snow_quality_score,top_comfort,comfort_votes,comfort_score,total_votes_12h";
+const reportColumns = "id,resort_id,snow_quality,visibility,wind,trail_conditions,notes,created_at";
 const liveFields = liveColumns.split(",");
 const reportFields = reportColumns.split(",");
 
@@ -31,6 +31,7 @@ export async function conditionsResponse(request: Request, read: Reader, now: ()
 
   try {
     const result = await read(id);
+    if (result === "missing") return reply({ error: "Resort not found." }, 404);
     if (!result || !Array.isArray(result.reports)) return unavailable();
     const live = result.live;
     if (live !== null && (live.resort_id !== id || !Number.isSafeInteger(live.total_votes_12h))) {

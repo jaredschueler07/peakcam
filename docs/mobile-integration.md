@@ -2,7 +2,11 @@
 
 ## Conditions
 
-`GET /api/mobile/conditions?resort_id=<uuid>` reads the existing live summary and moderated public reports. It accepts one UUID. The client needs no cookie or server key. A quiet mountain returns HTTP 200 with an empty list. Invalid input returns 400. Failed reads or missing server configuration return 503. Check that the public views still exclude flagged reports and that the server-only reader is configured before launch.
+`GET /api/mobile/conditions?resort_id=<uuid>` uses the site's anonymous client, without cookies or a server key. A quiet active resort returns 200 with an empty list. Invalid input returns 400. An inactive or unknown ID returns 404. An unavailable reader returns 503. The route never caches the reply.
+
+The separate [mobile conditions migration](../supabase/migrations/20261229202144_mobile_conditions.sql) requires the two moderated views from 039. The anonymous role can call `public.mobile_conditions(uuid)` for one active resort. It receives the existing 12-hour vote summary and up to ten recent, unflagged reports from the 48-hour view. It cannot select the views or the underlying tables. The definer is bound at creation inside a private schema. Keep this schema outside the Data API's exposed schemas. The public function uses invoker privileges and has no write path.
+
+Check both an active and an unknown UUID after applying the migration. Verify that the raw views still deny anonymous reads. To suspend this read with owner approval, revoke the anonymous execute grant on the public function. The endpoint will return 503. The deletion queue and its policy are independent.
 
 ## Account deletion
 

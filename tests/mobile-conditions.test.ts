@@ -56,6 +56,13 @@ test("returns at most ten reports, with most recent first", async () => {
   assert.deepEqual(data.reports, reports.reverse().slice(0, 10));
 });
 
+test("inactive or unknown resorts reveal no reports or upstream details", async () => {
+  const response = await get(async () => "missing" as const);
+  assert.equal(response.status, 404);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await response.json(), { error: "Resort not found." });
+});
+
 test("a failed read is never an empty success or a database diagnostic", async () => {
   for (const read of [
     async () => { throw new Error("private diagnostic"); },
