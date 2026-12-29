@@ -7,6 +7,7 @@ import { openingStatus, type ResortOpening } from "./openings";
 import { localDay, resortTimeZone } from "./resort-timezone";
 import { withObservedDates, EMPTY_SNOWPACK_DAYS, MODEL_STATION_ID, type SnowpackDayRef, type SnowpackDaysIndex } from "./provenance";
 import type { StationNormalsSummary } from "./resort-faq";
+import { resortPlayback } from "./cam-playback";
 import { withResolvedCamNames } from "./cam-name";
 import { CAPTURE_INTERVAL_S, clampHours, filterRetained, KEEPER_RETENTION_DAYS, MAX_TIMELINE_HOURS, pickResortTimeline, shapeTimeline, THIN_BUCKET_HOURS, toFrame, type CamStillRow, type CamTimeline, type CamTimelineFrame } from "./cam-timeline";
 import { shapeTimelapses, type CamTimelapseRow, type CamTimelapses } from "./cam-timelapse";
@@ -222,7 +223,7 @@ async function fetchAllResorts(): Promise<ResortWithData[]> {
     camsByResort.get(c.resort_id)!.push(c);
   }
 
-  return resorts.map((r) => ({
+  return resorts.map((r) => resortPlayback({
     ...r,
     snow_report: snowByResort.get(r.id) ?? null,
     cams: camsByResort.get(r.id) ?? [],
@@ -241,7 +242,7 @@ const fetchAllResortsSingleFlight = singleFlight(fetchAllResorts);
 // Do not serve cached point depths after switching to the operator's full base range.
 const getAllResortsCached = unstable_cache(
   () => fetchAllResortsSingleFlight(),
-  ["peakcam:get-all-resorts:v4", supabaseUrl],
+  ["peakcam:get-all-resorts:v5", supabaseUrl],
   { revalidate: RESORT_CATALOG_REVALIDATE_SECONDS, tags: ["peakcam-resort-catalog"] },
 );
 
@@ -288,11 +289,11 @@ async function fetchResortBySlug(slug: string): Promise<ResortWithData | null> {
   if (snowResult.error) throw snowResult.error;
   if (camResult.error) throw camResult.error;
 
-  return {
+  return resortPlayback({
     ...resort,
     snow_report: snowResult.data ? publicSnowReport(snowResult.data) : null,
     cams: withResolvedCamNames<Cam>(camResult.data ?? []),
-  };
+  });
 }
 
 /**

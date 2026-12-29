@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { resortPlayback } from "../lib/cam-playback";
 import { CamPlayer } from "../components/cam/CamPlayer";
 import type { Cam } from "../lib/types";
 
@@ -90,4 +91,44 @@ test("image and link-out tiles are untouched: their prompts never said live", ()
   const link = render(cam({ embed_type: "link", youtube_id: null, embed_url: "https://resort.example/cams", consecutive_failures: 2 }));
   assert.match(link, /Opens on resort website/);
   assert.doesNotMatch(link, /live cam|Offline at last check|Preview unavailable/);
+});
+
+test("the first mobile camera points to a current view ahead of the retired Avalanche player", () => {
+  const seven = (id: string) => cam({id, embed_type:"iframe", youtube_id:null, embed_url:"https://player.brownrice.com/embed/" + id});
+  const cams = [seven("sevenspringsavalanche"), seven("sevensprings"), seven("sevenspringsnorthface")];
+  const result = resortPlayback({slug:"seven-springs", cams});
+  assert.deepEqual(result.cams.map(c => c.id), ["sevensprings", "sevenspringsnorthface", "sevenspringsavalanche"]);
+  assert.equal(cams[0].id, "sevenspringsavalanche");
+});
+
+test("operator-restricted players offer the matching public camera without claiming verified playback", () => {
+  for (const [slug, key, site] of [
+    ["seven-springs", "sevensprings", "www.7springs.com/the-mountain/mountain-conditions/mountain-cams.aspx#webcam_brownrice_1"],
+    ["seven-springs", "sevenspringstahoe", "www.7springs.com/the-mountain/mountain-conditions/mountain-cams.aspx#webcam_brownrice_2"],
+    ["seven-springs", "sevenspringsnorthface", "www.7springs.com/the-mountain/mountain-conditions/mountain-cams.aspx#webcam_brownrice_3"],
+    ["seven-springs", "sevenspringstubing", "www.7springs.com/the-mountain/mountain-conditions/mountain-cams.aspx#webcam_brownrice_4"],
+    ["seven-springs", "sevenspringsavalanche", "www.7springs.com/the-mountain/mountain-conditions/mountain-cams.aspx"],
+    ["laurel-mountain", "laurelmainlodge", "www.laurelmountainski.com/the-mountain/mountain-conditions/mountain-cams.aspx#webcam_brownrice_1"],
+    ["windham", "windhammountainclub/timelapse/24hr", "www.windhammountainclub.com/mountain-cam/"],
+  ]) {
+    const raw = cam({embed_type:"iframe", embed_url:"https://player.brownrice.com/embed/" + key, youtube_id:null, last_probe_ok:true});
+    const resort = {slug, cams:[raw], cam_page_url:"https://example.org/"};
+    const result = resortPlayback(resort);
+    const link = result.cams[0];
+    assert.equal(link.embed_type, "link");
+    assert.equal(link.embed_url, "https://" + site);
+    assert.equal(link.id, raw.id);
+    assert.equal(link.last_checked_at, null);
+    assert.equal(link.last_probe_ok, null);
+    assert.equal(result.cam_page_url, link.embed_url.split("#")[0]);
+    assert.equal(raw.embed_type, "iframe");
+    const html = render(link);
+    assert.ok(html.includes('href="https://' + site + '"'));
+    assert.doesNotMatch(html, /<iframe|livePulse|Tap to load live cam/);
+    if (key.endsWith("avalanche")) assert.match(html, /Avalanche unavailable/);
+    assert.equal(resortPlayback(result), result);
+    assert.equal(resortPlayback({...resort,slug:"another-resort"}).cams[0],raw);
+    const changed = {...resort,cams:[{...raw,embed_url:raw.embed_url + "?updated"}]};
+    assert.equal(resortPlayback(changed), changed);
+  }
 });

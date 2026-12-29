@@ -4,6 +4,13 @@ import { northeastReportSources } from "./northeast-reports";
 import { easternRangeSources } from "./eastern-ranges";
 import { westReportSources } from "./west-reports";
 import { canadianSnowPlots } from "./canadian-snow-plots";
+import { rockiesSources } from "./rockies";
+import { northwestSources } from "./northwest";
+import { divideSources } from "./divide";
+import { pacificRangeSources } from "./pacific-ranges";
+import { operatorStations } from "./operator-stations";
+import { mountainReportSources } from "./mountain-reports";
+import { bigRockSource } from "./bigrock";
 import { regionalSources } from "./regional";
 import { canadianBaseSources } from "./canadian-base";
 import { canadianLodgesSources } from "./canadian-lodges";
@@ -40,6 +47,13 @@ export const depthSources: DepthSource[] = [
   ...easternRangeSources,
   ...westReportSources,
   ...canadianSnowPlots,
+  ...rockiesSources,
+  ...northwestSources,
+  ...divideSources,
+  ...pacificRangeSources,
+  ...operatorStations,
+  ...mountainReportSources,
+  bigRockSource,
   ...regionalSources,
   ...southSources,
 ];

@@ -32,7 +32,8 @@ const SITES: readonly Site[] = [
   ["hunter", "https://www.huntermtn.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 73, "America/New_York"],
   ["park-city", "https://www.parkcitymountain.com/the-mountain/mountain-conditions/weather-report.aspx", 53, "America/Denver"],
   ["beaver-creek", "https://www.beavercreek.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 2, "America/Denver"],
-  ["wildcat", "https://www.skiwildcat.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 44, "America/New_York"],
+  ["wildcat", "https://www.skiwildcat.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 44, "America/New_York", "Base", "64e2dfee-a780-489b-997a-a19e38e78e76"],
+  ["stevens-pass", "https://www.stevenspass.com/the-mountain/mountain-conditions/weather-report.aspx", 44, "America/Los_Angeles", "Base", "49252b4c-b641-4cfe-bcd1-ee12f69442ea"],
   ["mt-brighton", "https://www.mtbrighton.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 0, "America/New_York", "Base", "b329050f-c77a-4899-8a23-3e0cc248c470"],
   ["mount-snow", "https://www.mountsnow.com/the-mountain/mountain-conditions/weather-report.aspx", 0, "America/New_York", "Base", "1569ab12-532d-4d3c-856e-a5d5ffa99047"],
   ["mount-sunapee", "https://www.mountsunapee.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 87, "America/New_York"],
@@ -99,8 +100,8 @@ function createParser([slug, url, id, zone, label = "Base", settingsId]: Site): 
     if (!fr) return null;
     const { snowReportSettings: s, snowReportData: d } = fr;
     if (!has(s, "SnowAndWebcamResortId") || s.SnowAndWebcamResortId !== id) return null;
-    // Several sites use 0 as a placeholder. Pin the resort-specific settings GUID too.
-    if (id === 0 && (!settingsId || !has(s, "Id") || s.Id !== settingsId)) return null;
+    // Some resorts share numeric IDs (including Wildcat and Stevens Pass).
+    if ((id === 0 && !settingsId) || (settingsId && (!has(s, "Id") || s.Id !== settingsId))) return null;
     if (!has(s, "HideSnowReport") || s.HideSnowReport !== false || !has(s, "BaseDepth") || s.BaseDepth !== true) return null;
     if (has(d, "OverallSnowConditions") && d.OverallSnowConditions != null && (typeof d.OverallSnowConditions !== "string" || CLOSED_RE.test(d.OverallSnowConditions.trim()))) return null;
     if (!has(d, "BaseDepth") || !isObj(d.BaseDepth) || !has(d.BaseDepth, "Inches")) return null;

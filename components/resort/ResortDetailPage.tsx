@@ -760,7 +760,7 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
               {activeCams.length > 0 && (
                 <span className="text-bark text-sm font-normal">
                   {" · "}
-                  {activeCams.length} available
+                  {activeCams.length} {embeddableCams.length ? "available" : activeCams.length === 1 ? "link" : "links"}
                 </span>
               )}
             </h2>

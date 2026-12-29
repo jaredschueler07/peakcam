@@ -12,7 +12,8 @@ const ROWS: readonly Row[] = [
   ["hunter", "https://www.huntermtn.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 73, "America/New_York", "Updated December 23, 2026 at 7:03 AM EST", "2026-12-23T12:03:00.000Z", "18", "45", "Base"],
   ["park-city", "https://www.parkcitymountain.com/the-mountain/mountain-conditions/weather-report.aspx", 53, "America/Denver", "Updated December 23, 2026 at 5:20 AM MST", "2026-12-23T12:20:00.000Z", "39", "99", "Base"],
   ["beaver-creek", "https://www.beavercreek.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 2, "America/Denver", "Updated December 23, 2026 at 5:41 AM MST", "2026-12-23T12:41:00.000Z", "25", "63", "Base"],
-  ["wildcat", "https://www.skiwildcat.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 44, "America/New_York", "Updated December 21, 2026 at 6:00 PM EST", "2026-12-21T23:00:00.000Z", "12", "30", "Base"],
+  ["wildcat", "https://www.skiwildcat.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 44, "America/New_York", "Updated December 21, 2026 at 6:00 PM EST", "2026-12-21T23:00:00.000Z", "12", "30", "Base", false, "64e2dfee-a780-489b-997a-a19e38e78e76"],
+  ["stevens-pass", "https://www.stevenspass.com/the-mountain/mountain-conditions/weather-report.aspx", 44, "America/Los_Angeles", "Updated December 29, 2026 at 4:00 PM PST", "2026-12-30T00:00:00.000Z", "78", "198", "Base", false, "49252b4c-b641-4cfe-bcd1-ee12f69442ea"],
   ["mt-brighton", "https://www.mtbrighton.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 0, "America/New_York", "Updated December 28, 2026 at 2:31 PM EST", "2026-12-28T19:31:00.000Z", "15", "38", "Base", false, "b329050f-c77a-4899-8a23-3e0cc248c470"],
   ["mount-snow", "https://www.mountsnow.com/the-mountain/mountain-conditions/weather-report.aspx", 0, "America/New_York", "Updated December 29, 2026 at 7:50 AM EST", "2026-12-29T12:50:00.000Z", "18", "45", "Base", false, "1569ab12-532d-4d3c-856e-a5d5ffa99047"],
   ["mount-sunapee", "https://www.mountsunapee.com/the-mountain/mountain-conditions/snow-and-weather-report.aspx", 87, "America/New_York", "Updated December 29, 2026 at 11:36 AM EST", "2026-12-29T16:36:00.000Z", "12", "30", "Base"],
@@ -109,13 +110,14 @@ test("rejects malformed/injected scripts and ignores commented lines safely", ()
 test("requires a matching settings ID when the resort ID is shared", () => {
   const mtBrightonRow = fixture("mt-brighton");
   const mountSnowRow = fixture("mount-snow");
-  for (const [a, b] of [[mtBrightonRow, mountSnowRow], [mountSnowRow, mtBrightonRow]] as const) {
+  const wildcat = fixture("wildcat"), stevens = fixture("stevens-pass");
+  for (const [a, b] of [[mtBrightonRow, mountSnowRow], [mountSnowRow, mtBrightonRow], [wildcat, stevens], [stevens, wildcat]] as const) {
     const parser = bySlug(a[0]);
     assert.deepEqual(parser.parse(makeHtml(a, { canon: null, og: null })), { minIn: Number(a[6]), maxIn: Number(a[6]), observedAt: a[5], label: a[8] }, `${a[0]} ok`);
     assert.equal(parser.parse(makeHtml(b, { canon: null, og: null })), null, `${a[0]} swapped row`);
     assert.equal(parser.parse(makeHtml(a, { canon: null, og: null, settings: { Id: b[10] } })), null, `${a[0]} swapped Id`);
     assert.equal(parser.parse(makeHtml(a, { canon: null, og: null, settings: { Id: undefined } })), null, `${a[0]} missing Id`);
-    assert.equal(parser.parse(makeHtml(a, { canon: null, og: null, settings: { SnowAndWebcamResortId: "0" } })), null, `${a[0]} string id`);
+    assert.equal(parser.parse(makeHtml(a, { canon: null, og: null, settings: { SnowAndWebcamResortId: String(a[2]) } })), null, `${a[0]} string id`);
   }
 });
 
