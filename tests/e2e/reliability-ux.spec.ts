@@ -203,12 +203,17 @@ test('home cards show Runs only for a resort whose report carries the count', as
   await expect(counted).toContainText('Runs');
   const unknown = page.locator('[data-resort-slug="beaver-creek"]').getByTestId('resort-card-stats');
   await expect(unknown.locator('> div')).toHaveCount(3);
-  await expect(unknown).toContainText('Base');
+  // The fixture uses SNOTEL. Preserve the station label through filtering.
+  await expect(unknown).toContainText('Station');
   await expect(unknown).not.toContainText('Runs');
   await expect(unknown).not.toContainText('—');
   // The three cells share the row: the strip is as wide as its four-cell neighbour's.
   const [wide, narrow] = await Promise.all([counted.boundingBox(), unknown.boundingBox()]);
   expect(Math.abs((wide?.width ?? 0) - (narrow?.width ?? -99))).toBeLessThan(1);
+  await page.locator('#resort-search').fill('Beaver Creek');
+  await expect(page.getByTestId('resort-card')).toHaveCount(1);
+  await expect(unknown).toContainText('Station');
+  await expect(unknown).not.toContainText('Runs');
 });
 
 // Audit #20: (a) the poster nav and the sticky header's nav both stay, each
@@ -287,4 +292,60 @@ test('keyboard skip link moves focus to main and continues within it', async ({ 
   // WebKit follows macOS's default: Option+Tab includes links in navigation.
   await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab');
   await expect(page.locator('main').getByRole('link', { name: 'PeakCam', exact: true })).toBeFocused();
+});
+
+for (const width of [390, 1440]) {
+  test(`resort search brings matches below the sticky filters at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/');
+    const search = page.locator('#resort-search');
+    const cards = page.getByTestId('resort-card');
+    await expect(cards).toHaveCount(9);
+    await search.fill('Colorado');
+    await expect(page.getByRole('heading', { name: '9 resorts for “Colorado”' })).toBeVisible();
+    await expect(page.getByTestId('feature-showcase-wide')).toHaveCount(0);
+    await expect(page.getByTestId('feature-showcase-inline')).toHaveCount(0);
+    await cards.last().scrollIntoViewIfNeeded();
+    await search.fill('A-Basin');
+    await expect(search).toBeFocused();
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toHaveAttribute('data-resort-slug', 'arapahoe-basin');
+    await expect(cards).toBeInViewport();
+    const bar = (await page.locator('#main-content').boundingBox())!;
+    const card = (await cards.boundingBox())!;
+    expect(card.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
+    expect(card.y - (bar.y + bar.height)).toBeLessThan(150);
+    await search.press('Enter');
+    await expect(page.getByRole('heading', { name: '1 resort for “A-Basin”' })).toBeFocused();
+    await page.getByRole('button', { name: 'Clear search', exact: true }).click();
+    await expect(search).toBeFocused();
+    await expect(cards).toHaveCount(9);
+    await expect(page.getByRole('region', { name: 'More PeakCam features' })).toBeVisible();
+  });
+}
+
+test('resort search deep links, sorting, filters and empty states', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/?q=keystone');
+  const search = page.locator('#resort-search');
+  const cards = page.getByTestId('resort-card');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await expect(search).toHaveValue('keystone');
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toBeInViewport();
+  await button('Fair').click();
+  await expect(cards).toHaveCount(0);
+  await expect(page.getByText('No resorts found.')).toBeInViewport();
+  await button('Clear all filters →').click();
+  await expect(search).toHaveValue('keystone');
+  await expect(cards).toHaveCount(1);
+  await search.fill('CO');
+  await expect(button('Relevance')).toHaveAttribute('aria-pressed', 'true');
+  await button('Best').click();
+  await expect(cards.first()).toHaveAttribute('data-resort-slug', 'breckenridge');
+  await search.fill('zzzxzz');
+  await expect(page.getByText('No resorts found.')).toBeInViewport();
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(button('Popular')).toHaveAttribute('aria-pressed', 'true');
 });

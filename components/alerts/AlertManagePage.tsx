@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { Bell, BellOff, Check, Loader2, Trash2 } from "lucide-react";
+import { searchResorts } from "@/lib/resort-search";
 import { track, EVENTS } from "@/lib/analytics-events";
 import { thresholdOptionsFor } from "@/lib/alerts/client";
 import { AlertDestinations } from "@/components/alerts/AlertDestinations";
@@ -108,12 +109,7 @@ export function AlertManagePage({ token, email, preferences, resorts, destinatio
     }
   }, [token]);
 
-  const filteredResorts = resorts.filter(
-    (r) =>
-      !search ||
-      r.name.toLowerCase().includes(search.toLowerCase()) ||
-      r.state.toLowerCase().includes(search.toLowerCase())
-  );
+  const filteredResorts = useMemo(() => searchResorts(resorts, search), [resorts, search]);
 
   const toggleResort = useCallback((id: string) => {
     setSelected((prev) => {

@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import Link from "next/link";
-import Fuse from "fuse.js";
+import { searchResorts } from "@/lib/resort-search";
 import { X, Plus, Share2, Camera, ArrowLeft, AlertTriangle } from "lucide-react";
 import { Header } from "@/components/layout/Header";
 import { MAX_COMPARE_RESORTS, buildCompareHref } from "@/lib/compare-params";
@@ -24,16 +24,6 @@ const CONDITION_ORDER: Record<ConditionRating, number> = {
   good: 1,
   fair: 2,
   poor: 3,
-};
-
-const FUSE_OPTIONS = {
-  keys: [
-    { name: "name", weight: 0.6 },
-    { name: "region", weight: 0.3 },
-    { name: "state", weight: 0.1 },
-  ],
-  threshold: 0.35,
-  ignoreLocation: true,
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -96,15 +86,16 @@ function ResortPicker({
     [allResorts, selectedSlugs]
   );
 
-  const fuse = useMemo(() => new Fuse(available, FUSE_OPTIONS), [available]);
+  const results = useMemo(
+    () => (query.trim() ? searchResorts(available, query) : available).slice(0, 8),
+    [query, available],
+  );
 
-  const results = useMemo(() => {
-    if (!query.trim()) return available.slice(0, 8);
-    return fuse
-      .search(query.trim())
-      .map((r) => r.item)
-      .slice(0, 8);
-  }, [query, fuse, available]);
+  const choose = (resort: ResortWithData) => {
+    onAdd(resort);
+    setQuery("");
+    setOpen(false);
+  };
 
   useEffect(() => {
     function onOutside(e: MouseEvent) {
@@ -127,6 +118,14 @@ function ResortPicker({
             setOpen(true);
           }}
           onFocus={() => setOpen(true)}
+          onKeyDown={event => {
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === "Escape") setOpen(false);
+            if (event.key === "Enter" && open && query.trim() && results[0]) {
+              event.preventDefault();
+              choose(results[0]);
+            }
+          }}
           placeholder="Add a resort…"
           aria-label="Add a resort to compare"
           className="w-full pl-4 pr-9 py-2.5 bg-snow text-ink placeholder:text-bark
@@ -140,6 +139,11 @@ function ResortPicker({
         />
       </div>
 
+      {open && query.trim() && results.length === 0 && (
+        <p role="status" className="absolute left-0 right-0 top-full z-50 mt-2 rounded-xl border border-ink bg-cream-50 p-3 text-sm text-bark">
+          No matching resorts to add.
+        </p>
+      )}
       {open && results.length > 0 && (
         <div className="absolute top-full left-0 right-0 mt-2 bg-cream-50 border-[1.5px] border-ink rounded-[14px] shadow-stamp z-50 max-h-60 overflow-y-auto">
           {results.map((resort) => {
@@ -147,11 +151,7 @@ function ResortPicker({
             return (
               <button
                 key={resort.slug}
-                onClick={() => {
-                  onAdd(resort);
-                  setQuery("");
-                  setOpen(false);
-                }}
+                onClick={() => choose(resort)}
                 className="w-full text-left px-4 py-2.5 min-h-11 hover:bg-cream transition-colors flex items-center justify-between gap-2 border-b border-dashed border-bark/30 last:border-b-0"
               >
                 <div>
