@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { unstable_cache } from "next/cache";
+import { currentCameraPage } from "@/lib/cam-playback";
 import { supabase } from "@/lib/supabase";
 import { brownriceCamera, checkBrownrice } from "@/lib/cam-status/brownrice";
 
@@ -11,7 +12,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (error) return Response.json({ error: "Camera check unavailable" }, { status: 503 });
   if (!cam) return Response.json({ error: "Camera not found" }, { status: 404 });
   const { data: resort } = await supabase.from("resorts").select("cam_page_url,website_url").eq("id", cam.resort_id).eq("is_active", true).maybeSingle();
-  const raw = resort?.cam_page_url || resort?.website_url;
+  const raw = currentCameraPage(resort?.cam_page_url) || resort?.website_url;
   let resortUrl: string | null = null;
   try { const u = new URL(raw ?? ""); if (u.protocol === "https:" && !u.username && !u.password) resortUrl = u.href; } catch { /* no fallback URL */ }
   const result = cam.embed_type === "iframe" && brownriceCamera(cam.embed_url ?? "") ? await check(cam.embed_url) : { state: "unknown", checkedAt: new Date().toISOString() };

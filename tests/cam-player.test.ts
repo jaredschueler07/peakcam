@@ -101,6 +101,35 @@ test("the first mobile camera points to a current view ahead of the retired Aval
   assert.equal(cams[0].id, "sevenspringsavalanche");
 });
 
+test("White Pass offers the current camera page after its other views for the offline Couloir player", () => {
+  const player = (id: string) => cam({ id, embed_type: "iframe", youtube_id: null,
+    embed_url: "https://player.brownrice.com/embed/" + id, last_probe_ok: true });
+  const couloir = player("couloir");
+  const base = player("whitepasslive");
+  const page = "https://skiwhitepass.com/mountain-cams";
+  const raw = { slug: "white-pass", cam_page_url: "https://skiwhitepass.com/plan-your-visit/mountain-cams/", cams: [couloir, base] };
+  const result = resortPlayback(raw);
+  assert.equal(result.cam_page_url, page);
+  assert.equal(result.cams[0], base);
+  const link = result.cams[1];
+  assert.equal(link.id, couloir.id);
+  assert.equal(link.embed_type, "link");
+  assert.equal(link.embed_url, page);
+  assert.equal(link.last_probe_ok, null);
+  assert.equal(link.last_checked_at, null);
+  assert.match(render(link), /Couloir Express/);
+  assert.doesNotMatch(render(link), /<iframe|livePulse|Tap to load live cam/);
+  assert.equal(resortPlayback(result), result);
+  assert.equal(raw.cams[0], couloir);
+  assert.equal(resortPlayback({ ...raw, slug: "unrelated" }).cams, raw.cams);
+  const replacement = { ...raw, cams: [player("couloir2")] };
+  assert.equal(resortPlayback(replacement).cams, replacement.cams);
+  assert.equal(resortPlayback({ ...raw, cams: [] }).cam_page_url, page);
+  const newer = { ...replacement, cam_page_url: "https://skiwhitepass.com/new-cameras" };
+  assert.equal(resortPlayback(newer), newer);
+  assert.equal(resortPlayback({ ...newer, cams: [couloir] }).cam_page_url, newer.cam_page_url);
+});
+
 test("a restricted Andes camera keeps its ID and offers the resort page after working views", () => {
   for (const [slug, alias, page] of [
     ["cerro-catedral", "6a2c31a02eaf9&skin=white&autoplay=1&mute=1&disableautofullscreen=1&disablezoombutton=1&disableframecapture=1&disablestorageplayer=1&disabledownloadbutton=1&disableplaybackspeedbutton=1", "https://catedralaltapatagonia.com/webcams/"],

@@ -51,6 +51,30 @@ async function boundedText(response: Response, limit: number): Promise<string> {
     return text + decoder.decode();
   } finally { reader.releaseLock(); }
 }
+function mediaState(text: string): FeedState {
+  const lines = text.trim().split(/\r?\n/).map(line => line.trim());
+  if (lines[0] !== "#EXTM3U") return "unknown";
+  const targets = lines.filter(line => line.startsWith("#EXT-X-TARGETDURATION:"));
+  if (targets.length > 1) return "unknown";
+  if (targets.length === 1) {
+    const target = Number(/^#EXT-X-TARGETDURATION:(\d+)$/.exec(targets[0])?.[1]);
+    if (!Number.isSafeInteger(target)) return "unknown";
+    // Brownrice can keep listing segments with a zero target while the
+    // player stalls at 0:00. Recheck on the next probe, as for a missing feed.
+    if (target === 0) return "unavailable";
+  }
+  let timed = false;
+  for (const line of lines) {
+    if (line.startsWith("#EXTINF:")) {
+      const duration = Number(/^#EXTINF:(\d+(?:\.\d+)?)(?:,|$)/.exec(line)?.[1]);
+      timed = Number.isFinite(duration) && duration > 0;
+    } else if (line && !line.startsWith("#")) {
+      return timed ? "available" : "unknown";
+    }
+  }
+  return "unavailable";
+}
+
 /** HLS playlist availability only; it cannot certify that a browser is decoding video. */
 export async function checkBrownrice(embed: string, fetcher: typeof fetch = fetch): Promise<FeedState> {
   const camera = brownriceCamera(embed); if (!camera) return "unknown";
@@ -65,16 +89,15 @@ export async function checkBrownrice(embed: string, fetcher: typeof fetch = fetc
     const playlist = await get(playlistURL);
     if (!playlist.ok) { await playlist.body?.cancel(); return playlist.status === 404 || playlist.status === 410 || playlist.status >= 500 ? "unavailable" : "unknown"; }
     const text = await boundedText(playlist, 100_000);
+    if (!text.includes("#EXT-X-STREAM-INF")) return mediaState(text);
     if (!text.trimStart().startsWith("#EXTM3U")) return "unknown";
     // Resolve one variant within the SAME directory/origin. Never fetch arbitrary playlist URLs.
     const variant = text.split(/\r?\n/).map(line => line.trim()).find(line => line && !line.startsWith("#"));
     if (!variant) return "unavailable";
-    if (!text.includes("#EXT-X-STREAM-INF")) return "available";
     const next = new URL(variant, playlistURL), root = new URL(playlistURL);
     if (next.origin !== root.origin || !next.pathname.startsWith(root.pathname.slice(0, root.pathname.lastIndexOf("/") + 1)) || !next.pathname.endsWith(".m3u8") || next.username || next.password) return "unknown";
     const media = await get(next.href);
     if (!media.ok) { await media.body?.cancel(); return media.status === 404 || media.status === 410 || media.status >= 500 ? "unavailable" : "unknown"; }
-    const contents = await boundedText(media, 100_000);
-    return contents.trimStart().startsWith("#EXTM3U") && /#EXTINF:/.test(contents) ? "available" : "unknown";
+    return mediaState(await boundedText(media, 100_000));
   } catch { return "unknown"; }
 }

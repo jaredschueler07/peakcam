@@ -32,7 +32,7 @@ export function WebcamGrid({ cams, resortSlug, resortName, resortUrl, timelines 
     <>
       <ol className="grid grid-cols-1 gap-8 md:grid-cols-2" aria-label="Webcams">
         {cams.map((cam, i) => (
-          <li key={cam.id} id={`cam-${cam.id}`} className="scroll-mt-20">
+          <li key={cam.id} id={`cam-${cam.id}`} className="group/webcam scroll-mt-20">
             <CamPlayer
               cam={cam}
               resortSlug={resortSlug}
@@ -80,7 +80,7 @@ function CamHealth({ cam }: { cam: Cam }) {
         : formatUtcDateTime(checked)
       : null;
   return (
-    <p className="mt-1 px-1 font-mono text-[11px] uppercase tracking-wider text-bark">
+    <p className="mt-1 px-1 font-mono text-[11px] uppercase tracking-wider text-bark group-has-[[data-stream-trouble]]/webcam:hidden">
       <span className={`font-bold ${tone}`}>{word}</span>
       {when && cam.last_checked_at && (
         <>
