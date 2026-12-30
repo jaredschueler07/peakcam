@@ -44,6 +44,26 @@ test("provider check follows same-directory HLS variant, distinguishes a dead st
   assert.equal(await checkBrownrice(embed, fetchFixture([html, config, "<html>Error</html>"]).fetcher), "unknown");
   assert.equal(await checkBrownrice(embed, fetchFixture(["changed player markup"]).fetcher), "unknown");
 });
+test("Brownrice distinguishes a stalled zero-target playlist from a playable one, directly or via a variant", async () => {
+  // White Pass Nordic returned 200 and segment names, but its player clock stayed at zero.
+  const stalled = "#EXTM3U\n#EXT-X-TARGETDURATION:0\n#EXT-X-MEDIA-SEQUENCE:21813\n#EXTINF:0.000667,\n20261230_01-51-10.ts\n";
+  const running = "#EXTM3U\r\n#EXT-X-TARGETDURATION:3\r\n#EXTINF:2.97,\r\n#EXT-X-DISCONTINUITY\r\npart.ts\r\n";
+  for (const prefix of [[html, config], [html, config, master]]) {
+    for (const [body, expected] of [
+      [stalled, "unavailable"], [running, "available"], [media, "available"],
+      [running.replace("TARGETDURATION:3", "TARGETDURATION:bad"), "unknown"],
+      [running.replace("TARGETDURATION:3", "TARGETDURATION:" + "9".repeat(400)), "unknown"],
+      [running.replace("EXTINF:2.97", "EXTINF:" + "9".repeat(400)), "unknown"],
+      [running.replace("TARGETDURATION:3", "TARGETDURATION:3\n#EXT-X-TARGETDURATION:0"), "unknown"],
+      ["#EXTM3U\nmissing-timing.ts\n", "unknown"], ["#EXTM3U\n#EXTINF:3,\n", "unavailable"],
+      ["#EXTM3U\n#EXTINF:0,\npart.ts\n", "unknown"], ["#EXTM3U\n#EXTINF:NaN,\npart.ts\n", "unknown"],
+    ] as const) {
+      const probe = fetchFixture([...prefix, body]);
+      assert.equal(await checkBrownrice(embed, probe.fetcher), expected, body);
+      assert.equal(probe.calls.length, prefix.length + 1, "do not download the media segment");
+    }
+  }
+});
 test("provider checker never follows injected external/parent playlist URLs or oversized metadata", async () => {
   for (const variant of ["https://127.0.0.1/private.m3u8", "https://live9.brownrice.com:444/other/private.m3u8", "../private.m3u8", "https://user@live9.brownrice.com:444/vailch21/vailch21.stream/x.m3u8"]) {
     const fixture = fetchFixture([html, config, master.replace("chunklist.m3u8", variant)]);
