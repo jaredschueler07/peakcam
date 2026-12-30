@@ -25,6 +25,7 @@ replaceModule("next/og", {
 });
 replaceModule("./lib/supabase.ts", {
   getResortBySlug: async () => reads.resort,
+  getLatestSnowpackDays: async () => ({ readAt: null, byResort: {} }),
   getLatestArchivedStill: async () => null,
   getLatestScoresIndex: () => reads.scores(),
 });
@@ -94,6 +95,22 @@ test("the share card leads with the Snow Score and the day it is from", async ()
   assert.doesNotMatch(words(html).join("\n"), /FAIR|CONDITIONS/);
   // The chip takes the score word's colour.
   assert.match(html, /color:#2ECC8F[^>]*>81 GREAT</);
+});
+
+test("stale telemetry and its score stay off the share card, while a current resort range survives", async () => {
+  const row = resort();
+  const snow = { ...row.snow_report!, observed_date: "2026-12-06", new_snow_24h: 5 };
+  reads.resort = { ...row, snow_report: snow };
+  reads.scores = async () => ({ r: stored(81, "great") });
+  const stale = await card();
+  assert.ok(words(stale).some((w) => w.includes("Snowbird")));
+  assert.doesNotMatch(stale, /81 GREAT|FAIR|BASE|TODAY|Bluebird|SNOTEL station snow report/);
+  reads.resort = { ...row, snow_report: { ...snow, official_depth: {
+    minIn: 40, maxIn: 51, label: "Base", observedAt: "2026-12-09T14:00:00Z", url: "https://example.com/snow",
+  } } };
+  const refreshed = words(await card()).join(" ");
+  assert.match(refreshed, /BASE · RESORT 40–51"/);
+  assert.doesNotMatch(refreshed, /34"|5"|81 GREAT/);
 });
 
 test("a score that counted a closed mountain says so on a line of its own", async () => {

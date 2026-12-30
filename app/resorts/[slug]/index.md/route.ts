@@ -1,6 +1,7 @@
 import { findResort, isValidSlug, loadPublicApiCatalog, loadResortForecast, loadResortTimelapses, optionsFor } from "@/lib/public-api/data";
 import { markdownPageHeaders, resortMarkdown } from "@/lib/public-api/markdown-page";
 import { resortConditionsView } from "@/lib/public-api/conditions";
+import { withCurrentSnow } from "@/lib/depth-display";
 import { serializeResort } from "@/lib/public-api/serialize";
 import { profileDescription } from "@/lib/resort-profile";
 
@@ -22,8 +23,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
   const { slug } = await params;
   if (!isValidSlug(slug)) return notFound(slug);
   const catalog = await loadPublicApiCatalog();
-  const resort = findResort(catalog, slug);
-  if (!resort) return notFound(slug);
+  const raw = findResort(catalog, slug);
+  if (!raw) return notFound(slug);
+  const resort = withCurrentSnow(raw, catalog.now);
   const options = optionsFor(catalog, resort);
   const doc = serializeResort(resort, options);
   // A failed forecast read costs one field of the conditions section, so the

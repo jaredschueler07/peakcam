@@ -13,6 +13,7 @@ import { isModelEstimate, resortSentence } from "@/lib/quotable";
 import { stationFor } from "@/lib/stations";
 import { getLatestSnowpackDays } from "@/lib/supabase";
 import { withObservedDate } from "@/lib/provenance";
+import { withCurrentSnow } from "@/lib/depth-display";
 import { freshOfficialDepth } from "@/lib/depth/public";
 import {
   latestModifiedIso,
@@ -88,13 +89,15 @@ export async function generateMetadata({
   // succeeded, zero rows). A failed query throws and is intentionally left
   // uncaught here: it fails this ISR revalidation so Next.js keeps serving
   // the last good metadata instead of caching an empty `{}` at 200.
-  const resort = await getResortBySlug(slug);
-  if (!resort) return {};
+  const [loaded, days] = await Promise.all([getResortBySlug(slug), getLatestSnowpackDays()]);
+  if (!loaded) return {};
+  const now = new Date();
+  const resort = withCurrentSnow(withObservedDate(loaded, days), now);
 
   // Season-aware: off-season copy points at the coming season instead of
   // publishing a dead "0″ base" snippet. ISR re-renders hourly, so `new
   // Date()` here tracks the season boundary within a day.
-  const desc = buildResortMetaDescription(resort, new Date());
+  const desc = buildResortMetaDescription(resort, now);
 
   const pageUrl = `${BASE_URL}/resorts/${slug}`;
 
@@ -138,7 +141,8 @@ export default async function ResortPage({
   // The station reading's own day rides on the report (lib/provenance.ts) for the freshness sentence and the FAQ.
   // The day read never rejects; without it the copy drops the day.
   const [loaded, snowpackDays] = await Promise.all([getResortBySlug(slug), getLatestSnowpackDays()]);
-  const resort = loaded && withObservedDate(loaded, snowpackDays);
+  const now = new Date();
+  const resort = loaded && withCurrentSnow(withObservedDate(loaded, snowpackDays), now);
 
   // return notFound() narrows type — TypeScript knows resort is non-null below
   if (!resort) return notFound();
@@ -198,7 +202,7 @@ export default async function ResortPage({
       : getOpenMeteoHourly(resort.lat, resort.lng, elevationFt),
     getLiveConditions(resort.id),
     getUserConditions(resort.id),
-    getAllResorts(),
+    getAllResorts({ observedDates: true }),
     // The opening row feeds the Event node and the "when does it open" FAQ
     // entry as well as the no-report freshness sentence, so it is always read.
     getResortOpenings(),
@@ -220,7 +224,7 @@ export default async function ResortPage({
   const timelapse = pickResortTimelapse(timelapses ?? []).current;
   const opening = openings.find((row) => row.resort_id === resort.id) ?? null;
   // The same document /api/v1/resorts/{slug}/score-components serves, built once per ISR render.
-  const score = buildScoreDocument(resort, { today: scoreIndex?.[resort.id] ?? null, history: scoreHistory }, { now: new Date() });
+  const score = resort.snowReadingsStale ? null : buildScoreDocument(resort, { today: scoreIndex?.[resort.id] ?? null, history: scoreHistory }, { now });
 
   // "What the instruments say": the station layer's rows for this resort
   // (migration 026), serialised exactly as /api/v1/resorts/{slug}.measuredNow
@@ -236,7 +240,6 @@ export default async function ResortPage({
   // not know. `new Date()` only decides whether an opening date is still
   // ahead; same hourly ISR cadence as generateMetadata above.
   const station = stationFor(resort);
-  const now = new Date();
   const freshness = resortSentence(resort, now, { station, opening });
 
   // P6 conditions contract: the status chip, the freshness labels and the

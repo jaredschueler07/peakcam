@@ -89,3 +89,51 @@ test("pass markdown lists the rows with state, source and the operator link", ()
   assert.match(md, /\| Dated \| Cams \| Lifts open/);
   assert.doesNotMatch(md, /Live cams/);
 });
+
+test("pass pages prefer official range over model and hide very old station values", () => {
+  const now = new Date("2026-12-29T20:00:00.000Z");
+  const officialAt = "2026-12-29T19:00:00.000Z";
+  const modelAt = "2026-12-29T18:00:00.000Z";
+  const modelWithOfficial = resort({
+    slug: "loveland",
+    name: "Loveland",
+    passes: ["ikon"],
+    snow_report: snow({
+      source: "open_meteo",
+      base_depth: 50,
+      new_snow_24h: 2,
+      model_valid_at: modelAt,
+      updated_at: modelAt,
+      official_depth: { minIn: 18, maxIn: 30, observedAt: officialAt, label: "Snow report", url: "https://example.com/loveland" },
+    }),
+  });
+  const modelPage = buildPassPage("ikon", [modelWithOfficial], "https://x.test", {}, now);
+  assert.equal(passLeadLine(modelPage), "Deepest base: Loveland, 18–30 in. (resort-reported).");
+  assert.match(passDescription(modelPage), /Deepest base right now: Loveland, 18–30 in\. \(resort-reported\)\.$/);
+  const modelMd = passMarkdown(modelPage, "https://x.test");
+  assert.match(modelMd, /\| 1 \| \[Loveland\]\(.*\) \| Colorado \| 18–30 in\. \| 2 in\. \| – \| Base: resort-reported \(Snow report\); Snow: model estimate \| Base: 12:00 p\.m\. MT Dec 29; Snow: 11:00 a\.m\. MT Dec 29 \|/);
+
+  const staleStationWithOfficial = resort({
+    slug: "alta",
+    name: "Alta Ski Area",
+    state: "UT",
+    passes: ["ikon"],
+    snotel_station_id: "766:UT:SNTL",
+    snow_report: snow({
+      source: "snotel",
+      observed_date: "2026-11-15",
+      observed_time_zone: "America/Denver",
+      base_depth: 80,
+      new_snow_24h: 12,
+      updated_at: "2026-12-29T19:30:00.000Z",
+      official_depth: { minIn: 20, maxIn: 32, observedAt: officialAt, label: "Resort report", url: "https://example.com/alta" },
+    }),
+  });
+  const stalePage = buildPassPage("ikon", [staleStationWithOfficial], "https://x.test", {}, now);
+  assert.equal(stalePage.asOf, officialAt);
+  assert.equal(passLeadLine(stalePage), "Deepest base: Alta Ski Area, 20–32 in. (resort-reported).");
+  assert.match(passDescription(stalePage), /Deepest base right now: Alta Ski Area, 20–32 in\. \(resort-reported\)\.$/);
+  const staleMd = passMarkdown(stalePage, "https://x.test");
+  assert.match(staleMd, /\| 1 \| \[Alta Ski Area\]\(.*\) \| Utah \| 20–32 in\. \| – \| – \| Base: resort-reported \(Resort report\) \| Base: 12:00 p\.m\. MT Dec 29 \|/);
+  assert.doesNotMatch(staleMd, /Snowbird|80 in\.|12 in\./);
+});

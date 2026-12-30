@@ -12,6 +12,12 @@ export interface OfficialDepth {
   url: string;
 }
 
+/** Date-only adapters age a report from local midnight. All current date-only
+ * sources are in North America and retain that day in UTC. */
+export function officialReportDate(depth: OfficialDepth): string {
+  return depth.label.endsWith("(date only)") ? depth.observedAt.slice(0, 10) : depth.observedAt;
+}
+
 const MIN_DEPTH_IN = 0;
 const MAX_DEPTH_IN = 600;
 const MAX_LABEL_LEN = 80;

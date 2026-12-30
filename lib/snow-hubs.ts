@@ -7,9 +7,11 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { ResortWithData, SnowReportSource } from "./types";
+import { resortDepthDisplay, withCurrentSnow, type DepthDisplay } from "./depth-display";
+import { freshOfficialDepth, officialReportDate, type OfficialDepth } from "./depth/public";
 import { LEADERBOARD_KINDS } from "./leaderboards";
 import { listHubs, resolveHub, type Hub, type HubResortLike, type RegionGroup, type StateGroup } from "./hubs";
-import { formatMountainTime, inches, latestUpdatedAt, sourceLabel, type Quotable, type QuotableSegment } from "./quotable";
+import { formatMountainTime, formatOfficialReportTime, inches, latestUpdatedAt, sourceLabel, type Quotable, type QuotableSegment } from "./quotable";
 import { publishablePctOfNormal } from "./resort-copy";
 import { stationMeta } from "./stations";
 import { SITE_URL } from "./site";
@@ -51,38 +53,87 @@ export interface MeasuredRow {
   state: string;
   country: string;
   region: string;
+  /** Numeric depth for sorting: `officialDepth.minIn` when fresh, else visible telemetry base depth. */
   baseIn: number | null;
+  /** Compact display state from `resortDepthDisplay` (range, true zero, stale, unit, a11y note). */
+  depth: DepthDisplay;
+  /** Validated fresh operator-reported base depth range, or null without one. */
+  officialDepth: OfficialDepth | null;
   new24In: number | null;
   new48In: number | null;
   pctOfNormal: number | null;
-  /** Null when the resort has no report yet this season. */
+  /** Current telemetry source, or null when the resort has no current telemetry report. */
   source: SnowReportSource | null;
   stationId: string | null;
   stationName: string | null;
-  /** ISO instant of the report, null without one. */
+  /** ISO instant of the current telemetry report, null without one. */
   measuredAt: string | null;
   liveCams: number;
   /** Lift count from a current operator feed (lib/hub-lifts.ts); null without one. */
   lifts: HubLifts | null;
 }
 
-export function measuredRow(r: ResortWithData, lifts: HubLiftsIndex = {}): MeasuredRow {
-  const snow = r.snow_report;
-  const stationId = snow?.source === "snotel" ? r.snotel_station_id : null;
+/** Format `row.depth` in the prose/markdown `in.` unit, keeping official ranges and true zeros. */
+export function rowBaseText(row: Pick<MeasuredRow, "depth" | "officialDepth">): string | null {
+  if (row.depth.value == null) return null;
+  if (row.officialDepth) return row.depth.formatted.replace(/″$/, " in.");
+  return inches(row.depth.value);
+}
+
+/** True when the row represents non-zero snow on the ground (including an official range starting at 0). */
+export function hasSnowBase(row: Pick<MeasuredRow, "baseIn" | "officialDepth">): boolean {
+  return row.officialDepth ? row.officialDepth.maxIn > 0 : row.baseIn != null && row.baseIn > 0;
+}
+
+/** True when independent telemetry columns (new snow or % of normal) carry a current value. */
+export function hasTelemetryValues(row: Pick<MeasuredRow, "new24In" | "new48In" | "pctOfNormal">): boolean {
+  return row.new24In != null || row.new48In != null || row.pctOfNormal != null;
+}
+
+function isReportedRow(row: Pick<MeasuredRow, "source" | "officialDepth">): boolean {
+  return row.source != null || row.officialDepth != null;
+}
+
+function rowTimestamps(rows: readonly MeasuredRow[]): Array<{ updated_at: string }> {
+  const out: Array<{ updated_at: string }> = [];
+  for (const r of rows) {
+    if (r.officialDepth) {
+      // The midnight used for expiry on a date-only report is not an observation time.
+      const date = officialReportDate(r.officialDepth);
+      if (date.length > 10) out.push({ updated_at: date });
+      if (r.source && r.measuredAt && hasTelemetryValues(r)) out.push({ updated_at: r.measuredAt });
+    } else if (r.source && r.measuredAt) {
+      out.push({ updated_at: r.measuredAt });
+    }
+  }
+  return out;
+}
+
+export function measuredRow(r: ResortWithData, lifts: HubLiftsIndex = {}, now: Date = new Date()): MeasuredRow {
+  const current = withCurrentSnow(r, now);
+  const snow = current.snow_report;
+  const normalizedSnow = snow ? { ...snow, base_depth: num(snow.base_depth) } : null;
+  const officialDepth = freshOfficialDepth(normalizedSnow, now);
+  const depth = resortDepthDisplay(normalizedSnow, now);
+  const telemetry = current.snowReadingsStale ? null : snow;
+  const source = telemetry?.source ?? null;
+  const stationId = source === "snotel" ? r.snotel_station_id : null;
   return {
     slug: r.slug,
     name: r.name,
     state: r.state,
     country: r.country,
     region: r.region ?? "",
-    baseIn: num(snow?.base_depth),
-    new24In: num(snow?.new_snow_24h),
-    new48In: num(snow?.new_snow_48h),
-    pctOfNormal: publishablePctOfNormal(snow, Boolean(r.snotel_station_id)),
-    source: snow?.source ?? null,
+    baseIn: depth.value,
+    depth,
+    officialDepth,
+    new24In: num(telemetry?.new_snow_24h),
+    new48In: num(telemetry?.new_snow_48h),
+    pctOfNormal: publishablePctOfNormal(telemetry, Boolean(r.snotel_station_id)),
+    source,
     stationId,
     stationName: stationId ? (stationMeta(stationId)?.name ?? null) : null,
-    measuredAt: snow?.updated_at ?? null,
+    measuredAt: source ? (telemetry?.updated_at ?? null) : null,
     liveCams: (r.cams ?? []).filter((c) => c.is_active && !c.auto_disabled).length,
     lifts: lifts[r.id] ?? null,
   };
@@ -91,8 +142,8 @@ export function measuredRow(r: ResortWithData, lifts: HubLiftsIndex = {}): Measu
 /** Deepest base first, then most new snow, then name; resorts without a report go last. */
 export function rankByBase(rows: readonly MeasuredRow[]): MeasuredRow[] {
   return [...rows].sort((a, b) => {
-    const ar = a.source ? 1 : 0;
-    const br = b.source ? 1 : 0;
+    const ar = isReportedRow(a) ? 1 : 0;
+    const br = isReportedRow(b) ? 1 : 0;
     if (ar !== br) return br - ar;
     return (b.baseIn ?? -1) - (a.baseIn ?? -1) || (b.new24In ?? -1) - (a.new24In ?? -1) || a.name.localeCompare(b.name, "en");
   });
@@ -120,7 +171,19 @@ function finish(asOf: string | null, segments: QuotableSegment[]): Quotable {
 
 function rowClause(row: MeasuredRow): QuotableSegment[] {
   const parts: string[] = [];
-  if (row.baseIn != null) parts.push(`base ${inches(row.baseIn)}`);
+  const baseText = rowBaseText(row);
+  if (row.officialDepth) {
+    if (baseText != null) {
+      const meta = [row.officialDepth.label, formatOfficialReportTime(row.officialDepth)].filter(Boolean).join(", ");
+      parts.push(`base ${baseText} (resort-reported, ${meta})`);
+    }
+    if (row.new24In != null) {
+      const snowSrc = row.source ? ` (${sourceLabel(row.source)}${row.stationName ? `, ${row.stationName}` : ""})` : "";
+      parts.push(`${inches(row.new24In)} of new snow in 24 h${snowSrc}`);
+    }
+    return [{ text: row.name, href: `/resorts/${row.slug}` }, { text: parts.length ? ` at ${parts.join(", ")}` : "" }];
+  }
+  if (baseText != null) parts.push(`base ${baseText}`);
   if (row.new24In != null) parts.push(`${inches(row.new24In)} of new snow in 24 h`);
   const src = row.source ? ` (${sourceLabel(row.source)}${row.stationName ? `, ${row.stationName}` : ""})` : "";
   return [{ text: row.name, href: `/resorts/${row.slug}` }, { text: `${parts.length ? ` at ${parts.join(", ")}` : ""}${src}` }];
@@ -140,15 +203,17 @@ export interface SentenceWording {
  */
 export function snowHubSentence(rows: readonly MeasuredRow[], wording: SentenceWording): Quotable {
   const { where, group } = wording;
-  const reported = rows.filter((r) => r.source);
-  const asOf = latestUpdatedAt(reported.map((r) => ({ updated_at: r.measuredAt! })));
+  const reported = rows.filter(isReportedRow);
+  const asOf = latestUpdatedAt(rowTimestamps(reported));
   if (!reported.length) {
-    return finish(null, [{ text: `No snow reports yet this season for the ${rows.length} ${group} ${rows.length === 1 ? "resort" : "resorts"} PeakCam tracks.` }]);
+    const staleCount = rows.filter((r) => !isReportedRow(r) && r.depth.label === "Stale").length;
+    const prefix = staleCount ? "No current snow reports" : "No snow reports yet this season";
+    return finish(null, [{ text: `${prefix} for the ${rows.length} ${group} ${rows.length === 1 ? "resort" : "resorts"} PeakCam tracks.` }]);
   }
   const stamp = asOf ? `As of ${formatMountainTime(asOf)}, ` : "";
-  const withBase = reported.filter((r) => r.baseIn != null && r.baseIn > 0);
+  const withBase = reported.filter(hasSnowBase);
   if (!withBase.length) {
-    return finish(asOf, [{ text: `${stamp}none of the ${reported.length} ${group} resorts with a report has snow on the ground.` }]);
+    return finish(asOf, [{ text: `${stamp || "Currently, "}no positive base depth is available ${where}.` }]);
   }
   const segments: QuotableSegment[] = [{ text: `${stamp}the deepest base ${where} is ` }, ...rowClause(withBase[0])];
   if (withBase[1]) segments.push({ text: ", then " }, ...rowClause(withBase[1]));
@@ -157,11 +222,11 @@ export function snowHubSentence(rows: readonly MeasuredRow[], wording: SentenceW
 }
 
 /** The hub behind a /snow-report/{slug} segment, or null for a 404. */
-export function buildSnowHub(slug: string, resorts: readonly ResortWithData[], baseUrl: string = SITE_URL, lifts: HubLiftsIndex = {}): SnowHubPage | null {
+export function buildSnowHub(slug: string, resorts: readonly ResortWithData[], baseUrl: string = SITE_URL, lifts: HubLiftsIndex = {}, now: Date = new Date()): SnowHubPage | null {
   const resolved = resolveHub(slug, resorts);
   if (!resolved) return null;
-  const rows = rankByBase(resolved.resorts.map((r) => measuredRow(r, lifts)));
-  const reported = rows.filter((r) => r.source);
+  const rows = rankByBase(resolved.resorts.map((r) => measuredRow(r, lifts, now)));
+  const reported = rows.filter(isReportedRow);
   const pageUrl = `${baseUrl}${snowHubPath(resolved.hub)}`;
   return {
     hub: resolved.hub,
@@ -169,7 +234,7 @@ export function buildSnowHub(slug: string, resorts: readonly ResortWithData[], b
     rows,
     count: resolved.count,
     reported: reported.length,
-    asOf: latestUpdatedAt(reported.map((r) => ({ updated_at: r.measuredAt! }))),
+    asOf: latestUpdatedAt(rowTimestamps(reported)),
     sentence: snowHubSentence(rows, { where: `in ${resolved.hub.label}`, group: resolved.hub.label }),
     pageUrl,
     markdownUrl: `${baseUrl}${snowHubMarkdownPath(resolved.hub)}`,
@@ -184,14 +249,43 @@ export function snowHubTitle(hub: Hub, count: number): string {
 }
 
 export function snowHubDescription(hub: Hub, page: Pick<SnowHubPage, "count" | "reported" | "rows">): string {
-  const lead = page.rows.find((r) => r.baseIn != null && r.baseIn > 0);
-  const head = `Today's snow report for every ${hub.label} ski resort PeakCam tracks (${page.count}): base depth and new snow from NRCS SNOTEL stations where one exists, weather-model estimates elsewhere, each dated to its latest check.`;
-  // No period after inches(): it already ends with the one in "in.".
-  return lead ? `${head} Deepest base right now: ${lead.name}, ${inches(lead.baseIn!)}` : head;
+  const lead = page.rows.find(hasSnowBase);
+  const leadBase = lead ? rowBaseText(lead) : null;
+  const head = `Today's snow report for every ${hub.label} ski resort PeakCam tracks (${page.count}): base depth and new snow from NRCS SNOTEL stations where one exists, weather-model estimates elsewhere, and fresh resort-reported base depths when available, each dated to its latest check.`;
+  if (!lead || !leadBase) return head;
+  // No period after rowBaseText(): it already ends with the one in "in.".
+  const suffix = lead.officialDepth ? " (resort-reported)." : lead.depth.isEstimated ? " (model estimate)." : "";
+  return `${head} Deepest base right now: ${lead.name}, ${leadBase}${suffix}`;
 }
 
 function cell(v: number | null): string {
   return v == null ? "–" : inches(v);
+}
+
+/** Source cell for markdown tables, keeping operator base and telemetry distinct. */
+export function sourceMarkdownCell(row: MeasuredRow): string {
+  if (row.officialDepth) {
+    const base = `Base: resort-reported (${row.officialDepth.label})`;
+    if (row.source && hasTelemetryValues(row)) {
+      return `${base}; Snow: ${sourceLabel(row.source)}${row.stationName ? ` (${row.stationName})` : ""}`;
+    }
+    return base;
+  }
+  if (row.source) return `${sourceLabel(row.source)}${row.stationName ? ` (${row.stationName})` : ""}`;
+  if (row.depth.label === "Stale") return row.depth.title ?? "outdated reading";
+  return "no report yet";
+}
+
+/** Dated cell for markdown tables, keeping operator base and telemetry timestamps distinct. */
+export function datedMarkdownCell(row: MeasuredRow): string {
+  if (row.officialDepth) {
+    const base = `Base: ${formatOfficialReportTime(row.officialDepth)}`;
+    if (row.source && hasTelemetryValues(row)) {
+      return `${base}; Snow: ${row.measuredAt ? formatMountainTime(row.measuredAt) : "–"}`;
+    }
+    return base;
+  }
+  return row.measuredAt ? formatMountainTime(row.measuredAt) : "–";
 }
 
 /** "8 of 35 (10:00 a.m. MT Nov 20)" for the markdown tables; an en dash without open lifts. */
@@ -213,14 +307,13 @@ export function snowHubMarkdown(page: SnowHubPage, baseUrl: string = SITE_URL): 
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
   ];
   page.rows.forEach((r, i) => {
-    const source = r.source ? `${sourceLabel(r.source)}${r.stationName ? ` (${r.stationName})` : ""}` : "no report yet";
-    lines.push(`| ${i + 1} | [${r.name}](${baseUrl}/resorts/${r.slug}) | ${cell(r.baseIn)} | ${cell(r.new24In)} | ${cell(r.new48In)} | ${r.pctOfNormal != null ? `${Math.round(r.pctOfNormal)}%` : "–"} | ${source} | ${r.measuredAt ? formatMountainTime(r.measuredAt) : "–"} | ${r.liveCams} | ${liftsMarkdownCell(r.lifts)} |`);
+    lines.push(`| ${i + 1} | [${r.name}](${baseUrl}/resorts/${r.slug}) | ${rowBaseText(r) ?? "–"} | ${cell(r.new24In)} | ${cell(r.new48In)} | ${r.pctOfNormal != null ? `${Math.round(r.pctOfNormal)}%` : "–"} | ${sourceMarkdownCell(r)} | ${datedMarkdownCell(r)} | ${r.liveCams} | ${liftsMarkdownCell(r.lifts)} |`);
   });
   const liftsNote = liftsFootnote(page.rows.map((r) => r.lifts));
   if (liftsNote) lines.push("", liftsNote);
   lines.push(
     "",
-    "Base and new snow are read at the resort's NRCS SNOTEL station (one fixed elevation, usually mid-mountain) or, without a station, estimated by a weather model; both are synced every 6 hours. Dates are Mountain time.",
+    "We use a current resort report for base depth when available. Other depths and new snowfall come from a SNOTEL station or a weather model. Only stations report percent of normal. Times are Mountain time. Reports without a time use the resort’s local date.",
     "",
     `Attribution: ${PUBLIC_API_ATTRIBUTION}  ·  Terms: ${baseUrl}/about#terms`,
     "",

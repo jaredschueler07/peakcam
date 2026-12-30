@@ -3,6 +3,7 @@ import { findResort, isValidSlug, loadPublicApiCatalog, loadResortForecast, opti
 import { PUBLIC_API_FORECAST_ATTRIBUTION } from "@/lib/public-api/headers";
 import { markdownPageHeaders, snowReportMarkdown } from "@/lib/public-api/markdown-page";
 import { resortConditionsView } from "@/lib/public-api/conditions";
+import { withCurrentSnow } from "@/lib/depth-display";
 import { serializeResort } from "@/lib/public-api/serialize";
 import { getResortElevationFt, getSnowpackHistory } from "@/lib/supabase";
 import { getWeatherForecast } from "@/lib/weather";
@@ -27,8 +28,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
   const { slug } = await params;
   if (!isValidSlug(slug)) return notFound(slug);
   const catalog = await loadPublicApiCatalog();
-  const resort = findResort(catalog, slug);
-  if (!resort) return notFound(slug);
+  const raw = findResort(catalog, slug);
+  if (!raw) return notFound(slug);
+  const resort = withCurrentSnow(raw, catalog.now);
   const isUS = resort.country === "US";
   const elevationFt = isUS ? null : await getResortElevationFt(resort.id);
   let history;

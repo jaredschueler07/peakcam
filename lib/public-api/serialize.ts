@@ -214,7 +214,8 @@ function measurement(
  * list row): the report's own rating, else the resort column. One function so
  * the headline's fallback can never name a different word.
  */
-export function conditionsRatingOf(resort: Pick<ResortWithData, "cond_rating" | "snow_report">): ConditionRating | null {
+export function conditionsRatingOf(resort: Pick<ResortWithData, "cond_rating" | "snow_report" | "snowReadingsStale">): ConditionRating | null {
+  if (resort.snowReadingsStale) return null;
   return resort.snow_report?.auto_cond_rating ?? resort.cond_rating ?? null;
 }
 
@@ -539,7 +540,8 @@ export function serializeScoreLight(row: ResortScoreRow): ScoreLightPublic {
 }
 
 /** The score row for a resort from the options: the single row wins, else the index; `undefined` when neither was passed. */
-function scoreRowFor(resort: Pick<ResortWithData, "id">, options: SerializeOptions): ResortScoreRow | null | undefined {
+function scoreRowFor(resort: Pick<ResortWithData, "id" | "snowReadingsStale">, options: SerializeOptions): ResortScoreRow | null | undefined {
+  if (resort.snowReadingsStale && (options.score !== undefined || options.scores !== undefined)) return null;
   if (options.score !== undefined) return options.score;
   if (options.scores !== undefined) return options.scores ? (options.scores[resort.id] ?? null) : null;
   return undefined;

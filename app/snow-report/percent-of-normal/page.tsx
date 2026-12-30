@@ -48,7 +48,7 @@ export default async function PercentOfNormalPage() {
   // Let a fetch failure propagate — it fails this ISR revalidation so
   // Next.js keeps serving the last good page instead of caching an empty
   // leaderboard at 200 (same policy as /snow-report).
-  const resorts = await getAllResorts();
+  const resorts = await getAllResorts({ observedDates: true });
   // One clock read per render; the sentence is dated by the data, the season
   // note by the clock, and neither is read twice.
   const now = new Date();

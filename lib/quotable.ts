@@ -26,7 +26,8 @@
 
 import type { ResortWithData, SnowReport } from "./types";
 import { formatOpeningDate, toPacificDay, upcomingOpeningDay, type ResortOpening } from "./openings";
-import { visibleBaseDepth } from "./depth/public";
+import { officialReportDate, visibleBaseDepth, type OfficialDepth } from "./depth/public";
+import { staleSnowObservation } from "./depth-display";
 import { publishablePctOfNormal } from "./resort-copy";
 import { sourceLabel } from "./snow-source";
 import { reportObservedDate } from "./provenance";
@@ -88,6 +89,12 @@ export function formatMountainTime(iso: string | Date): string {
   const part = (type: Intl.DateTimeFormatPart["type"]) => parts.find((p) => p.type === type)?.value ?? "";
   const period = part("dayPeriod").toLowerCase().startsWith("p") ? "p.m." : "a.m.";
   return `${part("hour")}:${part("minute")} ${period} ${QUOTABLE_ZONE_LABEL} ${part("month")} ${part("day")}`;
+}
+
+/** Keep a date-only report on the resort's calendar day in every time zone. */
+export function formatOfficialReportTime(depth: OfficialDepth): string {
+  const date = officialReportDate(depth);
+  return date.length === 10 ? formatOpeningDate(date) : formatMountainTime(date);
 }
 
 /** Inches as the site writes them in data copy: "8 in.", "0.5 in.". */
@@ -307,6 +314,14 @@ export function resortSentence(
   }
 
   const asOf = latestUpdatedAt([snow]);
+  if (staleSnowObservation(snow, now)) {
+    if (snow.source === "snotel") {
+      const day = formatOpeningDate(reportObservedDate(snow, Boolean(resort.snotel_station_id)));
+      const last = day ? `The last daily reading from ${extras.station?.name || "the SNOTEL station"} was for ${day}. ` : "";
+      return finish(asOf, [{ text: `${last}Current station measurements are unavailable for ${resort.name}` }]);
+    }
+    return finish(asOf, [{ text: `Current weather model estimates are unavailable for ${resort.name}` }]);
+  }
   const stamp = asOf ? `As of ${formatMountainTime(asOf)}, ` : "";
   const hasStation = Boolean(resort.snotel_station_id);
   const clauses = readingClauses(snow, hasStation);

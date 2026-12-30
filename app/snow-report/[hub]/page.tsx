@@ -34,7 +34,7 @@ type Params = Promise<{ hub: string }>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { hub: slug } = await params;
-  const page = buildSnowHub(slug, await getAllResorts());
+  const page = buildSnowHub(slug, await getAllResorts({ observedDates: true }));
   if (!page) return {};
   const title = snowHubTitle(page.hub, page.count);
   const description = snowHubDescription(page.hub, page);
@@ -57,7 +57,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 
 export default async function SnowHubPage({ params }: { params: Params }) {
   const { hub: slug } = await params;
-  const resorts = await getAllResorts();
+  const resorts = await getAllResorts({ observedDates: true });
   const lifts = await getHubLiftsIndex(new Date(), resorts);
   const page = buildSnowHub(slug, resorts, SITE_URL, lifts);
   if (!page) return notFound();
@@ -117,7 +117,7 @@ export default async function SnowHubPage({ params }: { params: Params }) {
             <h2 id="hub-table-heading" className="font-display text-2xl font-black tracking-[-0.01em] text-ink">
               All {page.count} {hub.label} {page.count === 1 ? "resort" : "resorts"}
             </h2>
-            <p className="text-sm text-bark">Deepest base first; resorts without a report last. Dated to PeakCam&rsquo;s latest check of each source, Mountain time.</p>
+            <p className="text-sm text-bark">Deepest base first. Ranges sort by their lower end. Times are Mountain time.</p>
           </div>
           <div className="mt-3">
             {page.rows.length ? (
@@ -133,9 +133,8 @@ export default async function SnowHubPage({ params }: { params: Params }) {
             Where these numbers come from
           </h2>
           <p className="mt-4 text-[15.5px] leading-relaxed text-ink">
-            Base depth and new snow are read at each resort&rsquo;s NRCS SNOTEL station, one fixed elevation that is usually mid-mountain, so a
-            station can disagree with the resort&rsquo;s own upper-mountain report. Resorts without a station carry a weather-model estimate and say so.
-            Both are synced every six hours and every row is dated to its latest check.{" "}
+            We use the resort&rsquo;s current base report when available. Otherwise, base depth comes from a SNOTEL station or a weather model.
+            New snow comes from the station or model. A station measures one location, so its depth can differ from the resort&rsquo;s range.{" "}
             <Link href="/methodology#snotel" className="font-bold text-ink underline-offset-2 hover:underline">
               How PeakCam reads the sensors
             </Link>

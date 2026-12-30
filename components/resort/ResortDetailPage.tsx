@@ -181,7 +181,7 @@ function ConditionsStrip({
       color: pct.pct >= 110 ? "text-forest" : pct.pct >= 90 ? "text-ink" : pct.pct >= 70 ? "text-mustard-dk" : "text-alpen-dk",
     }] : []),
     // A station that cannot show the figure says why. Model resorts get no tile: the page already calls their figures estimates.
-    ...(!offSeason && pct.status !== "published" && pct.status !== "no_station" && pct.status !== "no_report" ? [{
+    ...(!offSeason && !resort.snowReadingsStale && pct.status !== "published" && pct.status !== "no_station" && pct.status !== "no_report" ? [{
       label: "% of Normal",
       value: "—",
       color: "text-ink",
@@ -273,7 +273,7 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
   const depthNote = snowMeta ? modelDepthNote({ slug: resort.slug, resortName: resort.name, kind: snowMeta.kind, baseDepth: snowMeta.baseDepth, hasOfficialDepth: Boolean(resolvedOfficial), safeFallbackUrl: safeResortUrl }) : null;
   const [offSeason] = useState(() => isOffSeason(resort.lat, new Date()));
   // Audit #6: says so when the conditions rating is a Fair with no percent of normal behind it, or a Poor on a deep base.
-  const ratingLine = offSeason ? null : ratingBasisLine(resortForCopy);
+  const ratingLine = offSeason || resort.snowReadingsStale ? null : ratingBasisLine(resortForCopy);
   // The hero's one verdict (lib/headline-rating.ts): the Snow Score, or the labelled conditions rating for a resort with no usable score. Off-season shows neither.
   const headline = offSeason ? null : headlineRating(resortForCopy, headlineScore);
   // The card renders for today's score even when the history read failed, so a Snow Score in the hero always has its card (and its #snow-score target) below.
@@ -509,7 +509,7 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
         {mountMobileLead && (
           <section className="space-y-6 lg:hidden" aria-label={leadCam ? "Live cam and powder alerts" : "Powder alerts"}>
             {leadCam && (
-              <div id="lead-cam" className="scroll-mt-20">
+              <div id="lead-cam" data-camera-id={leadCam.id} className="scroll-mt-20">
                 <CamPlayer
                   cam={leadCam}
                   resortSlug={resort.slug}

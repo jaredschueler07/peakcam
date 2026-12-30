@@ -19,7 +19,7 @@ import {
 import type { ResortOpening } from "./openings";
 import type { SnowReport } from "./types";
 
-// 2026-10-18 12:00 UTC = 6:00 a.m. MDT. Only the openings logic reads it.
+// 2026-10-18 12:00 UTC = 6:00 a.m. MDT.
 const NOW = new Date("2026-10-18T12:00:00Z");
 
 function makeSnow(overrides: Partial<SnowReport> = {}): SnowReport {
@@ -241,7 +241,9 @@ test("resort sentence for a SNOTEL resort with station details", () => {
 // station's once-a-day value and is named by its own day when the report
 // carries one (snow_report.observed_date, lib/provenance.ts).
 test("resort sentence names the reading by its own day and never credits the sync time to the sensor", () => {
-  const known = resortSentence(makeResort("Snowbird", { updated_at: "2026-12-09T00:16:00Z", observed_date: "2026-12-07", new_snow_24h: 0, new_snow_48h: 0, base_depth: 34, swe_in: 8, pct_of_normal: 107 }), NOW, {
+  const observedNow = new Date("2026-12-09T00:16:00Z");
+  const daily = { updated_at: observedNow.toISOString(), observed_date: "2026-12-07", observed_time_zone: "America/Denver" };
+  const known = resortSentence(makeResort("Snowbird", { ...daily, new_snow_24h: 0, new_snow_48h: 0, base_depth: 34, swe_in: 8, pct_of_normal: 107 }), observedNow, {
     station: { name: "Snowbird", elevationFt: 9170 },
   });
   assert.equal(
@@ -251,7 +253,7 @@ test("resort sentence names the reading by its own day and never credits the syn
   assert.equal(known.asOf, "2026-12-09T00:16:00.000Z", "the data clock is still the report's updated_at");
 
   // Day known, station not in the table: the day alone.
-  const noStation = resortSentence(makeResort("Snowbird", { updated_at: "2026-12-09T00:16:00Z", observed_date: "2026-12-07" }), NOW);
+  const noStation = resortSentence(makeResort("Snowbird", daily), observedNow);
   assert.match(noStation.text, /^As of 5:16 p\.m\. MT Dec 8, the Snowbird SNOTEL station's latest daily reading \(Dec 7\) shows 1 in\. of new snow in 24 h/);
 
   // Day unknown: the station alone, as before.
@@ -266,6 +268,17 @@ test("resort sentence names the reading by its own day and never credits the syn
   // Nor does a SNOTEL-labelled report on a resort with no station.
   const orphan = resortSentence(makeResort("Orphan", { observed_date: "2026-12-07" }, { snotel_station_id: null }), NOW);
   assert.doesNotMatch(orphan.text, /Dec 7/);
+});
+
+test("a recent sync never turns a stale snow observation into current powder", () => {
+  const now = new Date("2026-12-30T01:00:00Z");
+  const daily = makeResort("Loup Loup", {
+    updated_at: now.toISOString(), observed_date: "2026-12-26", observed_time_zone: "America/Los_Angeles", base_depth: 15, new_snow_24h: 5,
+  });
+  const q = resortSentence(daily, now, { station: { name: "Muckamuck", elevationFt: 4450 } });
+  assert.equal(q.text, "The last daily reading from Muckamuck was for Dec 26. Current station measurements are unavailable for Loup Loup.");
+  const model = makeResort("Apex", { updated_at: now.toISOString(), source: "open_meteo", model_valid_at: "2026-12-26T04:00:00Z" });
+  assert.equal(resortSentence(model, now).text, "Current weather model estimates are unavailable for Apex.");
 });
 
 test("resort sentence omits the station parenthetical when the station is unknown", () => {

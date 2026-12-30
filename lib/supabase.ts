@@ -15,6 +15,7 @@ import { assembleStoredRuns, latestRunsPerModel, type ForecastDailyRow, type For
 import type { CumulativeNormalRow, DailyRow, MonthlyNormalRow, NormalWindow } from "./snow-history";
 import { buildHubLiftsIndex, type HubLifts, type HubLiftsResort } from "./hub-lifts";
 import { publicSnowReport } from "./depth/public";
+import { withCurrentSnow } from "./depth-display";
 
 // ─────────────────────────────────────────────────────────────
 // Client
@@ -253,7 +254,10 @@ export function getAllResorts(options?: { observedDates?: boolean }): Promise<Re
   if (!options?.observedDates) return getAllResortsCached();
   // A successful sync may have re-fetched an older daily measurement.
   return Promise.all([getAllResortsCached(), getLatestSnowpackDays()])
-    .then(([resorts, days]) => withObservedDates(resorts, days));
+    .then(([resorts, days]) => {
+      const now = new Date();
+      return withObservedDates(resorts, days).map((resort) => withCurrentSnow(resort, now));
+    });
 }
 
 /**

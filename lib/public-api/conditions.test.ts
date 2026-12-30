@@ -204,6 +204,7 @@ test("meta.snowReport names the reading the snow fields rest on; tiers, confiden
   assert.equal(quiet.meta.snowReport!.observedAt, "2026-12-16T23:59:59.000Z");
   assert.equal(quiet.data.baseDepthIn.freshness.tier, "recent");
   assert.equal(quiet.data.recommendableToday, true);
+  assert.doesNotMatch(quiet.sentence, /station depth 60|of new snow in 24 h|60 in\./i);
 
   // Day not known: the block is there, the day is null. Model estimate: null by definition. No report: no block.
   assert.deepEqual(envelopeFor(ALTA).meta.snowReport, { source: "snotel", sourceKind: "station", fetchedAt: hoursAgo(5), observedAt: null, officialDepth: null });

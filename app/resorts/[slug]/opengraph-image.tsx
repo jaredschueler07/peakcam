@@ -1,11 +1,13 @@
 import { ImageResponse } from "next/og";
-import { getResortBySlug, getLatestArchivedStill } from "@/lib/supabase";
+import { getResortBySlug, getLatestArchivedStill, getLatestSnowpackDays } from "@/lib/supabase";
+import { withObservedDate } from "@/lib/provenance";
+import { resortDepthDisplay, withCurrentSnow } from "@/lib/depth-display";
 import { isOffSeason, OFF_SEASON_COLOR, parseConditionsString } from "@/lib/map-utils";
 import { headlineRating } from "@/lib/headline-rating";
 import { loadHeadlineScores } from "@/lib/headline-scores";
 import { formatOpeningDate } from "@/lib/openings";
 import { headlineCaption, headlineStatusText } from "@/lib/rating-labels";
-import { formatMountainTime, isModelEstimate } from "@/lib/quotable";
+import { formatMountainTime, formatOfficialReportTime, isModelEstimate } from "@/lib/quotable";
 import type { CamTimelineFrame } from "@/lib/cam-timeline";
 
 export const runtime = "nodejs";
@@ -26,9 +28,11 @@ export default async function OgImage({
 }) {
   const { slug } = await params;
 
+  const now = new Date();
   let resort = null;
   try {
-    resort = await getResortBySlug(slug);
+    const [loaded, days] = await Promise.all([getResortBySlug(slug), getLatestSnowpackDays()]);
+    if (loaded) resort = withCurrentSnow(withObservedDate(loaded, days), now);
   } catch {}
 
   // Still archive (migration 024): the newest archived frame for the resort
@@ -41,7 +45,7 @@ export default async function OgImage({
     } catch {}
   }
 
-  const offSeason = resort ? isOffSeason(resort.lat, new Date()) : false;
+  const offSeason = resort ? isOffSeason(resort.lat, now) : false;
   // The card's one verdict (lib/headline-rating.ts): the resort's Snow Score
   // from the index every page reads, else its conditions rating, each under
   // its own name. loadHeadlineScores() fails soft to an empty index, so an
@@ -63,12 +67,16 @@ export default async function OgImage({
       : ((headline && COND_COLOR[headline.rating]) ?? "#60C8FF")
     : "#60C8FF";
   const snow = resort?.snow_report;
+  const depth = resortDepthDisplay(snow, now);
+  const official = depth.label === "Resort" ? snow?.official_depth : null;
   // The card is cached by social platforms for days, so it never says "live"
   // or "real-time" about snow: the subtitle names the source of the numbers
   // and dates the report, and a weather-model estimate is marked on each one.
   const est = isModelEstimate(snow?.source) ? " · EST." : "";
   const reportedAt = snow ? formatMountainTime(snow.updated_at) : "";
-  const snowSource = !snow
+  const snowSource = official
+    ? ` · Resort depth as of ${formatOfficialReportTime(official)}`
+    : !snow || resort?.snowReadingsStale
     ? ""
     : ` · ${snow.source === "snotel" ? "SNOTEL station snow report" : isModelEstimate(snow.source) ? "Weather-model snow estimate" : "Snow report"}${reportedAt ? ` · as of ${reportedAt}` : ""}`;
 
@@ -313,7 +321,7 @@ export default async function OgImage({
           </div>
 
           {/* Base depth */}
-          {snow?.base_depth != null && (
+          {depth.value != null && (
             <div
               style={{
                 display: "flex",
@@ -326,12 +334,12 @@ export default async function OgImage({
               <div
                 style={{ fontSize: 11, color: "#4A6480", letterSpacing: "0.12em", display: "flex" }}
               >
-                {`BASE${est}`}
+                {official ? "BASE · RESORT" : `BASE${est}`}
               </div>
               <div
                 style={{ fontSize: 26, fontWeight: 800, color: "#E8F0F8", lineHeight: 1.1, display: "flex" }}
               >
-                {snow.base_depth}&quot;
+                {depth.formatted.replace("″", '"')}
               </div>
             </div>
           )}

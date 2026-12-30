@@ -29,7 +29,7 @@ type Params = Promise<{ pass: string }>;
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { pass } = await params;
   if (!isSeasonPassSlug(pass)) return {};
-  const page = buildPassPage(pass, await getAllResorts());
+  const page = buildPassPage(pass, await getAllResorts({ observedDates: true }));
   const title = passTitle(page);
   const description = passDescription(page);
   return {
@@ -52,7 +52,7 @@ export async function generateMetadata({ params }: { params: Params }): Promise<
 export default async function PassPage({ params }: { params: Params }) {
   const { pass } = await params;
   if (!isSeasonPassSlug(pass)) return notFound();
-  const resorts = await getAllResorts();
+  const resorts = await getAllResorts({ observedDates: true });
   const lifts = await getHubLiftsIndex(new Date(), resorts);
   const page = buildPassPage(pass, resorts, SITE_URL, lifts);
   const { info } = page;
@@ -109,7 +109,7 @@ export default async function PassPage({ params }: { params: Params }) {
             <h2 id="pass-table-heading" className="font-display text-2xl font-black tracking-[-0.01em] text-ink">
               {page.count ? `All ${page.count} ${info.label} ${page.count === 1 ? "resort" : "resorts"} on PeakCam` : `No ${info.label} resorts yet`}
             </h2>
-            <p className="text-sm text-bark">Deepest base first; resorts without a report last. Dated to PeakCam&rsquo;s latest check of each source, Mountain time.</p>
+            <p className="text-sm text-bark">Deepest base first. Ranges sort by their lower end. Times are Mountain time.</p>
           </div>
           <div className="mt-3">
             {page.rows.length ? (
@@ -135,7 +135,8 @@ export default async function PassPage({ params }: { params: Params }) {
               for days, blackouts and reservations.
             </p>
             <p>
-              Base depth and new snow are read at each resort&rsquo;s NRCS SNOTEL station (one fixed elevation, usually mid-mountain) or, without a station, estimated by a weather model that says so. Both are synced every six hours.{" "}
+              We use the resort&rsquo;s current base report when available. Otherwise, base depth comes from a SNOTEL station or a weather model.
+              New snow comes from the station or model.{" "}
               <Link href="/methodology#snotel" className="font-bold text-ink underline-offset-2 hover:underline">
                 How PeakCam reads the sensors
               </Link>

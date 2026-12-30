@@ -335,6 +335,8 @@ export interface LiveConditions {
 export interface ResortWithData extends Resort {
   snow_report: SnowReport | null;
   cams: Cam[];
+  /** Presentation only. A dated reading has aged out of current conditions. */
+  snowReadingsStale?: true;
 }
 
 // ── User Conditions Reports ───────────────────────────────────

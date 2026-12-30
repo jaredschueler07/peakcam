@@ -16,7 +16,7 @@ export const revalidate = 3600;
 
 const PAGE_URL = `${SITE_URL}${PASS_BASE_PATH}`;
 const TITLE = "Ski Resort Snow Report by Season Pass — Ikon, Epic, Mountain Collective, Indy, Power | PeakCam";
-const DESCRIPTION = "Today's measured snow at every PeakCam resort on the Ikon Pass, Epic Pass, Mountain Collective, Indy Pass and Power Pass: base depth, new snow and live webcams, dated to the latest check.";
+const DESCRIPTION = "Compare base depth, new snow and live webcams for PeakCam resorts on the Ikon Pass, Epic Pass, Mountain Collective, Indy Pass and Power Pass.";
 
 export const metadata: Metadata = {
   title: { absolute: TITLE },
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
 };
 
 export default async function PassesIndexPage() {
-  const resorts = await getAllResorts();
+  const resorts = await getAllResorts({ observedDates: true });
   const pages = SEASON_PASSES.map((pass) => buildPassPage(pass, resorts));
   const listLd = {
     "@context": "https://schema.org",
@@ -54,7 +54,8 @@ export default async function PassesIndexPage() {
         <p className="pc-eyebrow mb-3 mt-6">Five passes · today&rsquo;s snow</p>
         <h1 className="font-display text-4xl font-black leading-[0.95] tracking-[-0.02em] text-ink md:text-5xl">Snow report by season pass</h1>
         <p className="mt-5 max-w-2xl text-lg text-bark">
-          Every resort PeakCam tracks, grouped by the pass that covers it, ranked by today&rsquo;s base depth, station-measured or model-estimated as labeled. Membership comes from each operator&rsquo;s published resort list; PeakCam sells nothing.
+          Resorts are grouped by pass and ranked by base depth. We use a current resort report first, then a station reading or a model estimate.
+          Each pass operator publishes its own list of participating resorts.
         </p>
         <ol className="mt-10 space-y-4" aria-label="Season passes">
           {pages.map((p) => {

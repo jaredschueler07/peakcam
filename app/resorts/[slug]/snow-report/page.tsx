@@ -23,6 +23,7 @@ import { getOpenMeteoForecast } from "@/lib/open-meteo";
 import { resortSentence, sourceLabel } from "@/lib/quotable";
 import { stationFor } from "@/lib/stations";
 import { withObservedDate, reportModelValidAt } from "@/lib/provenance";
+import { withCurrentSnow } from "@/lib/depth-display";
 import { pctOfNormalNullText, pctOfNormalStatus, stateLabel } from "@/lib/resort-copy";
 import { breadcrumbListLd, resortBreadcrumb, resortTabMarkdownPath, resortTabPath, resortTabUrl, snowReportTitle } from "@/lib/resort-pages";
 import { formatFeet } from "@/lib/resort-profile";
@@ -64,8 +65,8 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const pageUrl = resortTabUrl(slug, "snow-report");
   const station = stationFor(resort);
   const description = station
-    ? `${resort.name} snow report with base depth, new snow and snow water equivalent measured at the ${station.name} NRCS station, a 7-day history, the forecast and on-mountain reports, each dated.`
-    : `${resort.name} snow report: base depth, new snow and a 7-day history as weather-model estimates (no NRCS station here), with the forecast and on-mountain reports, each dated.`;
+    ? `Check ${resort.name} base reports, new snow at the ${station.name} NRCS station, seven days of readings, the forecast and on-mountain reports.`
+    : `Check ${resort.name} base reports, weather-model estimates of new snow, seven days of readings, the forecast and on-mountain reports.`;
   const title = snowReportTitle(resort.name, Boolean(station));
   return {
     title: { absolute: title },
@@ -103,7 +104,8 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
   const { slug } = await params;
   // The station reading's own day rides on the report (lib/provenance.ts). The day read never rejects; without it the copy below drops the day.
   const [loaded, snowpackDays] = await Promise.all([getResortBySlug(slug), getLatestSnowpackDays()]);
-  const resort = loaded && withObservedDate(loaded, snowpackDays);
+  const now = new Date();
+  const resort = loaded && withCurrentSnow(withObservedDate(loaded, snowpackDays), now);
   if (!resort) return notFound();
 
   const isUS = resort.country === "US";
@@ -119,7 +121,6 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
   ]);
 
   const station = stationFor(resort);
-  const now = new Date();
   const opening = openings.find((row) => row.resort_id === resort.id) ?? null;
   const freshness = resortSentence(resort, now, { station, opening });
   // P6: the same contract the overview chip and /api/v1/resorts/{slug}/conditions use.
@@ -163,7 +164,7 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
       : snowMeta?.kind === "station" && snowMeta.stationLabel
         ? `${source} · ${snowMeta.stationLabel}`
         : source;
-  const rows: Array<{ label: string; value: string; sourceText: string }> = snow && snowMeta
+  const rows: Array<{ label: string; value: string; sourceText: string }> = snow && snowMeta && !resort.snowReadingsStale
     ? [
         ...(snowMeta.baseDepth != null
           ? [{ label: snowMeta.label, value: inches(snowMeta.baseDepth), sourceText: rowSource }]
@@ -226,7 +227,7 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
       <main id="main-content" className="mx-auto max-w-5xl space-y-12 px-4 py-10 md:px-8">
         <section aria-labelledby="today-heading">
           <h2 id="today-heading" className="font-display text-2xl font-black tracking-[-0.01em] text-ink">
-            {officialDepth && snowMeta?.kind === "station"
+            {resort.snowReadingsStale ? "Last observation" : officialDepth && snowMeta?.kind === "station"
               ? "Station readings"
               : officialDepth && snowMeta?.kind === "model"
                 ? "Model estimates"

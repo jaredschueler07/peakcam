@@ -16,7 +16,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ pas
       headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
     });
   }
-  const resorts = await getAllResorts();
+  const resorts = await getAllResorts({ observedDates: true });
   const page = buildPassPage(pass, resorts, SITE_URL, await getHubLiftsIndex(new Date(), resorts));
   return new Response(passMarkdown(page), { headers: markdownPageHeaders(page.pageUrl) });
 }

@@ -74,7 +74,9 @@ export function scoredWithoutSnowReport(depthSource: unknown, recentSnowSource: 
  * own dash). A score that is not a finite number, or whose word is not one of
  * the four tiers, is not usable.
  */
-export function headlineRating(resort: { cond_rating?: string | null }, score?: HeadlineScoreInput | null): HeadlineRating | null {
+export function headlineRating(resort: { cond_rating?: string | null; snowReadingsStale?: true }, score?: HeadlineScoreInput | null): HeadlineRating | null {
+  // A stored score and its fallback rating can both use an old observation.
+  if (resort.snowReadingsStale) return null;
   if (isUsable(score)) {
     return {
       kind: "score",

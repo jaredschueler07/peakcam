@@ -24,6 +24,7 @@ import {
 } from "@/lib/conditions-contract";
 import { resortLocalDay, resortTimeZone } from "@/lib/resort-timezone";
 import { conditionsStatusSentence } from "@/lib/quotable";
+import { withCurrentSnow } from "@/lib/depth-display";
 import { PUBLIC_API_ATTRIBUTION, PUBLIC_API_LICENSE_URL } from "./headers";
 import { schemaUrl } from "./json-schemas";
 import { blendForPoint } from "./forecast";
@@ -65,7 +66,9 @@ export function buildResortConditions(resort: ResortWithData, options: Condition
   const snow = serializeSnow(resort, { ...options, now });
   const official = snow?.officialDepth ?? null;
   const exactOfficial = official && official.minIn === official.maxIn ? { value: official.minIn, observedAt: official.observedAt } : null;
-  const report = resort.snow_report;
+  // Display views withhold expired observations. The operator, weather
+  // instruments and forecast each keep their own independent clock.
+  const report = resort.snowReadingsStale ? null : resort.snow_report;
   const measuredNow = options.observationStations ? serializeStations(options.observationStations, now).measuredNow : [];
   const blended = options.forecast ? blendForPoint(options.forecast, "summit") : null;
   const contract = buildConditions({
@@ -107,7 +110,8 @@ export interface ResortConditionsView {
 }
 
 export function resortConditionsView(resort: ResortWithData, options: ConditionsSerializeOptions = {}): ResortConditionsView {
-  const { contract, localDate, timeZone } = buildResortConditions(resort, options);
+  const now = options.now ?? new Date();
+  const { contract, localDate, timeZone } = buildResortConditions(withCurrentSnow(resort, now), { ...options, now });
   return { contract, sentence: conditionsStatusSentence(resort.name, contract, localDate).text, localDate, timeZone };
 }
 
@@ -115,7 +119,8 @@ export function serializeConditions(resort: ResortWithData, options: ConditionsS
   const { contract, measuredNow, timeZone, localDate, now, snow } = buildResortConditions(resort, options);
   // The rating the site leads with, beside the verdict that does not read it. Top level only: the keys of
   // `data` are the contract (schemaVersion stays 1.0.0), and the key is left off when no scores were loaded.
-  const headline = headlineFor(resort, options);
+  const current = withCurrentSnow(resort, now);
+  const headline = headlineFor(current, options);
   return {
     schemaVersion: CONDITIONS_SCHEMA_VERSION,
     schemaUrl: schemaUrl("ResortConditions", options.baseUrl),
@@ -123,7 +128,9 @@ export function serializeConditions(resort: ResortWithData, options: ConditionsS
     name: resort.name,
     canonicalUrl: resortCanonicalUrl(resort.slug, options.baseUrl),
     apiUrl: resortApiUrl(resort.slug, options.baseUrl),
-    sentence: conditionsStatusSentence(resort.name, contract, localDate).text,
+    sentence: current.snowReadingsStale
+      ? resortConditionsView(current, { ...options, now }).sentence
+      : conditionsStatusSentence(resort.name, contract, localDate).text,
     ...(headline !== undefined ? { headline } : {}),
     meta: {
       generatedAt: now.toISOString(),
