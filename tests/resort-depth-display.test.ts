@@ -154,13 +154,13 @@ test("station 0″ depth is preserved with station label and observed date", (t)
   assert.match(visibleText(html), /0″ Station depth Morse Lake, 5,400 ft Observed Dec 22, 2026/);
 });
 
-test("model 0″ shows Resort base not reported only when no fresh official depth exists", (t) => {
+test("model 0″ explains missing depth only when no fresh official depth exists", (t) => {
   const baseResort = { name: "Bristol Mountain", state: "NY", lng: -77.4, snotel_station_id: null, website_url: "https://example.com/bristol" };
   const modelZero = { source: "open_meteo" as const, base_depth: 0, new_snow_24h: 0, new_snow_48h: 0, swe_in: null, pct_of_normal: null, observed_date: null };
 
   const withoutOfficial = snowSectionHtml(t, resort(baseResort, modelZero), { station: null, officialDepth: null });
   const withoutText = visibleText(withoutOfficial);
-  assert.match(withoutText, /Resort base not reported/);
+  assert.match(withoutText, /No current base depth is available here/);
   assert.match(withoutText, /Open-Meteo/);
   assert.match(withoutOfficial, /href="https:\/\/example\.com\/bristol"/);
   assert.match(withoutText, /Bristol Mountain website ↗/);
@@ -171,7 +171,7 @@ test("model 0″ shows Resort base not reported only when no fresh official dept
   assert.match(withOfficial, /Resort-reported depth 46″ Base Reported Dec 23, 10:00 AM EST/);
   assert.match(withOfficial, /Model estimates/);
   assert.match(withOfficial, /Open-Meteo/);
-  assert.doesNotMatch(withOfficial, /Resort base not reported|telemetry|not resort-reported/i);
+  assert.doesNotMatch(withOfficial, /No current base depth is available here|telemetry|not resort-reported/i);
 });
 
 test("positive model depth uses Estimated depth and official depth still shows when snow_report is null", (t) => {

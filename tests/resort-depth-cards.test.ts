@@ -209,6 +209,9 @@ test("resortDepthDisplay enforces freshOfficialDepth strictness and suppresses s
   assert.equal(staleSuppressed.value, null);
   assert.equal(staleSuppressed.formatted, "—");
   assert.equal(staleSuppressed.label, "Base");
+  assert.match(staleSuppressed.title ?? "", /No current base depth/);
+  assert.equal(staleSuppressed.srNote, " (depth unavailable)");
+  assert.equal(resortDepthDisplay({ source: "snotel", base_depth: 0 }, NOW).title, STATION_DEPTH_TITLE);
 
   const staleEstimate = resortDepthDisplay(
     {

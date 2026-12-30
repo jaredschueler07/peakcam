@@ -43,6 +43,8 @@ const IS_NEXT_BUILD =
   process.env.NEXT_PHASE === "phase-production-build" || process.env.npm_lifecycle_event === "build";
 export const SUPABASE_FETCH_TIMEOUT_MS = IS_NEXT_BUILD ? 25_000 : 8_000;
 const RESORT_CATALOG_REVALIDATE_SECONDS = 60 * 60;
+// Match the 15-minute observation-day cache so the mixed resort list refreshes with it.
+const RESORT_LIST_REVALIDATE_SECONDS = 15 * 60;
 // Stations refresh hourly on the mini; a 15-minute cache keeps "age" honest without a query per request.
 const PUBLIC_API_STATIONS_REVALIDATE_SECONDS = 15 * 60;
 
@@ -230,20 +232,21 @@ async function fetchAllResorts(): Promise<ResortWithData[]> {
   }));
 }
 
-// This is public, anon-readable catalog data: it contains no session-specific
-// rows or credentials. Persist it across routes/instances for the same one-hour
-// window as their ISR pages. Next's cache writes only a successfully resolved
-// value; failed cold loads still throw and stale cache entries are served while
-// Next retries revalidation. During ISR, a failed refresh can therefore extend
-// the age of the last good value until a later refresh succeeds. The process-local
-// single-flight above also avoids duplicate PostgREST work when several cold
-// renders overlap in one runtime.
+// A shared hourly snapshot could replace a fresh build with the previous
+// release’s snow reports on its first revalidation. Keep this public list
+// shared across routes and instances of one deployment. Failed reads still
+// throw, so ISR can retain the last good page and retry the refresh.
+const RESORT_LIST_CACHE_DEPLOYMENT =
+  process.env.VERCEL_DEPLOYMENT_ID?.trim() ||
+  process.env.VERCEL_URL?.trim() ||
+  process.env.VERCEL_GIT_COMMIT_SHA?.trim() ||
+  "local";
 const fetchAllResortsSingleFlight = singleFlight(fetchAllResorts);
 // Keep the homepage's player settings in sync with the resort routes.
 const getAllResortsCached = unstable_cache(
   () => fetchAllResortsSingleFlight(),
-  ["peakcam:get-all-resorts:v6", supabaseUrl],
-  { revalidate: RESORT_CATALOG_REVALIDATE_SECONDS, tags: ["peakcam-resort-catalog"] },
+  ["peakcam:get-all-resorts:v7", RESORT_LIST_CACHE_DEPLOYMENT, supabaseUrl],
+  { revalidate: RESORT_LIST_REVALIDATE_SECONDS, tags: ["peakcam-resort-catalog"] },
 );
 
 export function getAllResorts(options?: { observedDates?: boolean }): Promise<ResortWithData[]> {
@@ -530,9 +533,9 @@ async function fetchResortElevationIndex(): Promise<Record<string, ResortElevati
  * Base/summit elevation for every resort, keyed by resort id: the `resorts`
  * profile columns first, the legacy `resort_metadata` row where the profile
  * is blank. One pass for the whole catalogue (the public API serialises all
- * resorts per revalidation), cached alongside the catalogue for the same
- * window and tag. A failed query throws like getAllResorts so the ISR route
- * keeps serving its last good document.
+ * resorts per revalidation), cached for one hour under the same catalogue tag.
+ * A failed query throws like getAllResorts so the ISR route keeps serving its
+ * last good document.
  */
 export const getResortElevationIndex = unstable_cache(
   fetchResortElevationIndex,

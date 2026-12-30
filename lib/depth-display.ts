@@ -145,7 +145,11 @@ export function resortDepthDisplay(
     (hour && (!Number.isFinite(ms) || !Number.isFinite(hourMs) || ms - hourMs > 36 * 3_600_000 || hourMs - ms > 900_000)),
   );
   if (!official) {
-    if (!stale || base.value == null) return base;
+    if (base.value == null) {
+      const title = "No current base depth is available. The slopes may still have snow.";
+      return { ...base, title, srNote: " (depth unavailable)" };
+    }
+    if (!stale) return base;
     const title = "Outdated " + (day ? "station reading from " + day : "model estimate from " + hour);
     return { ...depthDisplay(null, report?.source), label: "Stale", title, srNote: " (" + title + ")" };
   }

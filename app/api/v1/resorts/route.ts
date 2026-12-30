@@ -3,8 +3,9 @@ import { publicError, publicJson, publicOptions } from "@/lib/public-api/headers
 import { serializeResortList } from "@/lib/public-api/serialize";
 
 // GET /api/v1/resorts — every active resort as a light row. ISR'd for 15
-// minutes on top of the hourly catalogue cache; a failed read throws so the
-// last good document keeps serving (same policy as the pages).
+// minutes on top of the 15-minute deployment-scoped resort list cache; a
+// failed read throws so the last good document keeps serving (same policy as
+// the pages).
 // `?sort=score` (P7) orders the rows by today's Snow Score, unscored resorts
 // last; the default stays alphabetical. The richer sortable table with a
 // dated sentence is /api/v1/snow-report.

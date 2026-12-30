@@ -1,11 +1,11 @@
 // ─────────────────────────────────────────────────────────────
 // Public API v1 — the one place the routes touch Supabase.
 //
-// Everything comes through the cached catalogue read (`getAllResorts`, one
-// hour, shared with the pages) plus two small lookups the catalogue does not
-// carry: opening rows (migration 020) and resort_metadata elevations. Routes
-// are ISR'd at 15 minutes on top, so a cold read happens at most four times
-// an hour per route across the whole deployment.
+// Everything comes through the cached catalogue read (`getAllResorts`, 15
+// minutes and deployment-scoped, shared with the pages) plus two small lookups
+// the catalogue does not carry: opening rows (migration 020) and
+// resort_metadata elevations. Routes are ISR'd at 15 minutes on top, so a cold
+// read happens at most four times an hour per route across the whole deployment.
 // ─────────────────────────────────────────────────────────────
 
 import { unstable_cache } from "next/cache";

@@ -28,6 +28,11 @@ const EXPECTED_URLS: ReadonlyArray<readonly [string, string]> = [
   ["mammoth", "https://www.mammothmountain.com/on-the-mountain/mountain-report"],
   ["jay-peak", "https://digital.jaypeakresort.com/conditions/snow-report/printable-report/"],
   ["massanutten", "https://www.massresort.com/snow-sports/conditions-webcams/"],
+  ["holiday-valley", "https://www.holidayvalley.com/snow-report/"],
+  ["blue-mountain-ontario", "https://www.bluemountain.ca/mountain/mountain-report"],
+  ["caberfae-peaks", "https://caberfaepeaks.com/snow-report/"],
+  ["nubs-nob", "https://www.nubsnob.com/conditions-tables/"],
+  ["mount-st-louis-moonstone", "https://www.mountstlouis.com/status/"],
 ];
 
 const OFFICIAL_FRESH: OfficialDepth = {
@@ -157,7 +162,7 @@ test("modelDepthNote keeps generic copy for unlisted absent depth and skips offi
       safeFallbackUrl: "https://example.com/unlisted",
     }),
     {
-      text: "Resort base not reported. Showing Open-Meteo model estimates.",
+      text: "No current base depth is available here. Open-Meteo estimates new snowfall.",
       href: "https://example.com/unlisted",
       linkLabel: "Unlisted Peak website ↗",
     },
@@ -172,7 +177,7 @@ test("modelDepthNote keeps generic copy for unlisted absent depth and skips offi
       safeFallbackUrl: null,
     }),
     {
-      text: "Resort base not reported. Showing Open-Meteo model estimates.",
+      text: "No current base depth is available here. Open-Meteo estimates new snowfall.",
       href: null,
       linkLabel: null,
     },
@@ -262,7 +267,7 @@ test("ResortDetailPage keeps safeExternalUrl fallback filtering for unlisted abs
     makeResort({ name: "Unlisted Peak", slug: "unlisted-peak", website_url: "javascript:alert(1)" }, { base_depth: 0 }),
     null,
   );
-  assert.match(visibleText(html), /Resort base not reported/);
+  assert.match(visibleText(html), /No current base depth is available here/);
   assert.doesNotMatch(html, /<a\b|javascript:/i);
 });
 
@@ -272,5 +277,5 @@ test("snow-report page delegates model depth note to shared report-link helper w
   assert.match(source, /modelDepthNote\(/);
   assert.match(source, /safeFallbackUrl:\s*safeResortUrl/);
   assert.match(source, /hasOfficialDepth:\s*Boolean\(officialDepth\)/);
-  assert.doesNotMatch(source, /Resort base not reported/);
+  assert.doesNotMatch(source, /No current base depth is available here/);
 });

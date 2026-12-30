@@ -24,20 +24,35 @@ let getResortBySlug: typeof GetResortBySlug;
 let getPowderProbabilities: typeof GetPowderProbabilities;
 let withFetchTimeout: typeof WithFetchTimeout;
 
+const TEST_SUPABASE_URL = "http://localhost:54321";
+const TEST_DEPLOYMENT_ID = "dpl-test-resort-list";
+
 before(async () => {
-  process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://localhost:54321";
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
+  const overrides = {
+    NEXT_PUBLIC_SUPABASE_URL: TEST_SUPABASE_URL,
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key",
+    VERCEL_DEPLOYMENT_ID: TEST_DEPLOYMENT_ID,
+  };
+  const previous = Object.keys(overrides).map((key) => [key, process.env[key]] as const);
+  Object.assign(process.env, overrides);
   // Next normally supplies this runtime global. Unit tests run outside the
   // Next server, so provide Node's equivalent before importing next/cache.
   (globalThis as typeof globalThis & { AsyncLocalStorage?: typeof AsyncLocalStorage }).AsyncLocalStorage ??= AsyncLocalStorage;
-  ({
-    supabase,
-    getAllResorts,
-    getLatestSnowpackDays,
-    getResortBySlug,
-    getPowderProbabilities,
-    withFetchTimeout,
-  } = await import("./supabase"));
+  try {
+    ({
+      supabase,
+      getAllResorts,
+      getLatestSnowpackDays,
+      getResortBySlug,
+      getPowderProbabilities,
+      withFetchTimeout,
+    } = await import("./supabase"));
+  } finally {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });
 
 // ─────────────────────────────────────────────────────────────
@@ -238,6 +253,9 @@ class FakeIncrementalCache {
   get onlyEntry() {
     return this.entries.values().next().value as { value: CachedFetchValue; expiresAt: number } | undefined;
   }
+  get onlyKey() {
+    return this.entries.keys().next().value as string | undefined;
+  }
 }
 
 type GlobalWithIncrementalCache = typeof globalThis & { __incrementalCache?: unknown };
@@ -272,7 +290,7 @@ function successfulCatalog(): Record<CatalogTable, Result> {
   };
 }
 
-test("getAllResorts coalesces concurrent cold loads and reuses the one-hour catalog cache", async () => {
+test("getAllResorts coalesces concurrent cold loads and reuses the 15-minute deployment-scoped cache", async () => {
   const incrementalCache = new FakeIncrementalCache();
   const rows = successfulCatalog();
   const queryCounts: Record<CatalogTable, number> = { resorts: 0, latest_snow_reports: 0, cams: 0 };
@@ -292,7 +310,11 @@ test("getAllResorts coalesces concurrent cold loads and reuses the one-hour cata
       // A later route request reads the shared result without hitting PostgREST.
       const cached = await getAllResorts();
       assert.deepStrictEqual(cached, first);
-      assert.strictEqual(incrementalCache.onlyEntry?.value.revalidate, 3600);
+      assert.strictEqual(incrementalCache.onlyEntry?.value.revalidate, 900);
+      const cacheKey = incrementalCache.onlyKey;
+      assert.ok(cacheKey?.includes("peakcam:get-all-resorts:v7"), "resort list cache key must use v7");
+      assert.ok(cacheKey?.includes(TEST_DEPLOYMENT_ID), "resort list cache key must include deployment identity");
+      assert.ok(cacheKey?.includes(TEST_SUPABASE_URL), "resort list cache key must include Supabase URL");
     }, {
       delayMs: 10,
       onQuery: (table) => { queryCounts[table] += 1; },
@@ -300,6 +322,49 @@ test("getAllResorts coalesces concurrent cold loads and reuses the one-hour cata
   });
 
   assert.deepStrictEqual(queryCounts, { resorts: 1, latest_snow_reports: 1, cams: 1 });
+});
+
+test("getAllResorts returns fresh official_depth after a cached fallback expires", async () => {
+  const incrementalCache = new FakeIncrementalCache();
+  const rows = successfulCatalog();
+  const officialDepth = {
+    minIn: 18,
+    maxIn: 30,
+    observedAt: "2026-12-29T12:15:00Z",
+    label: "Reported base depth",
+    url: "https://example-resort.com/snow",
+  };
+  rows.latest_snow_reports = {
+    data: [{ resort_id: "r1", source: "open_meteo", base_depth: 32, official_depth: null, updated_at: "2026-12-29T12:00:00Z" }],
+    error: null,
+  };
+  const queryCounts: Record<CatalogTable, number> = { resorts: 0, latest_snow_reports: 0, cams: 0 };
+
+  await withIncrementalCache(incrementalCache, async () => {
+    await withFakeFrom(rows, async () => {
+      const fallback = await getAllResorts();
+      assert.strictEqual(fallback[0]?.snow_report?.base_depth, 32);
+      assert.strictEqual(fallback[0]?.snow_report?.official_depth, null);
+      assert.strictEqual(incrementalCache.onlyEntry?.value.revalidate, 900);
+
+      rows.latest_snow_reports = {
+        data: [{ resort_id: "r1", source: "open_meteo", base_depth: 32, official_depth: officialDepth, updated_at: "2026-12-29T12:16:00Z" }],
+        error: null,
+      };
+      const cached = await getAllResorts();
+      assert.strictEqual(cached[0]?.snow_report?.official_depth, null);
+      assert.strictEqual(queryCounts.latest_snow_reports, 1);
+
+      incrementalCache.expireAll();
+      const refreshed = await getAllResorts();
+      assert.strictEqual(refreshed[0]?.snow_report?.base_depth, 32);
+      assert.deepStrictEqual(refreshed[0]?.snow_report?.official_depth, officialDepth);
+      assert.strictEqual(queryCounts.latest_snow_reports, 2);
+      assert.strictEqual(incrementalCache.onlyEntry?.value.revalidate, 900);
+    }, {
+      onQuery: (table) => { queryCounts[table] += 1; },
+    });
+  });
 });
 
 test("getAllResorts refreshes a successful expired entry", async () => {

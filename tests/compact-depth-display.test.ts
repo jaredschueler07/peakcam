@@ -208,14 +208,14 @@ test("SummitResortCard labels base depth per origin, preserves station zero, and
   assert.ok(model.includes(`title="${MODEL_ESTIMATE_TITLE}"`));
 
   const modelZero = renderCard(snow("open_meteo", 0));
-  assert.match(visibleText(modelZero), /— Base 2″ 24H/);
+  assert.match(visibleText(modelZero), /— Base \(depth unavailable\) 2″ 24H/);
   assert.doesNotMatch(visibleText(modelZero), /0″ Base|0″ Est/);
 
   const manual = renderCard(snow("manual", 18));
   assert.match(visibleText(manual), /18″ Base \(resort-reported base depth\)/);
 
   const missing = renderCard(null);
-  assert.match(visibleText(missing), /— Base — 24H/);
+  assert.match(visibleText(missing), /— Base \(depth unavailable\) — 24H/);
 
   const source = code("components/browse/SummitResortCard.tsx");
   assert.doesNotMatch(source, /snow\?\.base_depth\s*\?\?\s*0/);
@@ -237,7 +237,7 @@ test("FeaturedRow labels base depth per origin and suppresses modeled zero", (t)
   const text = visibleText(html);
   assert.match(text, /Alta .* 0″ Station \(SNOTEL station snow depth\)/);
   assert.match(text, /Modelpos .* 42″ Est\. \(weather-model estimate\)/);
-  assert.match(text, /Modelzero .* — Base 2″ 24h/);
+  assert.match(text, /Modelzero .* — Base \(depth unavailable\) 2″ 24h/);
   assert.doesNotMatch(text, /Modelzero .* 0″/);
 });
 
@@ -272,14 +272,14 @@ test("MapPopupCard and MapBottomSheet label origin, preserve station zero, and h
     assert.ok(model.includes(`title="${MODEL_ESTIMATE_TITLE}"`));
 
     const modelZero = render(snow("open_meteo", 0));
-    assert.match(visibleText(modelZero), /— Base 2″ 24h/);
+    assert.match(visibleText(modelZero), /— Base \(depth unavailable\) 2″ 24h/);
     assert.doesNotMatch(visibleText(modelZero), /0″ Base|0″ Est/);
 
     const manual = render(snow("manual", 22));
     assert.match(visibleText(manual), /22″ Base \(resort-reported base depth\)/);
 
     const missing = render(null);
-    assert.match(visibleText(missing), /— Base — 24h/);
+    assert.match(visibleText(missing), /— Base \(depth unavailable\) — 24h/);
   }
 });
 
@@ -347,7 +347,7 @@ test("HubResortTable labels base depth per origin, preserves station zero, and h
   assert.doesNotMatch(text, /Modelzero .* Est\. 2″/);
   // Unnormalized modeled zero should not show a conditions rating built from 0″.
   const modelZeroRow = html.match(/<tr[^>]*>[\s\S]*?Modelzero[\s\S]*?<\/tr>/)?.[0] ?? "";
-  assert.match(modelZeroRow, /aria-label="No reading"/);
+  assert.match(modelZeroRow, /aria-label="No current base depth is available\. The slopes may still have snow\."/);
   assert.match(modelZeroRow, /aria-label="No conditions rating yet"/);
 });
 
@@ -422,10 +422,10 @@ test("DashboardWidget labels base depth per origin, preserves station zero, and 
   assert.match(visibleText(renderWidget(snow("snotel", 40))), /40″ Station \(SNOTEL station snow depth\)/);
   assert.match(visibleText(renderWidget(snow("snotel", 0))), /0″ Station \(SNOTEL station snow depth\)/);
   assert.match(visibleText(renderWidget(snow("open_meteo", 32))), /32″ Est\. \(weather-model estimate\)/);
-  assert.match(visibleText(renderWidget(snow("open_meteo", 0))), /— Base 2″ 24h/);
+  assert.match(visibleText(renderWidget(snow("open_meteo", 0))), /— Base \(depth unavailable\) 2″ 24h/);
   assert.doesNotMatch(visibleText(renderWidget(snow("open_meteo", 0))), /0″ Base|0″ Est/);
   assert.match(visibleText(renderWidget(snow("manual", 20))), /20″ Base \(resort-reported base depth\)/);
-  assert.match(visibleText(renderWidget(null)), /— Base — 24h/);
+  assert.match(visibleText(renderWidget(null)), /— Base \(depth unavailable\) — 24h/);
 });
 
 // ── NearbyResorts ────────────────────────────────────────────────────────────
@@ -481,5 +481,5 @@ test("BrowsePage test fixture smoke: render with mixed sources", (t) => {
   );
   const text = visibleText(html);
   assert.match(text, /0″ Station \(SNOTEL station snow depth\)/);
-  assert.match(text, /— Base 2″ 24H/);
+  assert.match(text, /— Base \(depth unavailable\) 2″ 24H/);
 });
