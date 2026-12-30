@@ -45,7 +45,13 @@ const RESTORED = [
   ["el-colorado", "Parador Pista", "FWidaf7LWPY", "r3vGVM_gW64"],
   ["volcan-osorno", "Camara VO - Cono VO", "ZnY8VXENFDc", "2uBn7TRSYjI"],
   ["volcan-osorno", "Camara VO - Zona Boleterias", "2bammq8s89w", "BhJ-RasFPTM"],
-  ["magic-mountain", "Magic Mountain Live Webcam", "1oIZzUYaA8I", "BO4v8sDQPRs"],
+  // Dec 30: checked in PeakCam's frame. Both previous Magic streams had ended.
+  ["magic-mountain", "Magic Mountain Live Webcam", "LQ6IEltIlL0", "1oIZzUYaA8I"],
+  ["china-peak", "Summit", "nSiMsuiK6iA", "QDGBc2xzH1w"],
+  ["china-peak", "Mid-Mountain", "Qby0EENvksg", "Tu2d8gii-tE"],
+  ["china-peak", "Top of Chair 7", "NYodI9Tyqi8", "XY57S1_Dpb0"],
+  ["china-peak", "Buckhorn Deck", "8NT8Aoiv0sw", "MXYJ3MO_u1g"],
+  ["china-peak", "Boathouse", "h08WRcXaVns", "MPhvhpaC2oY"],
 ];
 
 test("the restored rows carry their verified stream ids and are active", () => {
@@ -59,6 +65,26 @@ test("the restored rows carry their verified stream ids and are active", () => {
     assert.ok(!cams.some((c) => c.resort_slug === slug && (c.youtube_id === oldId || c.embed_url.includes(oldId))),
       `${slug}/${name} should no longer reference the ended ${oldId}`);
   }
+});
+
+test("China Peak keeps one active player per view and its duplicate base stream off", () => {
+  const rows = cams.filter(c => c.resort_slug === "china-peak");
+  const active = rows.filter(c => c.is_active === "true");
+  assert.equal(active.length, 7);
+  assert.equal(active.filter(c => c.embed_type === "youtube").length, 5);
+  assert.deepEqual(active.filter(c => c.embed_type === "iframe").map(c => [c.name, c.embed_url]), [
+    ["Basecam", "https://g1.ipcamlive.com/player/player.php?alias=633360d9d6c1c"],
+    ["Landing Cam", "https://g1.ipcamlive.com/player/player.php?alias=672266c33e268"],
+  ]);
+  assert.equal(active.filter(c => c.kind === "base").length, 1);
+  const spare = rows.find(c => c.name === "Base Cam" && c.embed_type === "youtube");
+  assert.equal(spare?.youtube_id, "Znnb8l3fHdI");
+  assert.equal(spare?.is_active, "false");
+  assert.ok(!rows.some(c => c.youtube_id === "uGABP9cNvMk"));
+});
+
+test("Magic Mountain retired streams stay out of the catalog", () => {
+  assert.ok(!cams.some(c => c.resort_slug === "magic-mountain" && ["BO4v8sDQPRs", "G1cdYtmHh-g"].includes(c.youtube_id)));
 });
 
 test("offline Donner cams stay inactive", () => {
