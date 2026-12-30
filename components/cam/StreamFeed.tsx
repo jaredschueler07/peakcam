@@ -34,7 +34,9 @@ export function StreamFeed({ id, url, name, resortUrl, onLoad }: { id: string; u
   const retry = () => { setManualRetry(true); setTrouble(false); setState("checking"); setCheckedAt(null); setAttempt(value => value + 1); };
   // An explicit retry may try playback even while an earlier cached probe says down.
   const failed = trouble || (state === "unavailable" && !manualRetry);
-  return <>
+  // Retrying lets the visitor see the frame. It does not prove recovery.
+  const suppressDailyCheck = failed || (manualRetry && state !== "available");
+  return <div className="contents" data-stream-trouble={suppressDailyCheck || undefined}>
     {!failed && <CameraFrame key={attempt} src={url} title={name} onLoad={onLoad} onError={() => setTrouble(true)} className="absolute inset-0 w-full h-full border-0" />}
     {failed ? <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-ink px-4 py-8 text-center text-cream-50" role="status">
       <p className="text-base font-bold">{state === "unavailable" ? "Camera unavailable" : "Camera not playing?"}</p>
@@ -47,5 +49,5 @@ export function StreamFeed({ id, url, name, resortUrl, onLoad }: { id: string; u
     </div> : <div className="absolute bottom-2 left-2 z-10 max-w-[calc(100%-4rem)]">
       <button type="button" onClick={() => setTrouble(true)} className="min-h-11 rounded-full border border-cream-50/70 bg-ink/90 px-3 text-xs font-bold text-cream-50">Camera not playing?</button>
     </div>}
-  </>;
+  </div>;
 }

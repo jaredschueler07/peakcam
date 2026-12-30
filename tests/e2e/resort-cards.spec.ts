@@ -1,5 +1,33 @@
 import { expect, test } from "@playwright/test";
 
+test("a failed stream check hides just that tile's older health line until a successful retry", async ({ page }) => {
+  let state = "unavailable";
+  await page.route("https://player.brownrice.com/**", route => route.fulfill({ contentType: "text/html", body: "<p>Fixture player</p>" }));
+  await page.route("**/api/cams/*/status", route => route.fulfill({ json: { state, checkedAt: new Date().toISOString() } }));
+  await page.goto("/resorts/white-pass/webcams");
+  const tiles = page.locator('ol[aria-label="Webcams"] > li');
+  const tile = tiles.filter({ hasText: "High Camp" });
+  const other = tiles.filter({ hasText: "Snow Stake" });
+  const health = /^(Live|Failed last check|Not yet checked)$/i;
+  await expect(tile.getByText(health)).toBeVisible();
+  await tile.getByRole("button", { name: /Tap to (load|try)/ }).click();
+  await expect(tile.getByText("Camera unavailable")).toBeVisible();
+  const report = await tile.getByRole("button", { name: /Report .* broken/ }).boundingBox();
+  const message = await tile.getByText("Camera unavailable").boundingBox();
+  expect(report && message && report.y + report.height <= message.y).toBe(true);
+  await expect(tile.getByText(health)).toBeHidden();
+  await expect(other.getByText(health)).toBeVisible();
+  const retry = tile.getByRole("button", { name: "Retry camera" });
+  await Promise.all([page.waitForResponse("**/api/cams/*/status"), retry.click()]);
+  await expect(tile.locator("iframe")).toBeVisible();
+  await expect(tile.getByText(health)).toBeHidden();
+  await tile.getByRole("button", { name: "Camera not playing?" }).click();
+  state = "available";
+  await retry.click();
+  await expect(tile.locator("iframe")).toBeVisible();
+  await expect(tile.getByText(health)).toBeVisible();
+});
+
 test("camera quick view loads on demand, switches one feed, and restores focus and scroll", async ({ page }) => {
   await page.goto("/");
   const card = page.locator('[data-resort-slug="vail"]');

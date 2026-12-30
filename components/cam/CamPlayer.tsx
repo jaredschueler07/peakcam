@@ -203,7 +203,7 @@ export function CamPlayer({
 
   // YouTube + iframe — click-to-play
   return (
-    <div className="relative aspect-video bg-cream-50 rounded-xl overflow-hidden border border-ink/20 group">
+    <div className="pc-stream-tile relative aspect-video bg-cream-50 rounded-xl overflow-hidden border border-ink/20 group">
       <CamReportButton cam={cam} resortName={resortName} />
       {/* Placeholder until user clicks */}
       {!loaded && (

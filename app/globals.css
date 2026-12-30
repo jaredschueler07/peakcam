@@ -220,6 +220,16 @@ body {
 .animate-livePulse { animation: livePulse 2s   infinite; }
 .animate-blink     { animation: blink     1.5s ease infinite; }
 
+/* Let a failed player grow to fit its controls. The report, save and
+   fullscreen buttons still occupy the top and bottom corners of the tile. */
+.pc-stream-tile:has([data-stream-trouble] > [role="status"]) {
+  aspect-ratio: auto;
+}
+.pc-stream-tile [data-stream-trouble] > [role="status"] {
+  position: relative;
+  padding-block: 4rem;
+}
+
 /* ── MapLibre popup overrides (cream paper) ── */
 .peakcam-maplibre-popup .maplibregl-popup-content {
   background: var(--pc-cream-50) !important;
