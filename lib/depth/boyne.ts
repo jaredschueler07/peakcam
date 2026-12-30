@@ -39,15 +39,28 @@ const parseRange = (v: unknown): [number, number] | null => {
   return Number.isFinite(min) && Number.isFinite(max) ? [min, max] : null;
 };
 
+function hasOpenTrails(counts: unknown): boolean {
+  if (!isRec(counts)) return false;
+  const { numTrailsOpen: open, numTrailsTotal: total } = counts;
+  return typeof open === "number" && typeof total === "number" &&
+    Number.isSafeInteger(open) && Number.isSafeInteger(total) && open > 0 && open <= total;
+}
+
 export function parseBoyne(body: string, cfg: BoyneConfig): ParsedDepth | null {
   if (typeof body !== "string" || !body || body.length > MAX_BODY) return null;
   let data: unknown;
   try { data = JSON.parse(body); } catch { return null; }
   if (!isRec(data) || data.name !== cfg.resortName || data.units !== (cfg.units ?? "USC")) return null;
   const status = isRec(data.operations) ? data.operations.resortStatus : undefined;
-  if (status != null && (typeof status !== "string" || !/^open\b/i.test(status.trim()))) return null;
-  const observedAt = parseUtcIso(data.updated);
   const cc = data.currentConditions;
+  // Brighton sometimes leaves status blank before the lifts start. Require
+  // open winter trails in that same report. This never sets operating status.
+  if (status != null && typeof status !== "string") return null;
+  const normalized = status?.trim();
+  if (normalized === "") {
+    if (cfg.slug !== "brighton" || !isRec(cc) || !hasOpenTrails(cc.resortwide)) return null;
+  } else if (normalized != null && !/^open\b/i.test(normalized)) return null;
+  const observedAt = parseUtcIso(data.updated);
   const locs = isRec(cc) && isRec(cc.resortLocations) ? cc.resortLocations.location : null;
   if (!observedAt || !Array.isArray(locs)) return null;
   const matches = locs.filter((x): x is Rec => isRec(x) && x.name === cfg.location);

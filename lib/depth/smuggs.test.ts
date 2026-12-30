@@ -34,6 +34,45 @@ test("accepts valid timestamps, blank natural variants, and inch depth formats",
   }
 });
 
+const dualReport = BODY
+  .replace("12/29/2026 5:37 pm", "12/30/2026 9:59 am")
+  .replace("<h2>Snow Totals", "<p>9 out of 78 open Trails Open</p><p>3 out of 8 open Lifts Open</p><h2>Snow Totals")
+  .replace("&#8220;", "8 to 14&#8243;")
+  .replace("10 to 24&#8243;", "16 to 32&#8243;");
+
+test("Smuggs keeps the labelled man-made range when alpine trails have both kinds of snow", () => {
+  const expected = { minIn: 16, maxIn: 32, observedAt: "2026-12-30T14:59:00.000Z", label: "Man-made snow only" };
+  assert.deepEqual(parse(dualReport), expected);
+  assert.deepEqual(parse(dualReport.replace("8 to 14&#8243;", "6 to 20 inches")), expected);
+  assert.deepEqual(parse(dualReport.replace("16 to 32&#8243;", "17–30&#8243;")), { ...expected, minIn: 17, maxIn: 30 });
+  assert.deepEqual(parse(dualReport.replaceAll("Depth: ", "Depth:")), expected);
+  assert.deepEqual(parse(BODY.replace("Depth: 10", "Depth:10")), parse(BODY));
+});
+
+test("Smuggs rejects a malformed second measure, closed terrain and ambiguous labels", () => {
+  for (const raw of ["14 to 8&#8243;", "0 to 14&#8243;", "8 to 601&#8243;", "8 to 14", "8 to 14 cm", "8 to 14&#8243; / 18&#8243;", "8&#8243; to 14 in.", "trace"]) {
+    assert.equal(parse(dualReport.replace("8 to 14&#8243;", raw)), null, raw);
+  }
+  for (const bad of [
+    dualReport.replace("9 out of 78", "0 out of 78"), dualReport.replace("9 out of 78", "79 out of 78"),
+    dualReport.replace("9 out of 78", "-9 out of 78"), dualReport.replace("9 out of 78", "1.9 out of 78"),
+    dualReport.replace("9 out of 78", "9 out of 0"), dualReport.replace("9 out of 78", "9 out of 78.5"),
+    dualReport.replace("9 out of 78", "Closed 9 out of 78"),
+    dualReport.replace("Trails Open", "Trails Open 3 out of 78 open Trails Open"),
+    dualReport.replace("Natural Snow Depth:", "New Snowfall:"),
+    dualReport.replace("Man-Made Snow Depth:", "Natural Snow Depth:"),
+    dualReport.replace("16 to 32&#8243;", ""), dualReport.replace("16 to 32&#8243;", "16 to 32 cm"),
+    dualReport.replace("16 to 32&#8243;", "16 to 32&#8243; Man-Made Snow Depth: 12 to 20&#8243;"),
+  ]) assert.equal(parse(bad), null, bad);
+});
+
+test("Smuggs does not publish a man-made range beside a contradictory trail summary", () => {
+  const blank = dualReport.replace("8 to 14&#8243;", "&#8220;");
+  assert.deepEqual(parse(blank), parse(dualReport));
+  assert.equal(parse(blank.replace("9 out of 78", "0 out of 78")), null);
+  assert.equal(parse(blank.replace("Trails Open", "Trails Open 0 out of 78 open Trails Open")), null);
+});
+
 test("rejects wrong head identity and missing timestamp (never uses article meta)", () => {
   assert.equal(parse(BODY, HEAD.replace(TITLE, "Wrong Title")), null);
   assert.equal(parse(BODY, HEAD.replace("\u2019", "'")), null);

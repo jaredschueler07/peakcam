@@ -73,6 +73,41 @@ test("parses ReportPal ranges and Big Sky snow stakes without generic fallback",
   assert.equal(bySlug.get("big-sky")!.parse(feed("Big Sky", [loc("Big Sky Resort", "35", "35", "35")])), null);
 });
 
+test("Brighton's blank status can accompany a dated, consistent base with open ski trails", () => {
+  const src = bySlug.get("brighton")!;
+  const updated = "2026-12-30T14:00:00Z";
+  const resortwide = { numTrailsOpen: 70, numTrailsTotal: 76, numLiftsOpen: 0 };
+  const base = loc("Brighton", "44", "44", "44");
+  const report = (resortStatus: unknown, counts: unknown = resortwide, locations = [base], time = updated) =>
+    feed("Brighton", [], {
+      updated: time, operations: { resortStatus },
+      currentConditions: { resortwide: counts, resortLocations: { location: locations } },
+    });
+  const expected = { minIn: 44, maxIn: 44, observedAt: updated, label: "Base" };
+  for (const blank of ["", "  "]) assert.deepEqual(src.parse(report(blank)), expected);
+  assert.deepEqual(src.parse(feed("Brighton", [base], { operations: {}, updated })), expected);
+  const official_depth = { ...src.parse(report(""))!, url: src.url };
+  assert.equal(freshOfficialDepth({ official_depth }, new Date("2027-01-01T02:00:01Z")), null);
+  assert.equal(freshOfficialDepth({ official_depth }, new Date("2026-12-30T13:44:59Z")), null);
+
+  for (const status of [" CLOSED ", "Not Open", "On Hold", "Unknown", 0, false, {}]) {
+    assert.equal(src.parse(report(status)), null, String(status));
+  }
+  for (const counts of [null, {}, { numTrailsOpen: 1 }, ...[0, -1, 77, "70", 1.5].map(numTrailsOpen => ({ ...resortwide, numTrailsOpen }))]) {
+    assert.equal(src.parse(report("", counts)), null, JSON.stringify(counts));
+  }
+  for (const rows of [
+    [base, base], [loc("Brighton", "44", "40", "44")], [loc("Brighton", "44", "44", "")],
+    [loc("Brighton", "44", "44", "44", { baseLabel: "Season Total" })],
+    [loc("Brighton", "44", "44", "44", { snowUpdated: "2026-12-28T12:00:00Z" })],
+  ]) assert.equal(src.parse(report("", resortwide, rows)), null);
+  assert.equal(src.parse(report("", resortwide, [base], "2026-12-30T14:00:00")), null);
+  assert.equal(bySlug.get("loon")!.parse(feed("Loon Mountain", [], {
+    operations: { resortStatus: "" },
+    currentConditions: { resortwide, resortLocations: { location: [loc("Mountain", "44", "44", "44")] } },
+  })), null);
+});
+
 test("every Boyne parsed sample passes freshOfficialDepth at report time", () => {
   const samples: Array<[string, string]> = [
     ["loon", feed("Loon Mountain", [loc("Mountain", "12 - 24", "12", "24")])],

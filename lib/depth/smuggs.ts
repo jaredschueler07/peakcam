@@ -1,15 +1,16 @@
-import { localReportTime, reportText } from "./parse";
+import { localReportTime, parseRange, reportText } from "./parse";
 import { only, reportBody } from "./report-body";
 import type { DepthSource, ParsedDepth } from "./types";
 
 const URL = "https://www.smuggs.com/conditions/winter-report/";
 const TITLE = "No Bull Snow Report | Smugglers\u2019 Notch Resort Vermont";
-const UNIT = `(?:inches|inch|in\\.?|["″])`;
 const UPDATED_RE = /^Report Last Updated:\s*(\d{2})\/(\d{2})\/(\d{4})\s+(\d{1,2}):(\d{2})\s+(am|pm)(?![\w/:+.-])(?! (?:UTC|GMT|CET|CEST|[ECMPHA][SD]T|AK[SD]T|Z(?=$| )|[+-]\d|\d))/i;
-const DEPTH_RE = new RegExp(
-  `^Natural Snow Depth:\\s*["“”″ ]*Man-Made Snow Depth:\\s*(\\d+)(?:\\s*(${UNIT}))?(?:\\s+to\\s+|\\s*[-–]\\s*)(\\d+)\\s*(${UNIT})$`,
-  "i",
-);
+
+function inchRange(value: string) {
+  if (!/(?:inches|inch|in\.?|["″])$/i.test(value)) return null;
+  const range = parseRange(value.replace(/ to /i, "-"));
+  return range && range.maxIn <= 600 ? range : null;
+}
 
 function parse(body: string): ParsedDepth | null {
   const html = reportBody(body, URL, TITLE);
@@ -25,7 +26,7 @@ function parse(body: string): ParsedDepth | null {
   if (!(updated.index < status.index && status.index < depths.index && depths.index < surfaces.index && surfaces.index < full.index)) return null;
   const alpineStart = status.index + status[0].length;
   const alpine = text.slice(alpineStart, full.index);
-  if (/\bNordic\b/i.test(alpine)) return null;
+  if (/\b(?:Nordic|Closed)\b/i.test(alpine)) return null;
   const totals = only(alpine, /\bSnow Totals\b/gi);
   if (!totals || alpineStart + totals.index + totals[0].length > depths.index) return null;
   const stamp = UPDATED_RE.exec(text.slice(updated.index, status.index));
@@ -40,14 +41,22 @@ function parse(body: string): ParsedDepth | null {
   // Never merge them or promote a snowfall total to a depth.
   const section = text.slice(depths.index + depths[0].length, surfaces.index).trim();
   if (section.length > 140) return null;
-  const range = DEPTH_RE.exec(section);
-  if (!range) return null;
-  const [, rawMin, u1, rawMax, u2] = range;
-  if (u1 && /^["″]$/.test(u1) !== /^["″]$/.test(u2)) return null;
-  const minIn = Number(rawMin);
-  const maxIn = Number(rawMax);
-  if (!Number.isSafeInteger(minIn) || !Number.isSafeInteger(maxIn) || minIn < 1 || maxIn < minIn || maxIn > 600) return null;
-  return { minIn, maxIn, observedAt, label: "Man-made snow only" };
+  const fields = /^Natural Snow Depth:(.*?) Man-Made Snow Depth: ?(.+)$/i.exec(section);
+  if (!fields) return null;
+  const natural = fields[1].trim();
+  const manufactured = inchRange(fields[2]);
+  if (!manufactured) return null;
+  // A second range is safe only when both measures are unambiguous and
+  // the alpine summary confirms open trails. Keep the same series and label.
+  const summary = alpine.slice(0, totals.index);
+  const hasNatural = !/^["“”″ ]*$/.test(natural);
+  if (hasNatural && !inchRange(natural)) return null;
+  if (hasNatural || /\bTrails Open\b/i.test(summary)) {
+    if (!only(summary, /\bTrails Open\b/gi)) return null;
+    const trails = /(?:^| )(\d{1,3}) out of (\d{1,3}) open Trails Open\b/i.exec(summary);
+    if (!trails || +trails[1] < 1 || +trails[1] > +trails[2]) return null;
+  }
+  return { ...manufactured, observedAt, label: "Man-made snow only" };
 }
 
 export const smuggsSource: DepthSource = { slug: "smugglers-notch", url: URL, parse };

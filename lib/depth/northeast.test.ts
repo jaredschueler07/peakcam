@@ -67,6 +67,20 @@ test("Wachusett requires a matching local weekday and clock close to the article
   ]) assert.equal(parse(bad), null);
 });
 
+test("Wachusett never dates Wednesday's base from the fetch or the UTC weekday of a Tuesday edit", () => {
+  const parse = source("wachusett").parse;
+  const report = wachusett.replace("2027-01-13T18:25:36", "2026-12-29T18:25:36")
+    .replace("1:30 PM", "9:50 AM").replace("5-9”", "4-6”");
+  for (const fetched of ["2026-12-30T15:30:00Z", "2027-01-06T15:30:00Z"]) {
+    assert.equal(parse(report, new Date(fetched)), null);
+  }
+  const lateTuesday = report.replace("2026-12-29T18:25:36", "2026-12-30T02:50:00").replace("9:50 AM", "9:50 PM");
+  assert.equal(parse(lateTuesday, new Date("2026-12-31T02:55:00Z")), null);
+  assert.deepEqual(parse(report.replace("2026-12-29T18:25:36", "2026-12-30T14:50:00")), {
+    minIn: 4, maxIn: 6, observedAt: "2026-12-30T14:50:00.000Z", label: "Base",
+  });
+});
+
 test("HoliMont preserves the average designation and anchors its dated report to local midnight", () => {
   const parse = source("holimont").parse;
   assert.deepEqual(parse(holimont), { minIn: 6, maxIn: 12, observedAt: "2027-01-13T05:00:00.000Z", label: "Average base (date only)" });
