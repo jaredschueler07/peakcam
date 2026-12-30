@@ -1,4 +1,5 @@
 import type { Cam } from "./types";
+import { wetMetPlayer } from "./cam-url";
 
 // The official players below reject third-party framing even when the
 // playlist is healthy. Keep the original cam IDs for favorites and reports.
@@ -23,10 +24,29 @@ const sites = new Map<string, { page: string; cameras: Map<string, [string, stri
   ]) }],
 ]);
 
+// Gunstock's desktop and mobile players both associate 03 with the lodge
+// and 02 with the tubing hill. Scope captions to the two legacy widgets.
+const gunstockLabels = new Map<string, string>([
+  ["https://api.wetmet.net/widgets/stream/frame.php?ruc=196-03-01", "Historic Lodge (trails, summit, Ramrod and Panorama lifts)"],
+  ["https://api.wetmet.net/widgets/stream/frame.php?ruc=196-02-01", "Base Area (tubing hill and Penny Lift)"],
+]);
+
 /** Resolve the public player at read time. Never change camera records or reuse
  * the embed health check as evidence that the external page is playing. */
 export function resortPlayback<T extends { slug: string; cams: Cam[]; cam_page_url?: string | null }>(resort: T): T {
   const site = sites.get(resort.slug);
+  if (resort.slug === "gunstock" || resort.slug === "silver-mountain") {
+    let updated = false;
+    const cams = resort.cams.map((cam): Cam => {
+      if (cam.embed_type !== "iframe" || !cam.embed_url) return cam;
+      const url = wetMetPlayer(cam.embed_url);
+      if (!url) return cam;
+      const name = resort.slug === "gunstock" ? gunstockLabels.get(cam.embed_url) ?? cam.name : cam.name;
+      updated = true;
+      return { ...cam, name, embed_url: url, last_checked_at: null, last_probe_ok: null, consecutive_failures: 0 };
+    });
+    return updated ? { ...resort, cams } : resort;
+  }
   if (!site) return resort;
   let changed = false;
   let retired: Cam | undefined;

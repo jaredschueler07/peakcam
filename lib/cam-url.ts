@@ -8,6 +8,32 @@ const CAMSTREAMER_EMBED_URL_RE = /^https:\/\/camstreamer\.com\/embed\/[A-Za-z0-9
 const BROWNRICE_EMBED_URL_RE = /^https:\/\/(?:player|live[1-4])\.brownrice\.com\/embed\/[A-Za-z0-9_-]{1,80}$/;
 // Wolf Creek uses a literal &em=1 in the path of the Base iframe on https://wolfcreekski.com/webcams/.
 const WOLF_CREEK_BASE_EMBED_URL = "https://live2.brownrice.com/embed/wolfcreektreasure&em=1";
+// Legacy WetMet widget URLs omit player settings and serve generic recorded clips.
+const WETMET_PLAYER_FRAMES = new Map<string, string>([
+  [
+    "https://api.wetmet.net/widgets/stream/frame.php?ruc=196-03-01",
+    "https://api.wetmet.net/client-content/PlayerFrame.php?CAMERA=196-03-01&CFVER=CB&WIDTH=640&HEIGHT=480",
+  ],
+  [
+    "https://api.wetmet.net/widgets/stream/frame.php?ruc=196-02-01",
+    "https://api.wetmet.net/client-content/PlayerFrame.php?CAMERA=196-02-01&CFVER=CB&WIDTH=640&HEIGHT=480",
+  ],
+  [
+    "https://api.wetmet.net/widgets/stream/frame.php?ruc=196-01-01",
+    "https://api.wetmet.net/client-content/PlayerFrame.php?CAMERA=196-01-01&CFVER=WM&WIDTH=640&HEIGHT=480",
+  ],
+  [
+    "https://api.wetmet.net/widgets/stream/frame.php?ruc=162-04-01",
+    "https://api.wetmet.net/client-content/PlayerFrame.php?CAMERA=162-04-01&CFVER=WM&WIDTH=100%&HEIGHT=100%",
+  ],
+]);
+
+/** The short ruc widget can play a recording. Keep the same camera and use
+ * the operator's exact version and dimensions. Never expand unknown widgets. */
+export function wetMetPlayer(raw: string): string | null {
+  const frame = WETMET_PLAYER_FRAMES.get(raw);
+  return frame && cameraOrigins.includes(new URL(frame).origin) ? frame : null;
+}
 
 /** Stable PeakCam redirect URL for a reviewed Big White rotating JPEG, else null. */
 export function bigWhiteFrameUrl(raw: string | null | undefined): string | null {
@@ -39,7 +65,8 @@ export function safeCamUrl(
 /** Explicitly reviewed HTTPS origins, including exact nonstandard ports.
  * Unknown providers are still available as ordinary external links. */
 export function cameraFrameSrc(raw: string | null | undefined): string | null {
-  const href = safeCamUrl(raw, ["https:"]);
+  const candidate = raw ? wetMetPlayer(raw) ?? raw : raw;
+  const href = safeCamUrl(candidate, ["https:"]);
   if (!href) return null;
   const url = new URL(href);
   if (!cameraOrigins.includes(url.origin)) return null;

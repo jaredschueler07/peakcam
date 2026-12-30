@@ -239,10 +239,10 @@ async function fetchAllResorts(): Promise<ResortWithData[]> {
 // single-flight above also avoids duplicate PostgREST work when several cold
 // renders overlap in one runtime.
 const fetchAllResortsSingleFlight = singleFlight(fetchAllResorts);
-// Do not serve cached point depths after switching to the operator's full base range.
+// Keep the homepage's player settings in sync with the resort routes.
 const getAllResortsCached = unstable_cache(
   () => fetchAllResortsSingleFlight(),
-  ["peakcam:get-all-resorts:v5", supabaseUrl],
+  ["peakcam:get-all-resorts:v6", supabaseUrl],
   { revalidate: RESORT_CATALOG_REVALIDATE_SECONDS, tags: ["peakcam-resort-catalog"] },
 );
 
