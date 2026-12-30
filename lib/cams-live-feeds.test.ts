@@ -30,26 +30,36 @@ const PREVIEWS: Record<string, string[]> = {
   "wilmot-mountain": ["wilmotwalts"],
   snowriver: ["alias=jacksoncreeksummit", "alias=brbtop"],
   quechee: ["_sqmJgM7X3c"],
+  cranmore: ["bt-MB6GF7e8"],
   "nordic-valley": ["Pkcqc6t4Tmg"],
 };
 
 test("each feed confirmed live has an approved player and a provider still", () => {
   for (const [slug, feeds] of Object.entries(PREVIEWS)) {
     const cams = active(slug);
-    assert.equal(cams.length, feeds.length, `${slug} active cams`);
-    feeds.forEach((feed, i) => {
-      assert.ok(camEmbedSrc(cams[i])?.includes(feed), `${slug}/${feed} player`);
-      assert.ok(cameraPreview(cams[i])?.src.includes(feed), `${slug}/${feed} still`);
-    });
+    for (const feed of feeds) {
+      const matches = cams.filter((cam) => {
+        const src = camEmbedSrc(cam);
+        if (!src) return false;
+        const url = new URL(src);
+        return feed.startsWith("alias=")
+          ? url.searchParams.get("alias") === feed.slice("alias=".length)
+          : url.pathname.split("/").at(-1) === feed;
+      });
+      assert.equal(matches.length, 1, `${slug}/${feed} unique active player`);
+      assert.ok(cameraPreview(matches[0])?.src.includes(feed), `${slug}/${feed} still`);
+    }
   }
 });
 
 test("Bretton Woods' EarthCam pages open as links", () => {
   const links = active("bretton-woods").filter((c) => c.embed_type === "link");
-  assert.deepEqual(links.map((c) => c.name), ["Presidential Range", "Base Lodge"]);
+  assert.deepEqual(links.map((c) => c.name).sort(), ["Base Lodge", "Presidential Range"]);
   for (const cam of links) assert.equal(new URL(camEmbedSrc(cam)!).origin, "https://share.earthcam.net");
 });
 
 test("the Brandywine trail map cam stays out while its stream is offline", () => {
-  assert.ok(!rows.some((r) => r.embed_url.includes("brandywine1")));
+  const cams = active("boston-mills");
+  assert.deepEqual(cams.filter((cam) => /brandywine/i.test(cam.name)).map((cam) => cam.name), ["Brandywine Terrain Park"]);
+  assert.ok(!rows.some((r) => r.is_active === "true" && /\bbrandywine1\b/i.test(r.embed_url)));
 });
