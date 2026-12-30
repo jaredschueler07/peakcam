@@ -6,8 +6,11 @@
 
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { unreadableSessionCookies } from "./lib/auth-session-cookies";
 
 export async function proxy(request: NextRequest) {
+  const damaged = await unreadableSessionCookies(process.env.NEXT_PUBLIC_SUPABASE_URL!, request.cookies.getAll());
+  for (const name of damaged) request.cookies.delete(name);
   let supabaseResponse = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -34,6 +37,9 @@ export async function proxy(request: NextRequest) {
   // Refresh session — do not remove this line
   await supabase.auth.getUser();
 
+  for (const name of damaged) {
+    if (!supabaseResponse.cookies.has(name)) supabaseResponse.cookies.delete(name);
+  }
   return supabaseResponse;
 }
 
@@ -47,8 +53,8 @@ export const config = {
   // round-trip per page hit, bots included, and refreshed nothing a server
   // used. tests/proxy-matcher.test.ts pins which paths it covers.
   //
-  // `api/v1/` and `api/mcp` stay out: the anonymous public API and MCP
-  // endpoint never read a session.
+  // Public v1, MCP and the moderated conditions feed never read a session.
+  // The deletion page and its API still need the authenticated session.
   matcher: [
     "/account/:path*",
     "/auth/:path*",
@@ -56,6 +62,6 @@ export const config = {
     "/favorites/:path*",
     "/alerts/:path*",
     "/admin/:path*",
-    "/api/((?!v1/|mcp(?:/|$)).*)",
+    "/api/((?!v1/|mcp(?:/|$)|mobile/conditions/?$).*)",
   ],
 };

@@ -205,6 +205,7 @@ test('home cards show Runs only for a resort whose report carries the count', as
   await expect(unknown.locator('> div')).toHaveCount(3);
   // The fixture uses SNOTEL. Preserve the station label through filtering.
   await expect(unknown).toContainText('Station');
+  await expect(unknown).toContainText('SNOTEL station snow depth');
   await expect(unknown).not.toContainText('Runs');
   await expect(unknown).not.toContainText('—');
   // The three cells share the row: the strip is as wide as its four-cell neighbour's.

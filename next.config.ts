@@ -64,10 +64,6 @@ const CSP_DIRECTIVES = [
   // credentials typed into /auth.
   "form-action 'self'",
 
-  // Clickjacking control; the modern equivalent of X-Frame-Options, kept in
-  // sync with the SAMEORIGIN header below.
-  "frame-ancestors 'self'",
-
   // Violation reports: `report-uri` for browsers that still POST
   // application/csp-report, `report-to` (Reporting API, declared by the
   // Reporting-Endpoints header below) for the rest. Same route either way.
@@ -84,6 +80,7 @@ const CSP_ENFORCED = [
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
+  // Keep this enforced. WebKit ignores frame-ancestors in a report-only policy.
   "frame-ancestors 'self'",
   "report-uri /api/csp-report",
   "report-to csp-endpoint",
@@ -290,6 +287,14 @@ const nextConfig: NextConfig = {
         has: [{ type: "host", value: "peakcam.vercel.app" }],
         destination: "https://www.peakcam.io/:path*",
         permanent: true,
+      },
+      // Preserve the apex redirect here once the host-wide redirect is removed.
+      // App link verification requires a direct response on each associated host.
+      {
+        source: "/:path((?!\\.well-known/(?:apple-app-site-association|assetlinks\\.json)$).*)",
+        has: [{ type: "host", value: "peakcam\\.io" }],
+        destination: "https://www.peakcam.io/:path*",
+        permanent: false,
       },
       // /connect was the setup page for the public MCP server, retired
       // 2026-11-21. Old links land on the homepage instead of a 404.

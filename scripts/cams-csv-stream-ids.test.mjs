@@ -1,7 +1,7 @@
 // Dependency-free checks on data/cams.csv stream ids (runs with plain `node --test`).
-// The Dec 15 2026 restore pins the 11 rows whose YouTube streams were rotated by
-// Mountain High, Calabogie Peaks and Arizona Snowbowl. Each new id was checked
-// against the resort's own cam page and played as an embed before it went in.
+// The Dec 15 restore pins 11 rows. Mountain High rotated three streams on Dec 17.
+// The replacement IDs below were checked against the resort's own Streams tab,
+// exact camera titles and the watch page's live and embeddable verdict on Dec 29.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -35,13 +35,13 @@ function parseCsv(text) {
 const cams = parseCsv(readFileSync(CSV, "utf-8"));
 
 const RESTORED = [
-  ["mountain-high", "Upper Chisholm", "LNYP-xJQRvE"],
-  ["mountain-high", "Borderline", "4Y52R7M_aH0"],
+  ["mountain-high", "Upper Chisholm", "kWAbXX6Spbo"],
+  ["mountain-high", "Borderline", "mHH2fvPGE6E"],
   ["mountain-high", "West Base", "wERYKNSUFAA"],
   ["mountain-high", "Playground", "JK043cFSnXA"],
   ["mountain-high", "WSC Bullwheel", "58cTDjhnqBk"],
   ["mountain-high", "Yeti's Snowplay", "xSqlQHSc6hA"],
-  ["mountain-high", "East Summit", "z52GD2J2IA0"],
+  ["mountain-high", "East Summit", "pyMunW9iHq4"],
   ["mountain-high", "North Lodge", "OicMR8by9XQ"],
   ["calabogie-peaks", "Mountain View Cam", "eERczQdXbaM"],
   ["calabogie-peaks", "Calabogie Peaks Resort Cam", "ze5KdRCa8yY"],
@@ -56,6 +56,12 @@ test("the restored rows carry their verified stream ids and are active", () => {
     assert.equal(row.embed_type, "youtube");
     assert.equal(row.embed_url, `https://www.youtube.com/embed/${id}`);
     assert.equal(row.is_active, "true", `${slug}/${name} should be active`);
+  }
+});
+
+test("Mountain High retired IDs are absent after its Dec 17 rotation", () => {
+  for (const old of ["LNYP-xJQRvE", "4Y52R7M_aH0", "z52GD2J2IA0"]) {
+    assert.equal(cams.some(c => c.youtube_id === old || c.embed_url.endsWith("/" + old)), false);
   }
 });
 

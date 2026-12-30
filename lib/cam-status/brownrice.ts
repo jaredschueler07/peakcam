@@ -26,24 +26,36 @@ export function playerScript(html: string, camera: string): string | null {
   return null;
 }
 export function streamURL(script: string, camera: string): string | null {
-  // Multiple embeds can share a page. Bind all three fields to one provider
-  // object and reject mixed or repeated assignments. Do not execute the script.
+  // Bind the playlist and legacy fields to a single provider object.
+  // Reject mixed and repeated assignments without executing the script.
   if (!/^[a-zA-Z0-9_-]{1,80}$/.test(camera)) return null;
   const fields = new Map<string, string>();
   let object: string | undefined;
-  const assignment = /\b(camera(?:_[a-f0-9]{20})?)\[['"](name|streamurl|typeid)['"]\]\s*=\s*(['"])([^'"\r\n]*)\3/g;
+  const assignment = /\b(camera(?:_[a-f0-9]{20})?)\[['"](name|streamurl|typeid|playlistUrl)['"]\]\s*=\s*(['"])([^'"\r\n]*)\3/g;
   for (const [, id, key, , value] of script.matchAll(assignment)) {
     if ((object && object !== id) || fields.has(key)) return null;
     object = id;
     fields.set(key, value);
   }
-  if (fields.get("name") !== camera) return null;
+  if (fields.has("name") && fields.get("name") !== camera) return null;
   const base = providerURL(fields.get("streamurl") ?? "", "stream");
-  if (!base || base.pathname !== "/" || base.search || base.hash) return null;
+  if (fields.has("streamurl") && (!base || base.pathname !== "/" || base.search || base.hash)) return null;
+  const published = fields.get("playlistUrl");
+  if (published !== undefined) {
+    // Only the scoped player publishes this field. Compare its exact spelling
+    // before URL normalization can discard dot segments or a default port.
+    if (!object?.startsWith("camera_") || published.length > 512) return null;
+    const url = providerURL(published, "stream");
+    if (!url || (base && base.origin !== url.origin)) return null;
+    const stem = url.origin + "/" + camera + "/" + camera;
+    const paths = [".stream/main_playlist.m3u8", ".stream_360p/playlist.m3u8", ".stream_aac/playlist.m3u8"];
+    return paths.some(path => published === stem + path) ? published : null;
+  }
+  if (!base || !fields.has("name")) return null;
   const suffix = fields.get("typeid") === "20" ? ".stream_360p/playlist.m3u8" : fields.get("typeid") === "5" ? ".stream_aac/playlist.m3u8" : ".stream/main_playlist.m3u8";
   return new URL(`/${camera}/${camera}${suffix}`, base).href;
 }
-async function boundedText(response: Response, limit: number): Promise<string> {
+export async function boundedText(response: Response, limit: number): Promise<string> {
   const reader = response.body?.getReader(); if (!reader) throw new Error("empty");
   let size = 0, text = ""; const decoder = new TextDecoder();
   try {
