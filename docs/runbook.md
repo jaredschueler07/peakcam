@@ -292,6 +292,12 @@ node --import tsx scripts/depth-sync.ts --dry-run
 node --import tsx scripts/depth-sync.ts --dry-run --only camelback,mt-bachelor
 ```
 
+### Verifying a snow or camera refresh
+
+Compare the resort, measurement label, value and observation time on the overview, snow report and public API. A new report can retain yesterday’s range. Check both the default resort list and its `?sort=name` variant, which have separate CDN entries.
+
+For an approved production refresh, first verify the stored readings. If the site is serving an older copy, invalidate the existing `peakcam-resort-catalog` tag once for the batch. This marks the tagged pages, server data and successful CDN responses for the resort list, snow report, resort detail, conditions and time-lapse endpoints for background refresh. The first request can still return the previous version. Recheck the affected URLs after revalidation and compare their actual values and observation times. A cache hit alone says nothing about accuracy.
+
 After rollout, check `scripts/operator-sync.log` and `scripts/model-sync.log` on the mini. Compare the report link, label and local time on a resort page with its `snow` object at `/api/v1/resorts/{slug}`. Check the view directly if the published page is still cached.
 
 ```sql

@@ -82,6 +82,13 @@ export function publicJson(body: unknown, init: { status?: number } & PublicApiH
   return new Response(JSON.stringify(body), { status, headers: publicApiHeaders(options) });
 }
 
+/** Share the Next Data Cache tag with the CDN copy of successful catalog reads. */
+export function publicCatalogJson(body: unknown): Response {
+  const response = publicJson(body);
+  response.headers.set("Vercel-Cache-Tag", "peakcam-resort-catalog");
+  return response;
+}
+
 /**
  * Error envelope. Errors are not cached (`no-store`) so an outage or a typo'd
  * slug never pins a 404/503 at the CDN for the ISR window; the header set is

@@ -1,5 +1,5 @@
 import { findResort, loadPublicApiCatalog, loadResortForecast, optionsFor } from "@/lib/public-api/data";
-import { publicError, publicJson, publicOptions } from "@/lib/public-api/headers";
+import { publicCatalogJson, publicError, publicJson, publicOptions } from "@/lib/public-api/headers";
 import { serializeConditions } from "@/lib/public-api/conditions";
 
 // GET /api/v1/resorts/{slug}/conditions — the conditions contract v2 (P6):
@@ -24,10 +24,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
     forecastFailed = true;
     return { runs: [] };
   });
-  return publicJson(
-    serializeConditions(resort, { ...optionsFor(catalog, resort), forecast: stored }),
-    forecastFailed ? { cacheControl: "no-store" } : {},
-  );
+  const body = serializeConditions(resort, { ...optionsFor(catalog, resort), forecast: stored });
+  return forecastFailed ? publicJson(body, { cacheControl: "no-store" }) : publicCatalogJson(body);
 }
 
 export function OPTIONS(): Response {

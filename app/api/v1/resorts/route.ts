@@ -1,5 +1,5 @@
 import { loadPublicApiCatalog } from "@/lib/public-api/data";
-import { publicError, publicJson, publicOptions } from "@/lib/public-api/headers";
+import { publicCatalogJson, publicError, publicOptions } from "@/lib/public-api/headers";
 import { serializeResortList } from "@/lib/public-api/serialize";
 
 // GET /api/v1/resorts — every active resort as a light row. ISR'd for 15
@@ -21,7 +21,7 @@ export async function GET(request: Request): Promise<Response> {
   if (sort != null && sort !== "name" && sort !== "score") return publicError(400, "invalid_sort", "sort must be `name` or `score`.");
   const catalog = await loadPublicApiCatalog();
   const body = serializeResortList(catalog.resorts, { now: catalog.now, openings: catalog.openings, operators: catalog.operatorStatus ?? null, scores: catalog.scores ?? null, sort: sort === "score" ? "score" : "name" });
-  return publicJson(body);
+  return publicCatalogJson(body);
 }
 
 export function OPTIONS(): Response {

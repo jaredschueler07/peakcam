@@ -1,5 +1,5 @@
 import { findResort, loadPublicApiCatalog, loadResortForecast, loadResortForecastScores, optionsFor } from "@/lib/public-api/data";
-import { publicError, publicJson, publicOptions } from "@/lib/public-api/headers";
+import { publicCatalogJson, publicError, publicOptions } from "@/lib/public-api/headers";
 import { serializeResort } from "@/lib/public-api/serialize";
 import { rankScores, serializeForecastSummary } from "@/lib/public-api/forecast";
 
@@ -21,7 +21,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
   // every model run live at /forecast and /forecast-accuracy.
   const [stored, scores] = await Promise.all([loadResortForecast(resort.id), loadResortForecastScores(resort.id)]);
   const doc = serializeResort(resort, optionsFor(catalog, resort));
-  return publicJson({ ...doc, forecast: serializeForecastSummary(stored), forecastScores: rankScores(scores) });
+  return publicCatalogJson({ ...doc, forecast: serializeForecastSummary(stored), forecastScores: rankScores(scores) });
 }
 
 export function OPTIONS(): Response {

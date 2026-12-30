@@ -1,5 +1,5 @@
 import { findResort, loadPublicApiCatalog, loadResortTimelapses, optionsFor } from "@/lib/public-api/data";
-import { publicError, publicJson, publicOptions } from "@/lib/public-api/headers";
+import { publicCatalogJson, publicError, publicOptions } from "@/lib/public-api/headers";
 import { serializeTimelapses } from "@/lib/public-api/serialize";
 
 // GET /api/v1/resorts/{slug}/timelapses — rendered clips per cam (24 h rolling
@@ -13,7 +13,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
   const resort = findResort(catalog, slug);
   if (!resort) return publicError(404, "resort_not_found", `No active resort with slug "${slug}". List them at /api/v1/resorts.`);
   const timelapses = await loadResortTimelapses(resort.id);
-  return publicJson(serializeTimelapses(resort, { ...optionsFor(catalog, resort), timelapses }));
+  return publicCatalogJson(serializeTimelapses(resort, { ...optionsFor(catalog, resort), timelapses }));
 }
 
 export function OPTIONS(): Response {

@@ -30,6 +30,7 @@ import {
   PUBLIC_API_ATTRIBUTION,
   PUBLIC_API_LICENSE_URL,
   publicApiHeaders,
+  publicCatalogJson,
   publicError,
   publicJson,
   publicOptions,
@@ -778,6 +779,23 @@ test("the shared header set is complete and CORS-open", () => {
   assert.equal(h.Vary, "Accept");
   assert.equal(h.Link, '<https://www.peakcam.io>; rel="author", <https://www.peakcam.io/about#terms>; rel="license"');
   assert.equal(h["Content-Type"], "application/json; charset=utf-8");
+});
+
+test("catalog JSON participates in a verified resort refresh without changing the public response", async () => {
+  const body = { resorts: [{ slug: "sugar-bowl", depth: 59 }] };
+  const tagged = publicCatalogJson(body);
+  const regular = publicJson(body);
+  const header = "Vercel-Cache-Tag";
+  assert.equal(tagged.headers.get(header), "peakcam-resort-catalog");
+  assert.equal(tagged.status, regular.status);
+  assert.deepEqual(await tagged.json(), body);
+  const rest = new Headers(tagged.headers);
+  rest.delete(header);
+  assert.deepEqual(Object.fromEntries(rest), Object.fromEntries(regular.headers));
+  for (const other of [
+    regular, publicError(404, "resort_not_found"), publicOptions(),
+    publicJson(body, { cacheControl: "no-store" }),
+  ]) assert.equal(other.headers.has(header), false);
 });
 
 test("publicJson / publicError / publicOptions / withPublicHeaders", async () => {

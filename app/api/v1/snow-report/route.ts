@@ -1,5 +1,5 @@
 import { loadPublicApiCatalog } from "@/lib/public-api/data";
-import { publicError, publicJson, publicOptions } from "@/lib/public-api/headers";
+import { publicCatalogJson, publicError, publicOptions } from "@/lib/public-api/headers";
 import { SNOW_REPORT_SORTS, type SnowReportSort } from "@/lib/public-api/schema";
 import { serializeSnowReportList } from "@/lib/public-api/score";
 
@@ -20,7 +20,7 @@ export async function GET(request: Request): Promise<Response> {
   if (state != null && (state.length === 0 || state.length > 40)) return publicError(400, "invalid_state", "state must be 1–40 characters.");
   const catalog = await loadPublicApiCatalog();
   const body = serializeSnowReportList(catalog.resorts, { sort: sortRaw, state }, { now: catalog.now, openings: catalog.openings, operators: catalog.operatorStatus ?? null, scores: catalog.scores ?? null });
-  return publicJson(body);
+  return publicCatalogJson(body);
 }
 
 export function OPTIONS(): Response {
