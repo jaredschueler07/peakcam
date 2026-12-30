@@ -8,6 +8,9 @@ const springs = "https://www.7springs.com/the-mountain/mountain-conditions/mount
 const laurel = "https://www.laurelmountainski.com/the-mountain/mountain-conditions/mountain-cams.aspx";
 const windham = "https://www.windhammountainclub.com/mountain-cam/";
 const avalanche = "https://player.brownrice.com/embed/sevenspringsavalanche";
+const puntaVideo = "https://g3.ipcamlive.com/player/player.php?alias=6a2c31a02eaf9&skin=white&autoplay=1&mute=1&disableautofullscreen=1&disablezoombutton=1&disableframecapture=1&disablestorageplayer=1&disabledownloadbutton=1&disableplaybackspeedbutton=1";
+const puntaSnapshot = "https://varitech.ar/cameras/cam001/latest.jpg";
+const novicios = "https://g3.ipcamlive.com/player/player.php?alias=pistanovicios&autoplay=1";
 const sites = new Map<string, { page: string; cameras: Map<string, [string, string?]> }>([
   ["seven-springs", { page: springs, cameras: new Map<string, [string, string?]>([
     ["https://player.brownrice.com/embed/sevensprings", ["#webcam_brownrice_1", "Stowe & Wagner Slopes"]],
@@ -21,6 +24,12 @@ const sites = new Map<string, { page: string; cameras: Map<string, [string, stri
   ]) }],
   ["windham", { page: windham, cameras: new Map<string, [string, string?]>([
     ["https://player.brownrice.com/embed/windhammountainclub/timelapse/24hr", ["", "Base Area"]],
+  ]) }],
+  ["cerro-catedral", { page: "https://catedralaltapatagonia.com/webcams/", cameras: new Map<string, [string, string?]>([
+    [puntaVideo, ["", "Punta Princesa video unavailable · Resort cameras"]],
+  ]) }],
+  ["nevados-de-chillan", { page: "https://www.nevadosdechillan.com/camaras", cameras: new Map<string, [string, string?]>([
+    [novicios, ["", "Novicios unavailable · Other resort cameras"]],
   ]) }],
 ]);
 
@@ -49,7 +58,7 @@ export function resortPlayback<T extends { slug: string; cams: Cam[]; cam_page_u
   }
   if (!site) return resort;
   let changed = false;
-  let retired: Cam | undefined;
+  let unavailable: Cam | undefined;
   const cams = resort.cams.map((cam): Cam => {
     if (cam.embed_type !== "iframe" || !cam.embed_url) return cam;
     const choice = site.cameras.get(cam.embed_url);
@@ -60,10 +69,18 @@ export function resortPlayback<T extends { slug: string; cams: Cam[]; cam_page_u
       ...cam, name: name ?? cam.name, embed_type: "link", embed_url: site.page + anchor,
       last_checked_at: null, last_probe_ok: null, consecutive_failures: 0,
     };
-    if (cam.embed_url === avalanche) retired = link;
+    if (cam.embed_url === avalanche || cam.embed_url === puntaVideo || cam.embed_url === novicios) unavailable = link;
     return link;
   });
-  // Alphabetical order would make the retired view the first tile on a phone.
-  if (retired) cams.sort((a, b) => Number(a === retired) - Number(b === retired));
+  // Keep working views first on mobile. The resort already supplies a
+  // separately identified, same-view still for Punta Princesa.
+  if (unavailable) {
+    const priority = (cam: Cam) => {
+      if (cam === unavailable) return 1;
+      if (resort.slug === "cerro-catedral" && cam.embed_type === "image" && cam.embed_url === puntaSnapshot) return -1;
+      return 0;
+    };
+    cams.sort((a, b) => priority(a) - priority(b));
+  }
   return changed ? { ...resort, cams, cam_page_url: site.page } : resort;
 }

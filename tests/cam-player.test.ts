@@ -101,6 +101,32 @@ test("the first mobile camera points to a current view ahead of the retired Aval
   assert.equal(cams[0].id, "sevenspringsavalanche");
 });
 
+test("a restricted Andes camera keeps its ID and offers the resort page after working views", () => {
+  for (const [slug, alias, page] of [
+    ["cerro-catedral", "6a2c31a02eaf9&skin=white&autoplay=1&mute=1&disableautofullscreen=1&disablezoombutton=1&disableframecapture=1&disablestorageplayer=1&disabledownloadbutton=1&disableplaybackspeedbutton=1", "https://catedralaltapatagonia.com/webcams/"],
+    ["nevados-de-chillan", "pistanovicios&autoplay=1", "https://www.nevadosdechillan.com/camaras"],
+  ]) {
+    const blocked = cam({id:"blocked", embed_type:"iframe", embed_url:"https://g3.ipcamlive.com/player/player.php?alias=" + alias, youtube_id:null});
+    const other = cam({id:"other", embed_type:"iframe", embed_url:IPCAMLIVE, youtube_id:null});
+    const still = cam({id:"still", embed_type:"image", embed_url:"https://varitech.ar/cameras/cam001/latest.jpg", youtube_id:null});
+    const inputs = slug === "cerro-catedral" ? [blocked, other, still] : [blocked, other];
+    const resolved = resortPlayback({slug, cams:inputs});
+    const link = resolved.cams.at(-1)!;
+    assert.equal(link.id, blocked.id);
+    assert.equal(link.embed_url, page);
+    assert.equal(link.embed_type, "link");
+    assert.equal(link.last_checked_at, null);
+    assert.match(render(link), /unavailable/);
+    assert.doesNotMatch(render(link), /<iframe|livePulse|Tap to load live cam/);
+    assert.equal(resolved.cams[0], slug === "cerro-catedral" ? still : other);
+    assert.equal(inputs[0], blocked);
+    assert.equal(resortPlayback(resolved), resolved);
+    const updated = {slug, cams:[{...blocked, embed_url:blocked.embed_url + "&new=1"}]};
+    assert.equal(resortPlayback(updated), updated);
+    assert.equal(resortPlayback({slug:"unrelated", cams:inputs}).cams, inputs);
+  }
+});
+
 test("operator-restricted players offer the matching public camera without claiming verified playback", () => {
   for (const [slug, key, site] of [
     ["seven-springs", "sevensprings", "www.7springs.com/the-mountain/mountain-conditions/mountain-cams.aspx#webcam_brownrice_1"],

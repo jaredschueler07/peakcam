@@ -11,6 +11,7 @@ import { pacificRangeSources } from "./pacific-ranges";
 import { operatorStations } from "./operator-stations";
 import { mountainReportSources } from "./mountain-reports";
 import { bigRockSource } from "./bigrock";
+import { antelopeSource } from "./antelope";
 import { regionalSources } from "./regional";
 import { canadianBaseSources } from "./canadian-base";
 import { canadianLodgesSources } from "./canadian-lodges";
@@ -54,6 +55,7 @@ export const depthSources: DepthSource[] = [
   ...operatorStations,
   ...mountainReportSources,
   bigRockSource,
+  antelopeSource,
   ...regionalSources,
   ...southSources,
 ];
