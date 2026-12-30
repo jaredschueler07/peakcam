@@ -405,7 +405,7 @@ export function pickResortTimelapse(cams: readonly CamTimelapses[]): { current: 
   return { current, storm };
 }
 
-function isRecentCurrentClip(clip: CamTimelapseClip | null, now: number): boolean {
+export function isRecentCurrentClip(clip: CamTimelapseClip | null, now: number): boolean {
   if (clip?.window !== "24h" || !Number.isFinite(now)) return false;
   const end = parseStrictIsoTimestamp(clip.endsAt);
   if (end == null || end > now || now - end >= WINDOW_24H_HOURS * HOUR_MS) return false;

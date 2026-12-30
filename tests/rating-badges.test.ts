@@ -20,6 +20,7 @@ import { HubResortTable } from "../components/hubs/HubResortTable";
 import { HubSummaryStrip } from "../components/hubs/HubSummaryStrip";
 import { NearbyResorts } from "../components/resort/NearbyResorts";
 import { ScoreCard } from "../components/resort/ScoreCard";
+import { NO_DEPTH_BASIS } from "../lib/score";
 import type { HubSummary } from "../lib/hubs";
 import type { NearbyResortSummary } from "../lib/geo";
 import type { ResortScoreHistoryPublic } from "../lib/public-api/schema";
@@ -340,6 +341,35 @@ test("the card always says what today's snow report rates on its own, and explai
 test("off-season, or with no conditions rating, the card prints no line about it", () => {
   assert.equal(scoreCardNote(scoreDoc("great", 78), null), null);
   assert.equal(scoreCardNote(scoreDoc("great", 78)), null);
+});
+
+function scoreComponentRows(doc: ResortScoreHistoryPublic): string[] {
+  const html = renderToStaticMarkup(createElement(ScoreCard, { doc, resortName: "Snowbird" }));
+  const list = html.match(/<ul[^>]*data-testid="score-components"[^>]*>([\s\S]*?)<\/ul>/);
+  assert.ok(list, "no component list on the card");
+  return [...list[1].matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map((m) => visibleText(m[1]));
+}
+
+test("the Snow Score card omits the dangling none source only on the missing depth note", () => {
+  const doc = scoreDoc("fair", 40);
+  doc.today!.components.depthVsNormal = { points: 0, max: 30, basis: NO_DEPTH_BASIS, source: "none" };
+  doc.today!.components.recentSnow7d = { points: 0, max: 25, basis: "no snow report", source: "none" };
+  const rows = scoreComponentRows(doc);
+  assert.equal(rows[0], `Depth vs normal 0 / 30 ${NO_DEPTH_BASIS}`);
+  assert.equal(rows[1], "New snow, 7 days 0 / 25 no snow report · none");
+
+  const unknown = scoreDoc("fair", 40);
+  unknown.today!.components.depthVsNormal = { points: 0, max: 30, basis: "not recorded", source: "none" };
+  assert.equal(scoreComponentRows(unknown)[0], "Depth vs normal 0 / 30 not recorded · none");
+
+  const stationZero = scoreDoc("fair", 40);
+  const zeroBasis = "base 0 in. (SNOTEL); no station normal to compare with, so 60 in. earns 27 of 30";
+  stationZero.today!.components.depthVsNormal = { points: 0, max: 30, basis: zeroBasis, source: "snotel" };
+  assert.equal(scoreComponentRows(stationZero)[0], `Depth vs normal 0 / 30 ${zeroBasis} · SNOTEL`);
+
+  const nonzero = scoreDoc("fair", 40);
+  nonzero.today!.components.depthVsNormal = { points: 5, max: 30, basis: NO_DEPTH_BASIS, source: "none" };
+  assert.equal(scoreComponentRows(nonzero)[0], `Depth vs normal 5 / 30 ${NO_DEPTH_BASIS} · none`);
 });
 
 // ── Source scan: no rating chip without its system's name ────────────────────

@@ -11,7 +11,7 @@
 import Link from "next/link";
 import type { ConditionRating } from "@/lib/types";
 import type { ResortScoreHistoryPublic } from "@/lib/public-api/schema";
-import { SCORE_COMPONENT_IDS, SCORE_COMPONENT_LABELS } from "@/lib/score";
+import { NO_DEPTH_BASIS, SCORE_COMPONENT_IDS, SCORE_COMPONENT_LABELS } from "@/lib/score";
 import { SNOW_SCORE_LABEL, limitExplainsGap, scoreVsConditionsNote, snowScoreTitle } from "@/lib/rating-labels";
 
 const RING_STROKE: Record<ConditionRating, string> = {
@@ -193,6 +193,7 @@ export function ScoreCard({ doc, resortName, conditionsRating = null }: ScoreCar
               {SCORE_COMPONENT_IDS.map((id) => {
                 const c = today.components[id];
                 const pct = c.max > 0 ? Math.round((c.points / c.max) * 100) : 0;
+                const hideSource = id === "depthVsNormal" && c.source === "none" && c.points === 0 && c.basis === NO_DEPTH_BASIS;
                 return (
                   <li key={id} className="text-[13px] leading-snug">
                     <div className="flex items-baseline justify-between gap-3">
@@ -206,7 +207,7 @@ export function ScoreCard({ doc, resortName, conditionsRating = null }: ScoreCar
                     </div>
                     <div className="mt-1 text-bark-dk">
                       {c.basis}
-                      <span className="text-bark"> · {SOURCE_WORD[c.source] ?? c.source}</span>
+                      {!hideSource && <span className="text-bark"> · {SOURCE_WORD[c.source] ?? c.source}</span>}
                     </div>
                   </li>
                 );

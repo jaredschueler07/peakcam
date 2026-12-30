@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DEPTH_NO_NORMAL_CAP,
+  NO_DEPTH_BASIS,
   PCT_WITHHELD_RULE,
   SCORE_COMPONENT_IDS,
   SCORE_RATING_LADDER,
@@ -147,7 +148,7 @@ test("depth with a withheld percentage: same points, and the basis says withheld
   assert.match(depthComponent({ baseDepthIn: 30, pctOfNormal: null, source: "model" }).basis, /no station normal to compare with/);
   // The flag words one branch only: a publishable percentage is scored and described as before, and no depth is still no depth.
   assert.deepEqual(depthComponent({ baseDepthIn: 40, pctOfNormal: 110, source: "snotel", pctWithheld: true }), depthComponent({ baseDepthIn: 40, pctOfNormal: 110, source: "snotel" }));
-  assert.equal(depthComponent({ baseDepthIn: null, pctOfNormal: null, source: "snotel", pctWithheld: true }).basis, "no base depth on file");
+  assert.equal(depthComponent({ baseDepthIn: null, pctOfNormal: null, source: "snotel", pctWithheld: true }).basis, NO_DEPTH_BASIS);
   // The whole score is unchanged, and so is the version: wording is not a formula change.
   // On a 20 in base, so the thin-base limit cannot hide a change in the points.
   const base = input({ depth: { baseDepthIn: 20, pctOfNormal: null, source: "snotel" } });
@@ -495,6 +496,44 @@ test("parseStoredComponents rebuilds every id from jsonb and fills gaps as empty
   assert.equal(partial.forecast7d.source, "none");
   assert.equal(partial.forecast7d.max, 20);
   assert.equal(parseStoredComponents(null).operatingStatus.basis, "not recorded");
+});
+
+test("depthComponent explains missing station or model depth without hiding genuine station zeros", () => {
+  const expected = "No station or model depth was available for this score. Resort reports are shown separately.";
+  assert.equal(NO_DEPTH_BASIS, expected);
+  assert.deepEqual(depthComponent({ baseDepthIn: null, pctOfNormal: null, source: "none" }), {
+    points: 0,
+    max: 30,
+    basis: expected,
+    source: "none",
+  });
+  const suppressed = computeScore(buildScoreInput({
+    date: "2026-12-20",
+    hasStation: false,
+    report: { source: "open_meteo", updated_at: "2026-12-20T13:00:00Z", base_depth: 0, new_snow_24h: 0, new_snow_48h: 0, pct_of_normal: null, tags: [] },
+    daily: [],
+    forecast: null,
+    status: { value: "OPEN", source: "operator" },
+  }));
+  assert.deepEqual(suppressed.components.depthVsNormal, { points: 0, max: 30, basis: expected, source: "none" });
+  const stationZero = depthComponent({ baseDepthIn: 0, pctOfNormal: null, source: "snotel" });
+  assert.equal(stationZero.source, "snotel");
+  assert.equal(stationZero.points, 0);
+  assert.equal(stationZero.basis, "base 0 in. (SNOTEL); no station normal to compare with, so 60 in. earns 27 of 30");
+});
+
+test("parseStoredComponents normalizes only the exact historical no-depth row", () => {
+  const legacy = { points: 0, max: 30, basis: "no base depth on file", source: "none" };
+  const raw = { depthVsNormal: { ...legacy } };
+  const normalized = parseStoredComponents(raw);
+  assert.deepEqual(normalized.depthVsNormal, { points: 0, max: 30, basis: NO_DEPTH_BASIS, source: "none" });
+  assert.equal(raw.depthVsNormal.basis, "no base depth on file");
+
+  for (const patch of [{ source: "snotel" }, { source: "model" }, { points: 5 }, { points: NaN }, { source: undefined }, { basis: "not recorded" }]) {
+    const original = { ...legacy, ...patch };
+    assert.equal(parseStoredComponents({ depthVsNormal: original }).depthVsNormal.basis, original.basis);
+  }
+  assert.equal(parseStoredComponents({ recentSnow7d: legacy }).recentSnow7d.basis, legacy.basis);
 });
 
 test("the tagline is dated by the score day, names the resort with a link and lists the components strongest first", () => {

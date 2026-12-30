@@ -33,6 +33,7 @@ import { PeakFooter } from "@/components/home/PeakFooter";
 import { HubBreadcrumb } from "@/components/hubs/HubBreadcrumb";
 import { ResortTabs } from "@/components/resort/ResortTabs";
 import { FreshnessSentence } from "@/components/resort/FreshnessSentence";
+import { CurrentResortDepth } from "@/components/resort/CurrentResortDepth";
 import { freshOfficialDepth } from "@/lib/depth/public";
 import { modelDepthNote } from "@/lib/depth/report-link";
 import {
@@ -40,7 +41,6 @@ import {
   formatIsoDayUtc,
   formatStationLabel,
   latestModifiedIso,
-  OfficialDepthCallout,
   safeExternalUrl,
   telemetryDepthMeta,
 } from "@/components/resort/SnowDepthDisplay";
@@ -204,7 +204,7 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
             {resort.region} · {stateLabel(resort)}
           </p>
           {officialDepth && (
-            <OfficialDepthCallout
+            <CurrentResortDepth
               depth={officialDepth}
               timeZone={conditions.timeZone}
               resortName={resort.name}

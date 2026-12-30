@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { renderWithRouter } from "./helpers/render-with-router";
 import { ResortDetailPage } from "../components/resort/ResortDetailPage";
+import { CurrentResortDepth } from "../components/resort/CurrentResortDepth";
 import { FreshnessLabels } from "../components/resort/FreshnessLabels";
 import {
   OfficialDepthCallout,
@@ -93,6 +94,14 @@ test("telemetryDepthMeta returns concise labels, nulls model zero, and preserves
     telemetryDepthMeta({ source: "snotel", base_depth: 10, updated_at: NOW_ISO, observed_date: "2026-12-22" }, false, STATION),
     { baseDepth: 10, kind: "other", label: "Base depth", stationLabel: null, observedDay: null },
   );
+});
+
+test("the snow report tab uses the server-approved range and observation time through hydration", () => {
+  const props = { depth: { ...OFFICIAL_FRESH, minIn: 12, maxIn: 18 }, timeZone: "America/Los_Angeles", resortName: "Bear Mountain" };
+  const initial = renderToStaticMarkup(createElement(CurrentResortDepth, props));
+  assert.equal(initial, renderToStaticMarkup(createElement(OfficialDepthCallout, props)));
+  assert.match(initial, /12–18″/);
+  assert.match(initial, /2026-12-23T15:00:00Z/);
 });
 
 test("officialDepthAmenityFeature uses concise Resort-reported depth label and safe URL", () => {

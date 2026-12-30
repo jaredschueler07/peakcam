@@ -3,7 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import type { Cam } from "@/lib/types";
-import { clipDurationSeconds, type CamTimelapseClip, type CamTimelapses } from "@/lib/cam-timelapse";
+import { clipDurationSeconds, isRecentCurrentClip, recentTimelapses, type CamTimelapseClip, type CamTimelapses } from "@/lib/cam-timelapse";
+import { useForecastTime } from "@/lib/use-forecast-time";
 import { camDisplayName } from "@/lib/cam-name";
 import { formatUtcDateTime } from "@/lib/format-date";
 import { useHydrated } from "@/lib/use-hydrated";
@@ -46,8 +47,11 @@ function entries(timelapses: readonly CamTimelapses[], cams: readonly Cam[]): { 
  * the "Last storm on tape" tile when a storm reel exists.
  */
 export function TimelapseStrip({ timelapses, cams }: { timelapses: readonly CamTimelapses[] | null | undefined; cams: readonly Cam[] }) {
+  const now = useForecastTime();
   if (!timelapses?.length) return null;
-  const { current, storm } = entries(timelapses, cams);
+  // The first render uses the server's selection. After hydration keep aging
+  // the rolling clips on the shared clock, preserving the dated storm reel.
+  const { current, storm } = entries(now === null ? timelapses : recentTimelapses(timelapses, now), cams);
   if (!current.length && !storm) return null;
 
   return (
@@ -100,7 +104,8 @@ export function TimelapseStrip({ timelapses, cams }: { timelapses: readonly CamT
  * resort, linking to the webcams page for the rest.
  */
 export function TimelapseTile({ clip, cams, webcamsHref }: { clip: (CamTimelapseClip & { camId: string }) | null | undefined; cams: readonly Cam[]; webcamsHref: string }) {
-  if (!clip) return null;
+  const now = useForecastTime();
+  if (!clip || (now !== null && !isRecentCurrentClip(clip, now))) return null;
   const cam = cams.find((c) => c.id === clip.camId);
   const camName = cam ? camDisplayName(cam, "") : "";
   return (

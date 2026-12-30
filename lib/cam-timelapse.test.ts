@@ -13,6 +13,7 @@ import {
   clipScaleFilter,
   encodeAttempt,
   frameFileName,
+  isRecentCurrentClip,
   needsRender,
   pickResortTimelapse,
   posterFfmpegArgs,
@@ -264,6 +265,10 @@ test("recentTimelapses checks capture bounds and keeps dated storms without chan
   assert.deepEqual(out.map((c) => c.camId), ["edge", "recent", "now"]);
   assert.equal(out[0].current, null);
   assert.equal(out[0].storms[0].id, "storm");
+  // A clip selected one millisecond before cutoff can expire in an open tab.
+  assert.equal(isRecentCurrentClip(out[1].current, NOW.getTime()), true);
+  assert.equal(isRecentCurrentClip(out[1].current, NOW.getTime() + 1), false);
+  assert.deepEqual(recentTimelapses(out, NOW.getTime() + day), [out[0]]);
   assert.deepEqual(cams, snapshot);
 });
 

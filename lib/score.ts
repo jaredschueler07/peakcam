@@ -271,6 +271,9 @@ const STATUS_WORD: Record<ResortStatus, string> = {
 
 // ── Components ───────────────────────────────────────────────
 
+const LEGACY_NO_DEPTH_BASIS = "no base depth on file";
+export const NO_DEPTH_BASIS = "No station or model depth was available for this score. Resort reports are shown separately.";
+
 export function depthComponent(d: ScoreInput["depth"]): ScoreComponent {
   const max = SCORE_WEIGHTS.depthVsNormal;
   if (d.pctOfNormal != null && d.source === "snotel") {
@@ -293,7 +296,7 @@ export function depthComponent(d: ScoreInput["depth"]): ScoreComponent {
       source: d.source,
     };
   }
-  return { points: 0, max, basis: "no base depth on file", source: "none" };
+  return { points: 0, max, basis: NO_DEPTH_BASIS, source: "none" };
 }
 
 export function recentSnowComponent(r: ScoreInput["recent"]): ScoreComponent {
@@ -567,10 +570,15 @@ export function parseStoredComponents(raw: unknown): ScoreComponents {
   for (const id of SCORE_COMPONENT_IDS) {
     const c = obj[id] as Partial<ScoreComponent> | undefined;
     const points = typeof c?.points === "number" && Number.isFinite(c.points) ? c.points : 0;
+    const rawBasis = typeof c?.basis === "string" ? c.basis : "not recorded";
+    const basis =
+      id === "depthVsNormal" && c?.source === "none" && c?.points === 0 && rawBasis === LEGACY_NO_DEPTH_BASIS
+        ? NO_DEPTH_BASIS
+        : rawBasis;
     out[id] = {
       points,
       max: SCORE_WEIGHTS[id],
-      basis: typeof c?.basis === "string" ? c.basis : "not recorded",
+      basis,
       source: isSource(c?.source) ? c.source : "none",
     };
   }
