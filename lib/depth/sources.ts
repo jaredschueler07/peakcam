@@ -12,6 +12,10 @@ import { operatorStations } from "./operator-stations";
 import { mountainReportSources } from "./mountain-reports";
 import { bigRockSource } from "./bigrock";
 import { antelopeSource } from "./antelope";
+import { revelstokeSource } from "./revelstoke";
+import { beechSource } from "./beech";
+import { hoodooSource } from "./hoodoo";
+import { smuggsSource } from "./smuggs";
 import { regionalSources } from "./regional";
 import { canadianBaseSources } from "./canadian-base";
 import { canadianLodgesSources } from "./canadian-lodges";
@@ -56,6 +60,10 @@ export const depthSources: DepthSource[] = [
   ...mountainReportSources,
   bigRockSource,
   antelopeSource,
+  revelstokeSource,
+  beechSource,
+  hoodooSource,
+  smuggsSource,
   ...regionalSources,
   ...southSources,
 ];

@@ -110,17 +110,19 @@ export async function fetchPagedRest(
 }
 
 /**
- * Read a `Response` body as UTF-8 text up to `maxBytes`.
+ * Read a response as UTF-8 up to the byte cap. Latin-1 preserves exact bytes
+ * for fixed binary formats without using an unbounded arrayBuffer read.
  * Throws when `throwOnOverflow` is true, or returns the bounded prefix when false.
  * @param {Response} res
- * @param {{ maxBytes?: number; throwOnOverflow?: boolean }} [options]
+ * @param {{ maxBytes?: number; throwOnOverflow?: boolean; encoding?: "utf8" | "latin1" }} [options]
  * @returns {Promise<string>}
  */
 export async function readTextCapped(
   res,
-  { maxBytes = 2 * 1024 * 1024, throwOnOverflow = false } = {},
+  { maxBytes = 2 * 1024 * 1024, throwOnOverflow = false, encoding = "utf8" } = {},
 ) {
   if (!res.body) {
+    if (encoding === "latin1") return "";
     const text = await res.text();
     const bytes = Buffer.byteLength(text, "utf8");
     if (bytes <= maxBytes) return text;
@@ -149,5 +151,5 @@ export async function readTextCapped(
   } finally {
     await reader.cancel().catch(() => {});
   }
-  return Buffer.concat(chunks.map((c) => Buffer.from(c.buffer, c.byteOffset, c.byteLength))).toString("utf8");
+  return Buffer.concat(chunks.map((c) => Buffer.from(c.buffer, c.byteOffset, c.byteLength))).toString(encoding);
 }

@@ -35,6 +35,35 @@ const get = (results: DepthSyncResult[], slug: string) => {
   return r;
 };
 
+test("pinned PDF reports keep binary bytes, reject substitutions and obey size and robots limits", async () => {
+  const bytes = Buffer.from("%PDF-1.4\n%\x00\x80\xff\xc2\xa0\x0a%%EOF", "latin1");
+  const seen: string[] = [];
+  const source = mkSrc({
+    feedUrl: "https://alta.example.test/slopes.pdf", format: "pdf",
+    parse: body => {
+      seen.push(body);
+      return { minIn: 15, maxIn: 20, label: "Average base", observedAt: NOW_ISO };
+    },
+  });
+  async function check(mime: string, data = bytes, limit = 1024, denied = false) {
+    const { fetchImpl, calls } = mockFetch(url => url.pathname === "/robots.txt"
+      ? txt(denied ? "User-agent: *\nDisallow: /slopes.pdf" : "")
+      : new Response(new Uint8Array(data), { headers: { "Content-Type": mime } }));
+    const result = await syncOfficialDepths({ sources:[source], dryRun:true, now:()=>new Date(NOW_ISO),
+      sleep:async()=>{}, log:()=>{}, maxBodyBytes:limit, fetchImpl });
+    const row = result.results[0];
+    if (denied) assert.equal(calls.length, 1);
+    else assert.equal(new Headers(calls.at(-1)?.init?.headers).get("accept"), "application/pdf");
+    return row.status === "failed" ? row.reason : row.status;
+  }
+  assert.equal(await check("application/pdf"), "dry_run_ok");
+  assert.equal(await check("text/html"), "invalid_data");
+  assert.equal(await check("application/pdf", Buffer.from("<html>offline</html>")), "invalid_data");
+  assert.equal(await check("application/pdf", bytes, bytes.length - 1), "too_large");
+  assert.equal(await check("application/pdf", bytes, 1024, true), "robots");
+  assert.deepEqual(seen, [bytes.toString("latin1")]);
+});
+
 test("shouldRunOfficialDepthSync allows only full unfiltered non-dry runs", () => {
   assert.equal(shouldRunOfficialDepthSync({ dryRun: false, onlySlug: null, onlyState: null, onlyList: null }), true);
   assert.equal(shouldRunOfficialDepthSync({ dryRun: false, onlySlug: null, onlyState: null, onlyList: [] }), true);

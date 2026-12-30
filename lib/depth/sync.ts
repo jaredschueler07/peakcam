@@ -264,7 +264,10 @@ export async function syncOfficialDepths(options: SyncOfficialDepthsOptions): Pr
     if (!robots.ok) { fail(slug, robots.reason, robots.status, robots.detail); continue; }
 
     let res: Response;
-    try { res = await pacedFetch(target.origin, target.href, source.feedUrl ? "application/json,text/html;q=0.9,*/*;q=0.5" : "text/html,application/json;q=0.9,*/*;q=0.5"); }
+    const pdf = source.format === "pdf";
+    const accept = pdf ? "application/pdf" :
+      source.feedUrl ? "application/json,text/html;q=0.9,*/*;q=0.5" : "text/html,application/json;q=0.9,*/*;q=0.5";
+    try { res = await pacedFetch(target.origin, target.href, accept); }
     catch (err) { const net = netFailure(err); fail(slug, net.reason, null, net.detail); continue; }
     if (res.status >= 300 && res.status < 400) { await cancelQuietly(res); fail(slug, "redirect", res.status, `unexpected redirect (HTTP ${res.status})`); continue; }
     if (res.status === 401 || res.status === 403 || res.status === 429) { await cancelQuietly(res); fail(slug, "blocked", res.status, `HTTP ${res.status}`); continue; }
@@ -272,7 +275,7 @@ export async function syncOfficialDepths(options: SyncOfficialDepthsOptions): Pr
     if (tooLargeHeader(res.headers, maxBodyBytes)) { await cancelQuietly(res); fail(slug, "too_large", res.status, `Content-Length exceeded ${maxBodyBytes} bytes`); continue; }
 
     let body: string;
-    try { body = await readTextCapped(res, { maxBytes: maxBodyBytes, throwOnOverflow: true }); }
+    try { body = await readTextCapped(res, { maxBytes: maxBodyBytes, throwOnOverflow: true, encoding: pdf ? "latin1" : "utf8" }); }
     catch (err) {
       if (isOverflowError(err, maxBodyBytes)) fail(slug, "too_large", res.status, `response exceeded ${maxBodyBytes} bytes`);
       else { const net = netFailure(err, "read"); fail(slug, net.reason, res.status, net.detail); }
@@ -280,6 +283,10 @@ export async function syncOfficialDepths(options: SyncOfficialDepthsOptions): Pr
     }
     const refused = classifyResponse(res.status, res.headers, body.slice(0, 20_000), false);
     if (refused) { fail(slug, refused.reason === "blocked" ? "blocked" : "http", res.status, refused.detail); continue; }
+    if (pdf && (!/^application\/pdf(?:\s*;|$)/i.test(res.headers.get("content-type") ?? "") || !body.startsWith("%PDF-"))) {
+      fail(slug, "invalid_data", res.status, "expected a PDF report");
+      continue;
+    }
     if (!body.trim()) { fail(slug, "parse_empty", res.status, "empty response body"); continue; }
 
     let parsed: ParsedDepth | null;
