@@ -23,6 +23,10 @@ const cams = readCsv("cams.csv");
 const profiles = readCsv("resort-profiles.csv");
 const openings = readCsv("resort-openings.csv");
 
+test("White Pass links to its current mountain cameras page", () => {
+  assert.equal(resorts.find(row => row.slug === "white-pass")?.cam_page_url, "https://skiwhitepass.com/mountain-cams");
+});
+
 /**
  * Resorts that ship with neither a cam row nor a SNOTEL/SCAN triplet. Each one
  * needs a reason here so the gap is a decision, never an accident: the Andes

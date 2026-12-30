@@ -1,13 +1,15 @@
 import type { Cam } from "./types";
 import { wetMetPlayer } from "./cam-url";
 
-// The official players below reject third-party framing even when the
-// playlist is healthy. Keep the original cam IDs for favorites and reports.
+// Some official players block framing or serve a broken playlist behind
+// a working preview. Keep the original cam IDs for favorites and reports.
 // A change to the operator's embed URL automatically retires the fallback.
 const springs = "https://www.7springs.com/the-mountain/mountain-conditions/mountain-cams.aspx";
 const laurel = "https://www.laurelmountainski.com/the-mountain/mountain-conditions/mountain-cams.aspx";
 const windham = "https://www.windhammountainclub.com/mountain-cam/";
 const avalanche = "https://player.brownrice.com/embed/sevenspringsavalanche";
+const whitePass = "https://skiwhitepass.com/mountain-cams";
+const couloir = "https://player.brownrice.com/embed/couloir";
 const puntaVideo = "https://g3.ipcamlive.com/player/player.php?alias=6a2c31a02eaf9&skin=white&autoplay=1&mute=1&disableautofullscreen=1&disablezoombutton=1&disableframecapture=1&disablestorageplayer=1&disabledownloadbutton=1&disableplaybackspeedbutton=1";
 const puntaSnapshot = "https://varitech.ar/cameras/cam001/latest.jpg";
 const novicios = "https://g3.ipcamlive.com/player/player.php?alias=pistanovicios&autoplay=1";
@@ -25,6 +27,11 @@ const sites = new Map<string, { page: string; cameras: Map<string, [string, stri
   ["windham", { page: windham, cameras: new Map<string, [string, string?]>([
     ["https://player.brownrice.com/embed/windhammountainclub/timelapse/24hr", ["", "Base Area"]],
   ]) }],
+  // The Couloir frame and snapshot still return 200 while its playlist
+  // returns 404. Keep the other five streams available on the resort page.
+  ["white-pass", { page: whitePass, cameras: new Map<string, [string, string?]>([
+    [couloir, ["", "Couloir Express · Other White Pass cameras"]],
+  ]) }],
   ["cerro-catedral", { page: "https://catedralaltapatagonia.com/webcams/", cameras: new Map<string, [string, string?]>([
     [puntaVideo, ["", "Punta Princesa video unavailable · Resort cameras"]],
   ]) }],
@@ -32,6 +39,12 @@ const sites = new Map<string, { page: string; cameras: Map<string, [string, stri
     [novicios, ["", "Novicios unavailable · Other resort cameras"]],
   ]) }],
 ]);
+
+// Older database rows still point to a retired page, even if Couloir
+// has since disappeared from the active camera list.
+export function currentCameraPage(url: string | null | undefined) {
+  return url === "https://skiwhitepass.com/plan-your-visit/mountain-cams/" ? whitePass : url;
+}
 
 // Gunstock's desktop and mobile players both associate 03 with the lodge
 // and 02 with the tubing hill. Scope captions to the two legacy widgets.
@@ -69,7 +82,7 @@ export function resortPlayback<T extends { slug: string; cams: Cam[]; cam_page_u
       ...cam, name: name ?? cam.name, embed_type: "link", embed_url: site.page + anchor,
       last_checked_at: null, last_probe_ok: null, consecutive_failures: 0,
     };
-    if (cam.embed_url === avalanche || cam.embed_url === puntaVideo || cam.embed_url === novicios) unavailable = link;
+    if (cam.embed_url === avalanche || cam.embed_url === couloir || cam.embed_url === puntaVideo || cam.embed_url === novicios) unavailable = link;
     return link;
   });
   // Keep working views first on mobile. The resort already supplies a
@@ -81,6 +94,11 @@ export function resortPlayback<T extends { slug: string; cams: Cam[]; cam_page_u
       return 0;
     };
     cams.sort((a, b) => priority(a) - priority(b));
+  }
+  if (resort.slug === "white-pass") {
+    const page = currentCameraPage(resort.cam_page_url);
+    if (changed) return { ...resort, cams, cam_page_url: page || site.page };
+    return page === resort.cam_page_url ? resort : { ...resort, cam_page_url: page };
   }
   return changed ? { ...resort, cams, cam_page_url: site.page } : resort;
 }
