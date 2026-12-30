@@ -39,7 +39,8 @@ const RESTORED = [
   ["snow-king", "Town View Jackson Hole", "qT6o6mtIjxg", "9ID7fhbc_s0"],
   ["snow-king", "Cowboy Coaster & Alpine Slide", "yQmKtrJGHTM", "AaTf07Lvz1A"],
   ["grand-targhee", "Dreamcatcher", "h5l7GbpXV_U", "gtrdream.jpg"],
-  ["nordic-valley", "Nordic Valley Webcam", "lmJzKC4KT6Y", "a_75PFulDyg"],
+  // Dec 26: rotated again; the resort page embeds this id and it was live on the Studio check.
+  ["nordic-valley", "Nordic Valley Webcam", "Pkcqc6t4Tmg", "lmJzKC4KT6Y"],
   ["el-colorado", "Mirador Cima", "VjSgejxGFEc", "xr0iN3zNe8U"],
 ];
 
