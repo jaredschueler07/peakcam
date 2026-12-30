@@ -21,6 +21,7 @@
  * it inherits `cams.archive_allowed`; the read view joins through it
  * (docs/cams/still-archive-policy.md section 8).
  */
+import { parseStrictIsoTimestamp } from "./depth/public";
 import { POWDER_DAY_IN } from "./season-stats";
 
 export const TIMELAPSE_BUCKET = "cam-timelapses";
@@ -402,6 +403,27 @@ export function pickResortTimelapse(cams: readonly CamTimelapses[]): { current: 
     if (s && (!storm || (s.stormDate ?? "") > (storm.stormDate ?? ""))) storm = { ...s, camId: cam.camId };
   }
   return { current, storm };
+}
+
+function isRecentCurrentClip(clip: CamTimelapseClip | null, now: number): boolean {
+  if (clip?.window !== "24h" || !Number.isFinite(now)) return false;
+  const end = parseStrictIsoTimestamp(clip.endsAt);
+  if (end == null || end > now || now - end >= WINDOW_24H_HOURS * HOUR_MS) return false;
+  if (clip.startsAt == null) return true;
+  const start = parseStrictIsoTimestamp(clip.startsAt);
+  return start != null && start <= end;
+}
+
+/** Gate the recent player on the last captured frame. Re-rendering old frames
+ * cannot refresh them. Dated storm reels have their own archive policy. */
+export function recentTimelapses(cams: readonly CamTimelapses[], now: number): CamTimelapses[] {
+  const out: CamTimelapses[] = [];
+  for (const cam of cams) {
+    const current = isRecentCurrentClip(cam.current, now) ? cam.current : null;
+    if (!current && !cam.storms.length) continue;
+    out.push({ ...cam, current });
+  }
+  return out;
 }
 
 /** Storm rows past their retention at `now`, for the renderer's prune pass. Pure. */

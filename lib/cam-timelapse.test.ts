@@ -17,6 +17,7 @@ import {
   pickResortTimelapse,
   posterFfmpegArgs,
   publicTimelapseUrl,
+  recentTimelapses,
   scaleFilter,
   selectExpiredStorms,
   selectFrames,
@@ -242,4 +243,38 @@ test("clipScaleFilter pads frames to uniform even target box when frameSize is g
   assert.equal(vf, "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2:black,setsar=1");
   const args = clipFfmpegArgs({ frameDir: "/tmp/x", out: "/tmp/x/out.mp4", frameSize: { width: 1920, height: 1080 } });
   assert.equal(args[args.indexOf("-vf") + 1], `${vf},format=yuv420p`);
+});
+
+test("recentTimelapses checks capture bounds and keeps dated storms without changing the archive", () => {
+  const from = (msAgo: number) => new Date(NOW.getTime() - msAgo).toISOString();
+  const day = 24 * 3_600_000;
+  const cams = shapeTimelapses([
+    row({ cam_id: "edge", starts_at: h(48), ends_at: from(day), rendered_at: h(0) }),
+    row({ cam_id: "edge", id: "storm", window: "storm", storm_date: "2026-12-10" }),
+    row({ cam_id: "recent", ends_at: from(day - 1) }),
+    row({ cam_id: "now", starts_at: null, ends_at: h(0) }),
+    row({ cam_id: "future", ends_at: from(-1) }),
+    row({ cam_id: "unknown", ends_at: null }),
+    row({ cam_id: "bad", ends_at: "2026-12-20T10:30" }),
+    row({ cam_id: "invalid-start", starts_at: "bad date" }),
+    row({ cam_id: "reversed", starts_at: h(1), ends_at: h(2) }),
+  ]);
+  const snapshot = structuredClone(cams);
+  const out = recentTimelapses(cams, NOW.getTime());
+  assert.deepEqual(out.map((c) => c.camId), ["edge", "recent", "now"]);
+  assert.equal(out[0].current, null);
+  assert.equal(out[0].storms[0].id, "storm");
+  assert.deepEqual(cams, snapshot);
+});
+
+test("recentTimelapses with pickResortTimelapse picks fresh clip over newer-rendered expired clip", () => {
+  const shaped = shapeTimelapses(
+    [
+      row({ id: "expired", cam_id: "cam-expired", starts_at: h(48), ends_at: h(30), rendered_at: h(0) }),
+      row({ id: "fresh", cam_id: "cam-fresh", starts_at: h(26), ends_at: h(3), rendered_at: h(2) }),
+    ],
+    ["cam-expired", "cam-fresh"],
+  );
+  assert.equal(pickResortTimelapse(shaped).current?.camId, "cam-expired");
+  assert.equal(pickResortTimelapse(recentTimelapses(shaped, NOW.getTime())).current?.camId, "cam-fresh");
 });

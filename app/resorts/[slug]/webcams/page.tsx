@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAllResorts, getAllResortSlugs, getResortCamTimelines, getResortTimelapses } from "@/lib/supabase";
-import { clipDurationSeconds, pickResortTimelapse } from "@/lib/cam-timelapse";
+import { clipDurationSeconds, pickResortTimelapse, recentTimelapses } from "@/lib/cam-timelapse";
 import { camHealthSummary, camLive } from "@/lib/cam-health";
 import { formatMountainTime } from "@/lib/quotable";
 import { stateLabel } from "@/lib/resort-copy";
@@ -76,7 +76,8 @@ export default async function ResortWebcamsPage({ params }: { params: Promise<{ 
 
   const cams = activeCams(resort.cams);
   const camIds = cams.map((c) => c.id);
-  const [timelinesRaw, timelapses] = await Promise.all([getResortCamTimelines(resort.id, camIds, 24), getResortTimelapses(resort.id, camIds)]);
+  const [timelinesRaw, clips] = await Promise.all([getResortCamTimelines(resort.id, camIds, 24), getResortTimelapses(resort.id, camIds)]);
+  const timelapses = recentTimelapses(clips ?? [], new Date().getTime());
   const timelines = timelinesRaw ?? new Map();
   const pageUrl = resortTabUrl(resort.slug, "webcams");
   const breadcrumb = resortBreadcrumb(resort, "webcams");
@@ -97,7 +98,7 @@ export default async function ResortWebcamsPage({ params }: { params: Promise<{ 
       if (!Number.isNaN(ms) && ms > newestMs) newestMs = ms;
     }
   }
-  for (const t of timelapses ?? []) {
+  for (const t of timelapses) {
     for (const c of [...(t.current ? [t.current] : []), ...t.storms]) {
       const ms = Date.parse(c.renderedAt);
       if (!Number.isNaN(ms) && ms > newestMs) newestMs = ms;
@@ -106,7 +107,7 @@ export default async function ResortWebcamsPage({ params }: { params: Promise<{ 
   const dateModified = newestMs > 0 ? new Date(newestMs).toISOString() : null;
   // VideoObject per clip (P8): the 24 h clip and the newest storm reel, so
   // the clips are discoverable without a player.
-  const picked = pickResortTimelapse(timelapses ?? []);
+  const picked = pickResortTimelapse(timelapses);
   const videoLd = [picked.current, picked.storm].filter((c): c is NonNullable<typeof c> => Boolean(c)).map((clip) => {
     const cam = cams.find((c) => c.id === clip.camId);
     const secs = clipDurationSeconds(clip.frames);
@@ -116,7 +117,7 @@ export default async function ResortWebcamsPage({ params }: { params: Promise<{ 
       name: `${resort.name}${cam ? ` ${cam.name}` : ""} ${clip.stormDate ? `storm timelapse, ${clip.stormDate}` : "24-hour timelapse"}`,
       description: clip.stormDate
         ? `PeakCam timelapse of the ${clip.stormDate} storm at ${resort.name}, rendered from archived webcam frames.`
-        : `PeakCam timelapse of the last 24 hours at ${resort.name}, rendered from archived webcam frames.`,
+        : `PeakCam time-lapse at ${resort.name} from archived frames ending at ${clip.endsAt}.`,
       contentUrl: clip.url,
       ...(clip.posterUrl ? { thumbnailUrl: clip.posterUrl } : {}),
       uploadDate: clip.renderedAt,
@@ -212,9 +213,9 @@ export default async function ResortWebcamsPage({ params }: { params: Promise<{ 
             can go online or offline between checks. A still carries a capture time only when PeakCam captured the frame
             itself. Operator stills are shown as published, and their age is not known. Frames on tape are PeakCam&rsquo;s
             own captures, every 15 minutes, of cams whose operators allow archiving. A frame taken while the resort&rsquo;s
-            24-hour number was 6&Prime; or more is kept as the &ldquo;last storm on tape&rdquo;. Timelapse clips are rendered
-            from those frames every six hours (the last 24 hours, and a storm reel once the resort&rsquo;s measured 24-hour
-            snowfall reaches 8&Prime;). Rights stay with the operator.{" "}
+            24-hour number was 6&Prime; or more is kept as the &ldquo;last storm on tape&rdquo;. Recent time-lapses use up to
+            24 hours of frames and show when the camera captured them. A separate storm reel can appear once the
+            resort&rsquo;s measured 24-hour snowfall reaches 8&Prime;. Rights stay with the operator.{" "}
             <Link href="/methodology#freshness" className="font-bold text-ink underline-offset-2 hover:underline">
               How freshness is measured
             </Link>

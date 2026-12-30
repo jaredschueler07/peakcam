@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import type { Metadata } from "next";
 import type { ReactElement } from "react";
+import type { CamTimelapses } from "../lib/cam-timelapse";
 import type { Cam, ResortWithData } from "../lib/types";
 import { replaceModule } from "./helpers/load-route";
 import { renderWithRouter } from "./helpers/render-with-router";
@@ -19,6 +20,7 @@ const reads: {
   slugsCalls: number;
   timelineCamOrder: readonly string[];
   timelapseCamOrder: readonly string[];
+  clips: CamTimelapses[];
 } = {
   resorts: async () => [],
   slugs: async () => [],
@@ -27,6 +29,7 @@ const reads: {
   slugsCalls: 0,
   timelineCamOrder: [],
   timelapseCamOrder: [],
+  clips: [],
 };
 
 replaceModule("./lib/supabase.ts", {
@@ -48,7 +51,7 @@ replaceModule("./lib/supabase.ts", {
   },
   getResortTimelapses: async (_resortId: string, camOrder: readonly string[]) => {
     reads.timelapseCamOrder = camOrder;
-    return [];
+    return reads.clips;
   },
 });
 
@@ -123,6 +126,29 @@ beforeEach(() => {
   reads.slugsCalls = 0;
   reads.timelineCamOrder = [];
   reads.timelapseCamOrder = [];
+  reads.clips = [];
+});
+
+test("webcams hide an expired rolling clip from the player and video metadata and keep the dated storm", async () => {
+  reads.resorts = async () => [makeResort({ cams: [makeCam("one", "Summit")] })];
+  const clip = {
+    id: "old", window: "24h", url: "https://example.com/expired.mp4", posterUrl: "https://example.com/expired.jpg",
+    startsAt: "2020-12-18T12:00:00Z", endsAt: "2020-12-19T11:00:00Z",
+    renderedAt: new Date().toISOString(), stormDate: null, frames: 48, bytes: 12345,
+  };
+  const storm = { ...clip, id: "storm", window: "storm", stormDate: "2020-12-19", url: "https://example.com/storm.mp4", posterUrl: null };
+  reads.clips = [{ camId: "one", current: clip, storms: [storm] }];
+  const page = () => webcamsPage.default({ params: Promise.resolve({ slug: "big-white" }) });
+  const html = renderWithRouter(await page());
+  assert.doesNotMatch(html, /expired\.(jpg|mp4)|id="timelapse-heading"/);
+  assert.match(html, /aria-labelledby="storm-reel-heading"/);
+  assert.match(html, /storm\.mp4/);
+  assert.equal((html.match(/data-testid="timelapse-play"/g) ?? []).length, 1);
+
+  reads.clips = [{ camId: "one", current: clip, storms: [] }];
+  assert.doesNotMatch(renderWithRouter(await page()), /timelapse-strip|expired\.mp4/);
+  reads.clips = [{ camId: "one", current: { ...clip, startsAt: null, endsAt: clip.renderedAt, url: "https://example.com/recent.mp4", posterUrl: null }, storms: [] }];
+  assert.match(renderWithRouter(await page()), /recent\.mp4/);
 });
 
 test("metadata and HTML read the tagged catalog, sort active cams deterministically without mutation, and do not leak other resorts", async () => {

@@ -16,7 +16,7 @@ import { SITE_URL } from "@/lib/site";
 import { HUB_BASE_PATH, stateHubPath, stateLabel } from "@/lib/hubs";
 import type { WeatherPeriod } from "@/lib/types";
 import type { CamTimeline } from "@/lib/cam-timeline";
-import { clipDurationSeconds, type CamTimelapseClip, type CamTimelapses } from "@/lib/cam-timelapse";
+import { clipDurationSeconds, recentTimelapses, type CamTimelapseClip, type CamTimelapses } from "@/lib/cam-timelapse";
 import type { SnowHistoryRow } from "@/lib/mcp/types";
 import { DESCRIPTION_SOURCE_LABELS, type ResortDescription } from "@/lib/resort-profile";
 import { CONDITION_FIELD_NAMES, baseDepthLabel, type ConditionsContract, type Field, type FieldSource } from "@/lib/conditions-contract";
@@ -64,7 +64,7 @@ export interface MarkdownPageOptions {
 /** "24 h clip, 96 frames (13.7 s), 2026-12-19T12:00Z to 2026-12-20T12:00Z: <url> (poster: <url>)" */
 function clipLine(label: string, clip: CamTimelapseClip): string {
   const secs = clipDurationSeconds(clip.frames);
-  const span = clip.startsAt && clip.endsAt ? `, ${clip.startsAt} to ${clip.endsAt}` : "";
+  const span = clip.startsAt && clip.endsAt ? `, ${clip.startsAt} to ${clip.endsAt}` : clip.endsAt ? `, last frame ${clip.endsAt}` : "";
   const poster = clip.posterUrl ? ` (poster: ${clip.posterUrl})` : "";
   return `${label}${clip.frames != null ? `, ${clip.frames} frames${secs != null ? ` (${secs} s)` : ""}` : ""}${span}: ${clip.url}${poster}`;
 }
@@ -74,7 +74,7 @@ function timelapseLines(cams: readonly CamTimelapses[] | null | undefined, camId
   const own = cams?.find((t) => t.camId === camId);
   if (!own) return [];
   const out: string[] = [];
-  if (own.current) out.push(`  - ${clipLine("Last 24 h timelapse (MP4)", own.current)}`);
+  if (own.current) out.push(`  - ${clipLine("Recent time-lapse (MP4)", own.current)}`);
   for (const s of own.storms) out.push(`  - ${clipLine(`Storm reel ${s.stormDate ?? ""} (MP4)`, s)}`);
   return out;
 }
@@ -353,6 +353,7 @@ function headlineBlock(resort: ResortPublic): string[] {
 }
 
 export function resortMarkdown(resort: ResortPublic, opts: MarkdownPageOptions = {}): string {
+  const clips = recentTimelapses(opts.timelapses ?? [], (opts.now ?? new Date()).getTime());
   const place = stateLabel(resort.location.state);
   const snow = resort.snow;
   const lines: string[] = [
@@ -401,10 +402,10 @@ export function resortMarkdown(resort: ResortPublic, opts: MarkdownPageOptions =
   if (resort.cams.length === 0) {
     lines.push("No active webcams.", "");
   } else {
-    lines.push(...resort.cams.flatMap((cam) => [camLine(cam), ...timelapseLines(opts.timelapses, cam.id)]), "");
+    lines.push(...resort.cams.flatMap((cam) => [camLine(cam), ...timelapseLines(clips, cam.id)]), "");
     lines.push(
       "Each status reflects the last check. A camera can go online or offline between checks. A capture time is given only for frames PeakCam captured itself. Provider snapshots are served as published, and their age is unknown." +
-        (opts.timelapses?.some((t) => t.current || t.storms.length) ? " Timelapse clips are PeakCam renders of its own archived frames of operator-permitted cams (7 fps, 720p max). The 24 h clip is replaced every render, and storm reels are kept a year." : ""),
+        (clips.length ? " Timelapse clips are PeakCam renders of its own archived frames of operator-permitted cams (7 fps, 720p max). The 24 h clip is replaced every render, and storm reels are kept a year." : ""),
       "",
     );
   }
@@ -561,6 +562,7 @@ function timelineLines(timeline: CamTimeline | undefined): string[] {
 }
 
 export function webcamsMarkdown(resort: ResortPublic, extras: WebcamsMarkdownExtras): string {
+  const clips = recentTimelapses(extras.timelapses ?? [], (extras.now ?? new Date()).getTime());
   const base = extras.baseUrl ?? SITE_URL;
   const canonical = `${base}${resortTabPath(resort.slug, "webcams")}`;
   const cams = resort.cams;
@@ -568,12 +570,12 @@ export function webcamsMarkdown(resort: ResortPublic, extras: WebcamsMarkdownExt
   lines.push(camHealthSummary(resort.name, cams, formatMountainTime), "");
   if (cams.length > 0) {
     for (const cam of cams) {
-      lines.push(camLine(cam), ...timelapseLines(extras.timelapses, cam.id), ...timelineLines(extras.timelines[cam.id]));
+      lines.push(camLine(cam), ...timelapseLines(clips, cam.id), ...timelineLines(extras.timelines[cam.id]));
     }
     lines.push(
       "",
       "Each status reflects the last check. A camera can go online or offline between checks. Frames on tape are PeakCam's own captures (every 15 minutes) of cams whose operators allow archiving. Provider snapshots are served as published, and their age is unknown." +
-        (extras.timelapses?.some((t) => t.current || t.storms.length) ? " Timelapse clips are rendered from those frames (H.264, 7 fps, 720p max, at most 3 MB). The 24 h clip is replaced every render, and storm reels are kept a year." : ""),
+        (clips.length ? " Timelapse clips are rendered from those frames (H.264, 7 fps, 720p max, at most 3 MB). The 24 h clip is replaced every render, and storm reels are kept a year." : ""),
       "",
     );
   }

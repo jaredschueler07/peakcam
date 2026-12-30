@@ -42,7 +42,7 @@ function entries(timelapses: readonly CamTimelapses[], cams: readonly Cam[]): { 
 }
 
 /**
- * Webcams subpage: "Last 24 hours" strip (one tile per cam with a clip) and
+ * Webcams subpage: recent clips (one tile per cam with a clip) and
  * the "Last storm on tape" tile when a storm reel exists.
  */
 export function TimelapseStrip({ timelapses, cams }: { timelapses: readonly CamTimelapses[] | null | undefined; cams: readonly Cam[] }) {
@@ -51,18 +51,18 @@ export function TimelapseStrip({ timelapses, cams }: { timelapses: readonly CamT
   if (!current.length && !storm) return null;
 
   return (
-    <section aria-labelledby="timelapse-heading" className="rounded-[18px] border-[1.5px] border-ink bg-cream-50 p-5 shadow-stamp-sm" data-testid="timelapse-strip">
+    <section aria-labelledby={current.length ? "timelapse-heading" : "storm-reel-heading"} className="rounded-[18px] border-[1.5px] border-ink bg-cream-50 p-5 shadow-stamp-sm" data-testid="timelapse-strip">
       {current.length > 0 && (
         <>
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <h2 id="timelapse-heading" className="font-display text-2xl font-black tracking-[-0.01em] text-ink">
-              Last 24 hours
+              Recent time-lapses
             </h2>
             <span className="font-mono text-[11px] uppercase tracking-wider text-bark">
-              {current.length} clip{current.length === 1 ? "" : "s"} · 7 fps · re-rendered every 6 h
+              {current.length} clip{current.length === 1 ? "" : "s"} · 7 fps · up to 24 h per clip
             </span>
           </div>
-          <ol className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="24-hour timelapses">
+          <ol className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Recent time-lapses">
             {current.map((e) => (
               <li key={e.clip.id}>
                 <ClipPlayer clip={e.clip} title={e.camName} caption={<ClipCaption clip={e.clip} />} camId={e.camId} />
@@ -96,7 +96,7 @@ export function TimelapseStrip({ timelapses, cams }: { timelapses: readonly CamT
 }
 
 /**
- * Resort overview: one small "last 24 h" tile for the newest clip at the
+ * Resort overview: one small tile for the most recent eligible clip at the
  * resort, linking to the webcams page for the rest.
  */
 export function TimelapseTile({ clip, cams, webcamsHref }: { clip: (CamTimelapseClip & { camId: string }) | null | undefined; cams: readonly Cam[]; webcamsHref: string }) {
@@ -107,7 +107,7 @@ export function TimelapseTile({ clip, cams, webcamsHref }: { clip: (CamTimelapse
     <div className="mt-6 rounded-xl border-[1.5px] border-ink bg-cream-50 p-4 shadow-stamp-sm" data-testid="timelapse-tile">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h3 className="font-heading text-sm font-bold uppercase tracking-[0.18em] text-ink">
-          Last 24 h on tape
+          Recent time-lapse
           {camName && <span className="ml-2 font-sans text-xs font-normal normal-case tracking-normal text-bark">{camName}</span>}
         </h3>
         <Link href={webcamsHref} className="text-xs font-bold text-ink underline-offset-2 hover:underline">
@@ -124,7 +124,7 @@ export function TimelapseTile({ clip, cams, webcamsHref }: { clip: (CamTimelapse
 /** Poster + play button; mounts the <video> only after the first press. */
 function ClipPlayer({ clip, title, caption, camId }: { clip: CamTimelapseClip; title: string; caption: React.ReactNode; camId: string }) {
   const [playing, setPlaying] = useState(false);
-  const label = `${title || "Cam"} timelapse${clip.stormDate ? `, storm of ${clip.stormDate}` : ", last 24 hours"}`;
+  const label = `${title || "Cam"} time-lapse${clip.stormDate ? `, storm of ${clip.stormDate}` : ""}`;
   return (
     <figure className="m-0">
       <div className="relative aspect-video w-full overflow-hidden rounded-md border border-ink bg-ink">
@@ -167,7 +167,7 @@ function ClipPlayer({ clip, title, caption, camId }: { clip: CamTimelapseClip; t
           </button>
         )}
       </div>
-      <figcaption className="mt-1.5 flex items-baseline justify-between gap-2 px-0.5 text-[11px] leading-tight">{caption}</figcaption>
+      <figcaption className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 px-0.5 text-[11px] leading-tight">{caption}</figcaption>
     </figure>
   );
 }
@@ -176,11 +176,13 @@ function ClipCaption({ clip, storm = false }: { clip: CamTimelapseClip; storm?: 
   const secs = clipDurationSeconds(clip.frames);
   return (
     <>
-      <span className="truncate text-bark">
+      <span className="text-bark">
         {clip.startsAt && clip.endsAt ? (
           <>
             <ClipTime iso={clip.startsAt} /> – <ClipTime iso={clip.endsAt} />
           </>
+        ) : clip.endsAt ? (
+          <>Last frame <ClipTime iso={clip.endsAt} /></>
         ) : (
           <>rendered <ClipTime iso={clip.renderedAt} /></>
         )}

@@ -7,7 +7,7 @@ import { buildScoreDocument } from "@/lib/public-api/score";
 import { loadHeadlineScores } from "@/lib/headline-scores";
 import { SCORE_HISTORY_DAYS } from "@/lib/score";
 import { resortConditionsView } from "@/lib/public-api/conditions";
-import { pickResortTimelapse } from "@/lib/cam-timelapse";
+import { pickResortTimelapse, recentTimelapses } from "@/lib/cam-timelapse";
 import { serializeStations } from "@/lib/public-api/serialize";
 import { isModelEstimate, resortSentence } from "@/lib/quotable";
 import { stationFor } from "@/lib/stations";
@@ -221,7 +221,7 @@ export default async function ResortPage({
     // A failed index read gives {} and the labelled conditions rating.
     loadHeadlineScores(() => scoreRead),
   ]);
-  const timelapse = pickResortTimelapse(timelapses ?? []).current;
+  const timelapse = pickResortTimelapse(recentTimelapses(timelapses ?? [], now.getTime())).current;
   const opening = openings.find((row) => row.resort_id === resort.id) ?? null;
   // The same document /api/v1/resorts/{slug}/score-components serves, built once per ISR render.
   const score = resort.snowReadingsStale ? null : buildScoreDocument(resort, { today: scoreIndex?.[resort.id] ?? null, history: scoreHistory }, { now });

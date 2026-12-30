@@ -502,10 +502,17 @@ test("webcamsMarkdown and resortMarkdown distinguish snapshots, links, live play
       storms: [],
     },
   ];
+  const now = new Date("2026-12-20T13:00:00Z");
+  const expired = new Date("2026-12-21T12:00:00Z");
   for (const md of [
-    resortMarkdown(resort({ cams: mixed }), { timelapses }),
-    webcamsMarkdown(resort({ cams: mixed }), { timelines: {}, timelapses }),
+    resortMarkdown(resort({ cams: mixed }), { now: expired, timelapses }),
+    webcamsMarkdown(resort({ cams: mixed }), { now: expired, timelines: {}, timelapses }),
+  ]) assert.doesNotMatch(md, /img-ok\.mp4|Recent time-lapse/);
+  for (const md of [
+    resortMarkdown(resort({ cams: mixed }), { now, timelapses }),
+    webcamsMarkdown(resort({ cams: mixed }), { now, timelines: {}, timelapses }),
   ]) {
+    assert.match(md, /Recent time-lapse .*img-ok\.mp4/);
     assert.match(md, /^- Snap OK: snapshot passed last check, /m);
     assert.match(md, /^- Snap Fail: snapshot failed last check, /m);
     assert.match(md, /^- Link OK: link working, /m);
