@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { isOffSeason } from "@/lib/map-utils";
+import { useHydrated } from "@/lib/use-hydrated";
 import { parseResortSlugsParam, parseThresholdParam, suggestMoreResorts } from "@/lib/alerts/client";
 import { PowderAlertForm, type AlertResort, type PowderAlertSubscription } from "./PowderAlertForm";
 
@@ -59,10 +60,10 @@ export function AlertsFallback({ resorts, offSeason }: { resorts: AlertResort[];
  */
 export function AlertsPageContent({ resorts, initialOffSeason }: { resorts: AlertResort[]; initialOffSeason: boolean }) {
   const params = useSearchParams();
+  const hydrated = useHydrated();
   const slugs = useMemo(() => parseResortSlugsParam(params?.get("resort") ?? null), [params]);
   const threshold = parseThresholdParam(params?.get("threshold") ?? null);
-  // Lazy initializer so the impure new Date() runs once (same pattern as
-  // SummitResortCard); this subtree is client-rendered, never hydrated.
+  // Keep the season consistent during a visit, including on deep links.
   const [now] = useState(() => new Date());
   const first = slugs.length > 0 ? resorts.find((r) => r.slug === slugs[0]) : undefined;
   // A deep link to an Andes resort in July is in season even though the
@@ -73,6 +74,10 @@ export function AlertsPageContent({ resorts, initialOffSeason }: { resorts: Aler
     () => (subscription ? suggestMoreResorts(resorts, subscription.resortIds) : []),
     [resorts, subscription]
   );
+
+  // A request-rendered page can resolve the query string before Suspense
+  // shows its fallback. Don't offer a picker that loses the first selection.
+  if (!hydrated) return <AlertsFallback resorts={resorts} offSeason={initialOffSeason} />;
 
   return (
     <>

@@ -44,6 +44,7 @@ test("/alerts: the picker is in the static HTML, disabled, and the live form rep
   expect(response.status()).toBe(200);
   const html = await response.text();
   expect(html).toMatch(/<h1[^>]*>(Never miss a storm day\.|First snow is coming\. Hear about it first\.)<\/h1>/);
+  expect(html).toMatch(/<noscript><p[^>]*>Turn on JavaScript to choose mountains and set up powder alerts\.<\/p><\/noscript>/);
   const shell = disabledFieldset(html);
   expect(shell).toContain('aria-label="Powder alert signup (loading)"');
   expect(shell).toContain('aria-label="Search resorts"');
@@ -69,6 +70,7 @@ test("/auth: the sign-in form is in the static HTML, disabled, under its own tit
   expect(response.status()).toBe(200);
   const html = await response.text();
   expect(html).toContain("<title>Sign in or create an account | PeakCam</title>");
+  expect(html).toMatch(/<noscript><p[^>]*>Turn on JavaScript to sign in or create an account\.<\/p><\/noscript>/);
   expect(html).not.toContain("Loading sign in");
   const shell = disabledFieldset(html);
   expect(shell).toContain('aria-label="Sign in (loading)"');

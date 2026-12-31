@@ -7,11 +7,13 @@ import { Check } from "lucide-react";
 import { AuthForm, AuthFormFallback } from "@/components/auth/AuthForm";
 import { track, EVENTS } from "@/lib/analytics-events";
 import { authErrorMessage } from "@/lib/auth-errors";
+import { useHydrated } from "@/lib/use-hydrated";
 
 const ACCOUNT_PERKS = ["Favorites synced across devices", "My Peak dashboard", "Post full condition reports"];
 
 function SignIn() {
   const params = useSearchParams();
+  const hydrated = useHydrated();
   const errorKind = params?.get("error");
   const failed = errorKind === "auth_failed";
   // Google sign-in came back through /auth/callback with an OAuth error;
@@ -26,6 +28,9 @@ function SignIn() {
     if (failed) track(EVENTS.AUTH_CALLBACK_FAILED, { reason });
     else if (oauthFailed) track(EVENTS.AUTH_CALLBACK_FAILED, { reason, method: "google" });
   }, [failed, oauthFailed, reason]);
+  // A request-rendered page can skip Suspense's static fallback. Keep the
+  // controls disabled in either case until the first tap can change modes.
+  if (!hydrated) return <AuthFormFallback />;
   const initialError = failed
     ? "That sign-in link expired or couldn’t be opened in this browser. Please request a new link."
     : oauthFailed ? authErrorMessage({ code: reason }) : null;
@@ -42,6 +47,7 @@ export default function AuthPage() {
       <ul className="mb-5 space-y-1 text-sm text-bark">
         {ACCOUNT_PERKS.map(perk => <li key={perk} className="flex items-start gap-2"><Check size={16} strokeWidth={3} aria-hidden className="mt-0.5 shrink-0 text-forest" /><span>{perk}</span></li>)}
       </ul>
+      <noscript><p className="mb-4 text-sm font-bold">Turn on JavaScript to sign in or create an account.</p></noscript>
       <Suspense fallback={<AuthFormFallback />}><SignIn /></Suspense>
     </section>
     <p className="mt-5 text-sm text-bark">Just want snow emails? <Link href="/alerts" className="inline-flex min-h-11 items-center font-bold text-ink underline">Powder alerts don’t need an account →</Link></p>

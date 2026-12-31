@@ -32,6 +32,49 @@ test('signup resend uses confirmation endpoint and cooldown survives changing mo
   await expect(page.getByRole('button',{name:/Try again in/})).toBeDisabled();
 });
 
+async function beforeStartup(page: Page, url: string, check: () => Promise<void>) {
+  let release!: () => void;
+  const startup = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/_next/static/**", async (route) => {
+    if (route.request().resourceType() === "script") await startup;
+    await route.fallback();
+  });
+  try {
+    await page.goto(url, { waitUntil: "commit" });
+    await check();
+  } finally {
+    release();
+  }
+}
+
+test('the sign-in form only accepts input when it can handle the first tap', async ({ page }) => {
+  const code = page.getByRole("button", { name: "Email me a sign-in code instead" });
+  const email = page.getByLabel("Email address", { exact: true });
+  await beforeStartup(page, "/auth?next=/account", async () => {
+    await expect(code).toBeVisible();
+    await expect(code).toBeDisabled({ timeout: 2_000 });
+    await expect(email).toBeDisabled();
+    await expect(page.getByLabel("Password", { exact: true })).toBeDisabled();
+  });
+  await code.click();
+  await expect(email).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Email sign-in code", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Password", { exact: true })).toHaveCount(0);
+});
+
+test('the alerts picker waits for startup and keeps the first search and selection', async ({ page }) => {
+  const search = page.getByRole("main").getByLabel("Search resorts", { exact: true });
+  await beforeStartup(page, "/alerts", async () => {
+    await expect(search).toBeVisible();
+    await expect(search).toBeDisabled({ timeout: 2_000 });
+  });
+  await search.fill("Breckenridge");
+  const resort = page.getByRole("button", { name: "Breckenridge CO", exact: true });
+  await resort.click();
+  await expect(resort).toHaveAttribute("aria-pressed", "true");
+  await expect(search).toHaveValue("Breckenridge");
+});
+
 test('email codes handle expiration, establish a session and never enter the URL', async ({page}) => {
   await page.goto('/auth?next=/account');
   await page.getByRole('button',{name:'Email me a sign-in code instead'}).click();

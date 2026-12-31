@@ -58,6 +58,7 @@ export default async function AlertsPage() {
     <>
       <Header showSearch={false} />
       <main id="main-content" className="mx-auto max-w-2xl px-5 py-12">
+        <noscript><p className="mb-4 text-sm font-bold">Turn on JavaScript to choose mountains and set up powder alerts.</p></noscript>
         {/* useSearchParams inside AlertsPageContent client-renders this boundary
             on a static route; the fallback is what crawlers and the first paint
             see, so it carries the real h1 and the real picker, disabled until
