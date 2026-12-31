@@ -294,6 +294,13 @@ Since 2026-11-21 `forecast-sync` and `model-sync` print one line per failed Open
 
 `class` is one of `429`, `5xx`, `timeout` (the client's own abort), `network` (no response) or `other`; a 429 also carries `limit=minutely|hourly|daily|unstated`, read from Open-Meteo's reason text. The run's last line adds `Open-Meteo failures by class: …` (the 429s split by limit), `Run started …, ended …, took …` and, for `forecast-sync`, `Retention: N old runs pruned` or why it did not prune. See the model sync retry policy below. These lines help distinguish quota limits from outages.
 
+When Open-Meteo confirms the daily quota is exhausted, `forecast-sync` stops requesting
+points and exits with status 1, even if part of the issue was saved. The summary counts
+attempted failures. The other points remain on their last stored issue. A run with no
+successful new forecasts and one or more failures also exits 1. An already complete
+issue exits 0. Check the provider's reset time and leave room for the next scheduled
+forecast, the snow model and independent monitoring before retrying.
+
 ### Resort depth and model sync (migration 045)
 
 The existing operator sync checks the vetted sources in `lib/depth/sources.ts` on full runs. It skips reports fetched within two hours. Filtered runs and lift dry runs skip the depth job. No additional scheduled job is needed.

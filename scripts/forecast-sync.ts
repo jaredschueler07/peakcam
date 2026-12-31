@@ -234,8 +234,9 @@ async function main(): Promise<void> {
   let runsSkipped = 0;
   let pointsFailed = 0;
   let pointsRecovered = 0;
-  let resortsFailed = 0;
+  const failedResorts = new Set<string>();
   const failures = emptyTally();
+  const dailyLimitReached = () => failures.limitWindows.daily > 0;
   // Points that still failed after their in-place retries get one more pass at the end of the run.
   const retryLater: { resort: SyncResort; pt: ResortPoint; wanted: ModelRun["model"][] }[] = [];
 
@@ -262,7 +263,8 @@ async function main(): Promise<void> {
     }
   };
 
-  const logFinalFailure = (seen: OpenMeteoFailure | null, label: string) => {
+  const logFinalFailure = (resortId: string, seen: OpenMeteoFailure | null, label: string) => {
+    failedResorts.add(resortId);
     pointsFailed++;
     // One line per failed point, with the status, any Retry-After and
     // rate-limit headers and Open-Meteo's reason (lib/open-meteo-failure.ts).
@@ -272,11 +274,13 @@ async function main(): Promise<void> {
   };
 
   for (const resort of resorts) {
+    if (dailyLimitReached()) break;
     try {
       const points = resortPoints(resort);
       const models = modelsForCountry(resort.country);
       const existing = dryRun ? new Set<string>() : await existingRunKeys(resort.id, issuedAt);
       const perPoint: string[] = [];
+      let retryPending = false;
       for (const pt of points) {
         const wanted = models.filter((m) => !existing.has(`${pt.point}:${m}`));
         if (!wanted.length) {
@@ -289,10 +293,12 @@ async function main(): Promise<void> {
           // A daily or hourly limit, an empty 200 or another 4xx will not clear in 90 s: no second pass.
           if (retryDelayMs(last, 1, new Date()) != null) {
             retryLater.push({ resort, pt, wanted });
+            retryPending = true;
             perPoint.push(`${pt.point}: Open-Meteo failed (${last?.kind}${last?.status != null ? ` ${last.status}` : ""}), tried again at the end of the run`);
           } else {
-            logFinalFailure(last, label);
+            logFinalFailure(resort.id, last, label);
             perPoint.push(`${pt.point}: Open-Meteo failed (${last ? `${last.kind}${last.status != null ? ` ${last.status}` : ""}` : "empty response"})`);
+            if (dailyLimitReached()) break;
           }
           continue;
         }
@@ -307,24 +313,24 @@ async function main(): Promise<void> {
           }
         }
       }
-      console.log(`  OK   ${resort.name}\n       ${perPoint.join("\n       ")}`);
+      const result = failedResorts.has(resort.id) ? "FAIL" : retryPending ? "RETRY" : "OK";
+      console.log(`  ${result.padEnd(5)} ${resort.name}\n       ${perPoint.join("\n       ")}`);
     } catch (err) {
-      resortsFailed++;
+      failedResorts.add(resort.id);
       console.error(`  FAIL ${resort.name} — ${err instanceof Error ? err.message : String(err)}`);
     }
   }
 
   // End-of-run pass: the failed points get one more set of tries after a pause.
-  if (retryLater.length) {
+  if (retryLater.length && !dailyLimitReached()) {
     console.log(`\n[forecast-sync] ${retryLater.length} point(s) failed; trying them again in ${END_PASS_WAIT_MS / 1000} s`);
     await sleep(END_PASS_WAIT_MS);
-    const failedResorts = new Set<string>();
     for (const { resort, pt, wanted } of retryLater) {
+      if (dailyLimitReached()) break;
       try {
         const { runs, last, label } = await fetchPoint(resort, pt, wanted);
         if (!runs) {
-          logFinalFailure(last, label);
-          failedResorts.add(resort.id);
+          logFinalFailure(resort.id, last, label);
           continue;
         }
         await writeRuns(resort, pt, runs);
@@ -335,7 +341,11 @@ async function main(): Promise<void> {
         console.error(`  FAIL ${resort.name} ${pt.point} (end-of-run pass) — ${err instanceof Error ? err.message : String(err)}`);
       }
     }
-    resortsFailed += failedResorts.size;
+  }
+
+  const resortsFailed = failedResorts.size;
+  if (dailyLimitReached()) {
+    console.error("[forecast-sync] Open-Meteo daily limit reached. Stopped remaining calls and retries. This issue is incomplete.");
   }
 
   // Retention: once a day, in the 01:05 Central run (isPruneRun,
@@ -357,7 +367,9 @@ async function main(): Promise<void> {
   console.log(
     `\n[forecast-sync] Done. ${resorts.length} resorts, ${calls} Open-Meteo calls, ${runsWritten} runs ${dryRun ? "would be " : ""}written, ${runsSkipped} already present, ${pointsFailed} points failed (${pointsRecovered} recovered on the end-of-run pass), ${resortsFailed} resorts failed. Retention: ${shouldPrune ? `${pruned} old runs pruned${pruneFailed ? `, ${pruneFailed} resorts failed to prune` : ""}` : `not this run (${dryRun ? "dry run" : noPrune ? "--no-prune" : `only the run that starts before ${PRUNE_BEFORE_UTC_HOUR}:00 UTC prunes`})`}. Open-Meteo failures by class: ${formatTally(failures)}. Run ${formatRunWindow(startedAt, new Date())}. Weather data by Open-Meteo.com (CC BY 4.0).`,
   );
-  if (resortsFailed > 0 && resortsFailed === resorts.length) process.exit(1);
+  // Already-complete issues are successful no-ops. An exhausted quota always
+  // warrants attention, even if the first few points were written.
+  if (dailyLimitReached() || (resortsFailed > 0 && runsWritten === 0)) process.exitCode = 1;
 }
 
 main().catch((err) => {

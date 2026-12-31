@@ -19,6 +19,7 @@
 
 import { feetToMeters } from "@/lib/open-meteo";
 import { describeHttpFailure, describeThrownFailure, readFailureBody, type OpenMeteoFailureHandler } from "@/lib/open-meteo-failure";
+import { classifyProviderErrorReason } from "@/lib/open-meteo-retry";
 
 export const OPEN_METEO_ATTRIBUTION = "Weather data by Open-Meteo.com";
 export const OPEN_METEO_LICENSE = "CC BY 4.0";
@@ -222,8 +223,14 @@ export async function fetchModelRuns(
       if (onFailure) onFailure(describeHttpFailure(res, await readFailureBody(res), new Date()));
       return null;
     }
-    const data = (await res.json()) as OpenMeteoMultiModelResponse;
-    return parseModelRuns(data, req.models);
+    const data = (await res.json()) as OpenMeteoMultiModelResponse & { error?: boolean; reason?: unknown };
+    if (data?.error === true) {
+      const reason = typeof data.reason === "string" ? data.reason : null;
+      onFailure?.({ ...describeHttpFailure(res, reason, new Date()), kind: classifyProviderErrorReason(reason) });
+      return null;
+    }
+    const runs = parseModelRuns(data, req.models);
+    return runs.length ? runs : null;
   } catch (err) {
     onFailure?.(describeThrownFailure(err, new Date()));
     return null;
