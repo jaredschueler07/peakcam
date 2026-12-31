@@ -148,6 +148,18 @@ test("Mt. Rose routes only the broken North Views playlist to the operator after
   assert.equal(resortPlayback(result), result);
 });
 
+test("a successful playlist check after the confirmed outages restores native playback", () => {
+  for (const [slug, id] of [["white-pass", "couloir"], ["mt-rose", "mtrosesummit"]]) {
+    const good = cam({ id, embed_type: "iframe", youtube_id: null, last_probe_ok: true,
+      last_checked_at: "2026-12-31T12:00:00Z", embed_url: "https://player.brownrice.com/embed/" + id });
+    assert.equal(resortPlayback({ slug, cams: [good] }).cams[0], good);
+    for (const patch of [{ last_probe_ok: false }, { last_probe_ok: null }, { consecutive_failures: 1 },
+      { last_checked_at: null }, { last_checked_at: "invalid" }]) {
+      assert.equal(resortPlayback({ slug, cams: [{ ...good, ...patch }] }).cams[0].embed_type, "link");
+    }
+  }
+});
+
 test("Ski Apache keeps its retryable player and uses the current resort link even with no active cams", () => {
   const apache = cam({ embed_type: "iframe", embed_url: "https://player.brownrice.com/embed/apache" });
   const raw = { slug: "ski-apache", cam_page_url: "https://www.skiapache.com/webcam", cams: [apache] };

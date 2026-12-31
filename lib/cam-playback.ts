@@ -11,6 +11,12 @@ const avalanche = "https://player.brownrice.com/embed/sevenspringsavalanche";
 const whitePass = "https://skiwhitepass.com/mountain-cams";
 const couloir = "https://player.brownrice.com/embed/couloir";
 const northViews = "https://player.brownrice.com/embed/mtrosesummit";
+// Ignore the old snapshot-only passes that predate the confirmed playlist
+// failures. New successful media checks restore the same view and favorites.
+const failedPlaylists = new Map([
+  [couloir, Date.parse("2026-12-31T00:30:03.747Z")],
+  [northViews, Date.parse("2026-12-31T00:27:21.586Z")],
+]);
 const skiApache = "https://www.skiapache.com/mountain-info/live-webcams/";
 const puntaVideo = "https://g3.ipcamlive.com/player/player.php?alias=6a2c31a02eaf9&skin=white&autoplay=1&mute=1&disableautofullscreen=1&disablezoombutton=1&disableframecapture=1&disablestorageplayer=1&disabledownloadbutton=1&disableplaybackspeedbutton=1";
 const puntaSnapshot = "https://varitech.ar/cameras/cam001/latest.jpg";
@@ -85,6 +91,9 @@ export function resortPlayback<T extends { slug: string; cams: Cam[]; cam_page_u
     if (cam.embed_type !== "iframe" || !cam.embed_url) return cam;
     const choice = site.cameras.get(cam.embed_url);
     if (!choice) return cam;
+    const failedAt = failedPlaylists.get(cam.embed_url);
+    if (failedAt && cam.last_probe_ok === true && cam.consecutive_failures === 0 &&
+        cam.last_checked_at && Date.parse(cam.last_checked_at) > failedAt) return cam;
     const [anchor, name] = choice;
     changed = true;
     const link: Cam = {

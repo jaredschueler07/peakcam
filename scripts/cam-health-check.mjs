@@ -22,7 +22,8 @@
  *               the scheduled close is recorded but not counted
  *   ipcamlive   the provider's stream-state endpoint
  *   brownrice   the snapshot must not say "Invalid webcam name", then the
- *               HTTP status of the embed page
+ *               HTTP status of the embed page. Known false positives
+ *               require an HLS playlist check instead.
  *   WetMet UID  the exact player and its HLS playlist
  *   Las Leñas   recent decoded still plus an available StreamCastHD player
  *   other       HTTP status of the embed page
@@ -33,12 +34,15 @@
 
 import path from "node:path";
 import { ipcamliveStateUrl as ipcamlivePlayer, ipcamliveVerdict } from "../lib/cam-status/ipcamlive.mjs";
+import * as brownriceProbe from "../lib/cam-status/brownrice.ts";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadEnv, readTextCapped, sleep, supabaseHeaders } from "./rest-helpers.mjs";
 import { BIG_WHITE_PAGE, bigWhiteKey, parseBigWhiteFrames } from "../lib/big-white.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
+// launchd uses native Node type stripping. The tsx test loader uses CJS interop.
+const checkBrownrice = brownriceProbe.checkBrownrice ?? brownriceProbe.default.checkBrownrice;
 
 // ─── Load .env.local manually (same pattern as snotel-sync.mjs) ─────────
 
@@ -240,6 +244,14 @@ export function computeCamUpdate(cam, isAlive, { countFailure = true } = {}) {
 // `details.streamavailable` is 0, so the probe asks the same question.
 
 export const IPCAMLIVE_NO_STREAM = "ipcamlive: no stream";
+
+// These exact players returned a valid snapshot and an HTTP 200 player page
+// while no media played. Keep a link or retry available throughout an outage.
+const REQUIRE_PLAYLIST = new Set([
+  "https://player.brownrice.com/embed/apache",
+  "https://player.brownrice.com/embed/mtrosesummit",
+  "https://player.brownrice.com/embed/couloir",
+]);
 
 // Old catalog URLs may have HTTP schemes. The scheduled state request always uses HTTPS.
 export function ipcamliveStateUrl(embedUrl) {
@@ -573,7 +585,7 @@ async function probeWetmet(embedUrl, timeout, fetchImpl) {
  */
 export function countsTowardDisable(check, lat, date, hours = null) {
   if (!check || check.ok) return true;
-  if (check.inconclusive) return false;
+  if (check.inconclusive || check.playlistUnavailable) return false;
   if (check.noStream || check.staleImage) return !isOffSeasonAt(lat, date);
   if (isKnownOffHoursEnd(check, hours, date)) return false;
   return true;
@@ -967,6 +979,15 @@ export async function checkCamOnce(cam, timeout, { fetchImpl = fetch, loadBigWhi
     if (verdict === "down") return { ok: false, status: 200, error: IPCAMLIVE_NO_STREAM, retryable: false, noStream: true };
   }
 
+  if (cam.embed_type === "iframe" && REQUIRE_PLAYLIST.has(cam.embed_url)) {
+    const state = await checkBrownrice(cam.embed_url, fetchImpl);
+    if (state === "available") return { ok: true, status: 200 };
+    if (state === "unavailable") {
+      return { ok: false, status: 0, playlistUnavailable: true, retryable: false, error: "brownrice: playlist unavailable" };
+    }
+    return { ok: false, status: 0, inconclusive: true, retryable: false, error: "brownrice: playlist unverified" };
+  }
+
   // Brownrice players: ask for the snapshot the site shows as this cam's
   // still. Only "Invalid webcam name" is a verdict; a picture, an error
   // status, any other page or any network trouble is "unknown" and falls
@@ -976,7 +997,7 @@ export async function checkCamOnce(cam, timeout, { fetchImpl = fetch, loadBigWhi
     let verdict = "unknown";
     let status = 0;
     try {
-      const resp = await fetch(brownrice, {
+      const resp = await fetchImpl(brownrice, {
         headers: { ...HEADERS, "Accept": "image/jpeg,image/png,image/*,*/*" },
         redirect: "follow",
         signal: AbortSignal.timeout(timeout),
@@ -1138,6 +1159,7 @@ async function main() {
   const now = new Date();
   let offSeasonDark = 0;
   let offHoursDark = 0;
+  let missingPlaylists = 0;
   const reasons = { youtubeDead: 0, staleImage: 0, notImage: 0, livenessUnknown: 0 };
 
   const results = { working: [], dead: [] };
@@ -1190,7 +1212,10 @@ async function main() {
     const hours = publishedHoursFor(cam.embed_url);
     const countFailure = countsTowardDisable(check, latByResort.get(cam.resort_id), now, hours);
     if (!check.ok && !countFailure) {
-      if (isKnownOffHoursEnd(check, hours, now)) {
+      if (check.playlistUnavailable) {
+        missingPlaylists++;
+        console.log(`  ....  keeping retry or operator link during playlist outage: ${cam.name}`);
+      } else if (isKnownOffHoursEnd(check, hours, now)) {
         offHoursDark++;
         console.log(`  ....  outside published hours (${hours.open}–${hours.close} ${hours.timeZone}), stream ended at the scheduled close, not counted: ${cam.name}`);
       } else {
@@ -1244,7 +1269,7 @@ async function main() {
     `\n[cam-health] Done. ${results.working.length}/${cams.length} cams healthy.`
   );
   console.log(
-    `[cam-health] ${disabledCount} disabled this run, ${recoveredCount} recovered, ${tlsCount} failing TLS, ${offSeasonDark} off-season with no stream (not counted), ${offHoursDark} outside published stream hours (not counted), ${inconclusiveCount} inconclusive`
+    `[cam-health] ${disabledCount} disabled this run, ${recoveredCount} recovered, ${tlsCount} failing TLS, ${offSeasonDark} off-season with no stream (not counted), ${offHoursDark} outside published stream hours (not counted), ${missingPlaylists} unavailable playlists (not counted), ${inconclusiveCount} inconclusive`
   );
   console.log(
     `[cam-health] Dead by rule: ${reasons.youtubeDead} YouTube stream ended/unavailable, ${reasons.staleImage} image frame older than ${IMAGE_STALE_DAYS} days, ${reasons.notImage} image URL not serving an image; ${reasons.livenessUnknown} YouTube liveness unknown (HTTP status only)`

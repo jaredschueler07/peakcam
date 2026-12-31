@@ -525,6 +525,34 @@ test("brownriceVerdict: the provider's own \"Invalid webcam name\" page is the o
   assert.strictEqual(BROWNRICE_INVALID_NAME, "brownrice: invalid webcam name");
 });
 
+test("known false-positive Brownrice frames require a playable playlist to clear an outage", async () => {
+  for (const id of ["apache", "mtrosesummit", "couloir"]) {
+    const embed = "https://player.brownrice.com/embed/" + id;
+    const cam = { embed_type: "iframe", embed_url: embed, is_active: true, auto_disabled: false, consecutive_failures: 0 };
+    const config = "https://live4.brownrice.com/?sn=" + id;
+    const playlist = "https://streamer8.brownrice.com/" + id + "/" + id + ".stream/main_playlist.m3u8";
+    const probe = (status) => checkCamOnce(cam, 1000, { fetchImpl: async url => {
+      if (url === embed) return new Response('<script src="' + config + '"></script>');
+      if (url === config) return new Response('camera_a1b2c3d4e5f6a1b2c3d4["playlistUrl"]="' + playlist + '";');
+      if (url === playlist) {
+        if (!status) throw new Error("TLS failure");
+        return new Response("#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\npart.ts", { status });
+      }
+      return new Response("still", { headers: { "content-type": "image/jpeg" } });
+    } });
+    const missing = await probe(404);
+    assert.equal(missing.ok, false);
+    assert.equal(missing.retryable, false);
+    assert.equal(countsTowardDisable(missing, 38, new Date("2026-12-30")), false);
+    const { body } = computeProbePatch(cam, false, { countFailure: false });
+    assert.equal(body.last_probe_ok, false);
+    assert.equal(body.is_active, undefined);
+    assert.equal(body.consecutive_failures, undefined);
+    assert.equal((await probe(0)).inconclusive, true);
+    assert.equal((await probe(200)).ok, true);
+  }
+});
+
 test("brownriceVerdict: a picture, an error status or any other page is unknown, never a failure", () => {
   const page = (text) => new TextEncoder().encode(text);
   for (const [label, answer] of [

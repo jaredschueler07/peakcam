@@ -235,6 +235,7 @@ value below zero. The site and the API call a checked row `live` at `0` unless `
 | camstreamer `…/embed/<id>` | the YouTube stream the embed page currently serves is live (outside an embed's published hours, see below) | `camstreamer → youtube: …` |
 | ipcamlive player | the provider's stream-state endpoint reports a stream | `ipcamlive: no stream` |
 | Brownrice player (`player.brownrice.com`, `liveN.brownrice.com`) | the snapshot `player.brownrice.com/snapshot/<stream>` is not the provider's "Invalid webcam name." page, and the player page answers below 400 | `brownrice: invalid webcam name`, or the HTTP/TLS error |
+| Brownrice exceptions `apache`, `mtrosesummit` and `couloir` | the player must supply a recognized HLS playlist with media | A missing playlist marks the view offline while preserving the retry or resort link. An inconclusive check leaves the previous result intact. |
 | WetMet UID iframe | the player returns a valid HLS playlist on an approved host | Playlist HTTP 404 or 410 means no stream. Apply the seasonal rule. Skip writes for redirects, timeouts and unrecognized responses. |
 | Las Leñas StreamCastHD | the player responds and the sandbox decoded a frame within the last two hours | Preserve the previous result when the capture time is missing, invalid, stale or in the future. |
 | Big White | current named JPEGs from the canonical official list | unavailable list or missing match keeps prior result |
@@ -248,7 +249,9 @@ value below zero. The site and the API call a checked row `live` at `0` unless `
   not a picture and contains "Invalid webcam name" (a deleted stream name; the player page
   itself still answers 200). A picture, an error status, any other page or a network error is
   no verdict, and the row is judged on the player page as before. One extra GET per Brownrice
-  row per run.
+  row per run, except for the three playlist checks above. Those use the same bounded
+  player and playlist probe as the website. Run the scheduled checker with Node 24 or
+  later so it can read the shared TypeScript module directly.
 - **Off-season.** At a resort that is out of season (`isOffSeasonAt`, the same months as
   `lib/map-utils` `isOffSeason`), "no stream", "invalid webcam name" and "frame N days old" are
   recorded but not counted: operators switch cameras off for the summer. The run writes
