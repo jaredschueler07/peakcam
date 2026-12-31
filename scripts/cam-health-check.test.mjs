@@ -1159,6 +1159,10 @@ test("seasons: hours apply only in the listed months, read in Arizona time; outs
   assert.strictEqual(counts(endedCheck("2027-07-10T01:30:00+00:00"), BASE_EMBED, "2027-07-10T11:00:00Z"), true);
   // 03:00Z on May 1 is still April 30 in Arizona: in a listed month.
   assert.strictEqual(counts(endedCheck("2027-05-01T01:30:00+00:00"), BASE_EMBED, "2027-05-01T03:00:00Z"), false);
+  // The early check on May 1 should still respect the published April 30 close.
+  assert.strictEqual(counts(endedCheck("2027-05-01T01:30:00Z"), BASE_EMBED, "2027-05-01T11:00:00Z"), false);
+  // The early check on November 1 cannot assume hours for October 31.
+  assert.strictEqual(counts(endedCheck("2026-11-01T01:30:00Z"), BASE_EMBED, "2026-11-01T12:00:00Z"), true);
   // Same pair a day later: May 1 in Arizona, not listed.
   assert.strictEqual(counts(endedCheck("2027-05-02T01:30:00+00:00"), BASE_EMBED, "2027-05-02T03:00:00Z"), true);
   // The off-season rule for seasonal darkness is untouched by the hours.

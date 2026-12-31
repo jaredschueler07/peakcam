@@ -715,8 +715,8 @@ export function zonedWallTimeToUtc(year, month, day, minutes, timeZone) {
 /**
  * Pure. True when a failed camstreamer check is the operator's published
  * nightly gap rather than an outage: the check ran outside the published
- * hours, in a listed month, and the stream the embed served ended "stream
- * ended" at the most recent scheduled close. Anything else is false.
+ * hours, and the stream ended at the most recent scheduled close in a
+ * listed month. Anything else is false.
  */
 export function isKnownOffHoursEnd(check, hours, now) {
   if (!hours || !check || check.ok || !check.youtubeDead) return false;
@@ -724,7 +724,6 @@ export function isKnownOffHoursEnd(check, hours, now) {
   const endedAt = Date.parse(check.streamEndedAt ?? "");
   if (!Number.isFinite(endedAt)) return false;
   const local = zonedParts(now, hours.timeZone);
-  if (!hours.months.includes(local.month)) return false;
   const open = hhmm(hours.open);
   const close = hhmm(hours.close);
   const inHours = local.minutes >= open + OPEN_GRACE_MINUTES && local.minutes < close;
@@ -732,6 +731,8 @@ export function isKnownOffHoursEnd(check, hours, now) {
   // The most recent scheduled close: today's once it has passed, else yesterday's.
   const dayOffset = local.minutes >= close ? 0 : -1;
   const d = new Date(Date.UTC(local.year, local.month - 1, local.day + dayOffset));
+  // A pre-opening probe belongs to the previous local day's schedule.
+  if (!hours.months.includes(d.getUTCMonth() + 1)) return false;
   const lastClose = zonedWallTimeToUtc(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), close, hours.timeZone);
   return Math.abs(endedAt - lastClose) <= END_TOLERANCE_MINUTES * 60000;
 }
