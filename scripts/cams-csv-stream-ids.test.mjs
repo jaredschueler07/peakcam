@@ -1,7 +1,7 @@
 // Dependency-free checks on data/cams.csv stream ids (runs with plain `node --test`).
-// The Dec 15 2026 restore pins the 11 rows whose YouTube streams were rotated by
-// Mountain High, Calabogie Peaks and Arizona Snowbowl. Each new id was checked
-// against the resort's own cam page and played as an embed before it went in.
+// The Dec 15 restore pins 11 rows. Mountain High rotated three streams on Dec 17.
+// The replacement IDs below were checked against the resort's own Streams tab,
+// exact camera titles and the watch page's live and embeddable verdict on Dec 29.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -35,14 +35,19 @@ function parseCsv(text) {
 const cams = parseCsv(readFileSync(CSV, "utf-8"));
 
 const RESTORED = [
-  ["mountain-high", "Upper Chisholm", "LNYP-xJQRvE"],
-  ["mountain-high", "Borderline", "4Y52R7M_aH0"],
+  ["mountain-high", "Upper Chisholm", "kWAbXX6Spbo"],
+  ["mountain-high", "Borderline", "mHH2fvPGE6E"],
   ["mountain-high", "West Base", "wERYKNSUFAA"],
   ["mountain-high", "Playground", "JK043cFSnXA"],
   ["mountain-high", "WSC Bullwheel", "58cTDjhnqBk"],
   ["mountain-high", "Yeti's Snowplay", "xSqlQHSc6hA"],
-  ["mountain-high", "East Summit", "z52GD2J2IA0"],
+  ["mountain-high", "East Summit", "pyMunW9iHq4"],
   ["mountain-high", "North Lodge", "OicMR8by9XQ"],
+  ["la-parva", "Parva Chica", "j-JjlvLkxAQ"],
+  ["la-parva", "Escuela de Ski", "SFWOHB7eJRM"],
+  ["la-parva", "Cima Tórtolas", "ebY0tHOjaXM"],
+  ["la-parva", "Base Alpha", "oCA59qUdDrE"],
+  ["la-parva", "Mirador de Fabres", "fiCZYhj2Ymk"],
   ["calabogie-peaks", "Mountain View Cam", "eERczQdXbaM"],
   ["calabogie-peaks", "Calabogie Peaks Resort Cam", "ze5KdRCa8yY"],
   ["arizona-snowbowl", "Arizona Gondola Camera", "PF7oFF3_qTE"],
@@ -50,12 +55,36 @@ const RESTORED = [
 
 test("the restored rows carry their verified stream ids and are active", () => {
   for (const [slug, name, id] of RESTORED) {
-    const row = cams.find((c) => c.resort_slug === slug && c.youtube_id === id);
+    const matches = cams.filter(c => c.resort_slug === slug && c.name === name && c.is_active === "true");
+    assert.equal(matches.length, 1, slug + " / " + name);
+    const [row] = matches;
+    assert.equal(row.youtube_id, id);
     assert.ok(row, `${slug}/${name} should use ${id}`);
     assert.equal(row.name, name, `${id} should belong to ${slug}/${name}`);
     assert.equal(row.embed_type, "youtube");
     assert.equal(row.embed_url, `https://www.youtube.com/embed/${id}`);
     assert.equal(row.is_active, "true", `${slug}/${name} should be active`);
+  }
+});
+
+test("retired Mountain High and La Parva stream IDs are absent", () => {
+  for (const old of ["LNYP-xJQRvE", "4Y52R7M_aH0", "z52GD2J2IA0", "IXJ24EBzO_s", "Dkx-_pSWjZw", "LYq7Zt-O81Y"]) {
+    assert.equal(cams.some(c => c.youtube_id === old || c.embed_url.endsWith("/" + old)), false);
+  }
+});
+
+test("Heavenly and Roundtop publish the working replacement views without reusing retired names", () => {
+  for (const [slug, retired, replacements] of [
+    ["heavenly", "Snow Stake", [["Top of Dipper", "heavenlydipper"], ["East Peak", "heavenlyeastpeak"]]],
+    ["roundtop", "Summit", [["Roundtop", "roundtop1"], ["Disco", "roundtopdisco"], ["J Bar", "roundtopjbar"]]],
+  ]) {
+    const active = cams.filter(c => c.resort_slug === slug && c.is_active === "true");
+    assert.equal(active.some(c => c.name === retired), false);
+    for (const [name, player] of replacements) {
+      const url = "https://player.brownrice.com/embed/" + player;
+      const views = active.filter(c => c.name === name || c.embed_url === url);
+      assert.deepEqual(views.map(c => [c.name, c.embed_type, c.embed_url]), [[name, "iframe", url]]);
+    }
   }
 });
 

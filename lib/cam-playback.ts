@@ -10,6 +10,8 @@ const windham = "https://www.windhammountainclub.com/mountain-cam/";
 const avalanche = "https://player.brownrice.com/embed/sevenspringsavalanche";
 const whitePass = "https://skiwhitepass.com/mountain-cams";
 const couloir = "https://player.brownrice.com/embed/couloir";
+const northViews = "https://player.brownrice.com/embed/mtrosesummit";
+const skiApache = "https://www.skiapache.com/mountain-info/live-webcams/";
 const puntaVideo = "https://g3.ipcamlive.com/player/player.php?alias=6a2c31a02eaf9&skin=white&autoplay=1&mute=1&disableautofullscreen=1&disablezoombutton=1&disableframecapture=1&disablestorageplayer=1&disabledownloadbutton=1&disableplaybackspeedbutton=1";
 const puntaSnapshot = "https://varitech.ar/cameras/cam001/latest.jpg";
 const novicios = "https://g3.ipcamlive.com/player/player.php?alias=pistanovicios&autoplay=1";
@@ -32,6 +34,9 @@ const sites = new Map<string, { page: string; cameras: Map<string, [string, stri
   ["white-pass", { page: whitePass, cameras: new Map<string, [string, string?]>([
     [couloir, ["", "Couloir Express · Other White Pass cameras"]],
   ]) }],
+  ["mt-rose", { page: "https://skirose.com/the-mountain-web-cams/", cameras: new Map<string, [string, string?]>([
+    [northViews, ["", "North Views unavailable · Other resort cameras"]],
+  ]) }],
   ["cerro-catedral", { page: "https://catedralaltapatagonia.com/webcams/", cameras: new Map<string, [string, string?]>([
     [puntaVideo, ["", "Punta Princesa video unavailable · Resort cameras"]],
   ]) }],
@@ -40,9 +45,9 @@ const sites = new Map<string, { page: string; cameras: Map<string, [string, stri
   ]) }],
 ]);
 
-// Older database rows still point to a retired page, even if Couloir
-// has since disappeared from the active camera list.
+// Correct only known retired pages, even when no cameras are listed.
 export function currentCameraPage(url: string | null | undefined) {
+  if (url === "https://www.skiapache.com/webcam") return skiApache;
   return url === "https://skiwhitepass.com/plan-your-visit/mountain-cams/" ? whitePass : url;
 }
 
@@ -57,6 +62,10 @@ const gunstockLabels = new Map<string, string>([
  * the embed health check as evidence that the external page is playing. */
 export function resortPlayback<T extends { slug: string; cams: Cam[]; cam_page_url?: string | null }>(resort: T): T {
   const site = sites.get(resort.slug);
+  if (resort.slug === "ski-apache") {
+    const page = currentCameraPage(resort.cam_page_url);
+    return page === resort.cam_page_url ? resort : { ...resort, cam_page_url: page };
+  }
   if (resort.slug === "gunstock" || resort.slug === "silver-mountain") {
     let updated = false;
     const cams = resort.cams.map((cam): Cam => {
@@ -81,8 +90,9 @@ export function resortPlayback<T extends { slug: string; cams: Cam[]; cam_page_u
     const link: Cam = {
       ...cam, name: name ?? cam.name, embed_type: "link", embed_url: site.page + anchor,
       last_checked_at: null, last_probe_ok: null, consecutive_failures: 0,
+      still_url: null, still_captured_at: null, still_source: null,
     };
-    if (cam.embed_url === avalanche || cam.embed_url === couloir || cam.embed_url === puntaVideo || cam.embed_url === novicios) unavailable = link;
+    if ([avalanche, couloir, northViews, puntaVideo, novicios].includes(cam.embed_url)) unavailable = link;
     return link;
   });
   // Keep working views first on mobile. The resort already supplies a

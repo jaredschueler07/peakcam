@@ -36,10 +36,11 @@ const getWebcamsResort = cache(async (slug: string) => {
   return resorts.find((r) => r.is_active && r.slug === slug) ?? null;
 });
 
-function activeCams<T extends { id: string; name: string; embed_type: string; is_active: boolean; auto_disabled: boolean }>(cams: readonly T[]): T[] {
+function activeCams<T extends { id: string; name: string; embed_type: string; is_active: boolean; auto_disabled: boolean; last_probe_ok?: boolean | null }>(cams: readonly T[]): T[] {
   return cams
     .filter((c) => c.is_active && !c.auto_disabled)
     .sort((a, b) => Number(a.embed_type === "link") - Number(b.embed_type === "link")
+      || Number(a.last_probe_ok === false) - Number(b.last_probe_ok === false)
       || a.name.localeCompare(b.name, "en") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
@@ -194,6 +195,11 @@ export default async function ResortWebcamsPage({ params }: { params: Promise<{ 
                 </a>
               )}
             </div>
+            {resort.slug === "sunrise-park" && (
+              <p className="mb-4 text-sm text-bark">
+                Sunrise Park streams daily from 6:30 AM to 6:30 PM Arizona time.
+              </p>
+            )}
             <WebcamGrid
               cams={cams}
               resortSlug={resort.slug}

@@ -130,6 +130,35 @@ test("White Pass offers the current camera page after its other views for the of
   assert.equal(resortPlayback({ ...newer, cams: [couloir] }).cam_page_url, newer.cam_page_url);
 });
 
+test("Mt. Rose routes only the broken North Views playlist to the operator after playable views", () => {
+  const down = cam({ id: "north", embed_type: "iframe", youtube_id: null, last_probe_ok: true,
+    embed_url: "https://player.brownrice.com/embed/mtrosesummit", still_url: "https://example.com/frame.jpg" });
+  const healthy = { ...down, id: "other", embed_url: "https://player.brownrice.com/embed/mtrose1" };
+  const result = resortPlayback({ slug: "mt-rose", cams: [down, healthy] });
+  const [first, link] = result.cams;
+  assert.equal(first, healthy);
+  assert.equal(link.id, "north");
+  assert.equal(link.embed_url, "https://skirose.com/the-mountain-web-cams/");
+  assert.equal(link.embed_type, "link");
+  assert.equal(link.still_url, null);
+  assert.equal(link.last_probe_ok, null);
+  assert.match(render(link), /North Views unavailable/);
+  assert.doesNotMatch(render(link), /<iframe|livePulse|Tap to load live cam/);
+  assert.equal(resortPlayback({ slug: "another", cams: [down] }).cams[0], down);
+  assert.equal(resortPlayback(result), result);
+});
+
+test("Ski Apache keeps its retryable player and uses the current resort link even with no active cams", () => {
+  const apache = cam({ embed_type: "iframe", embed_url: "https://player.brownrice.com/embed/apache" });
+  const raw = { slug: "ski-apache", cam_page_url: "https://www.skiapache.com/webcam", cams: [apache] };
+  const current = "https://www.skiapache.com/mountain-info/live-webcams/";
+  assert.equal(resortPlayback(raw).cam_page_url, current);
+  assert.equal(resortPlayback(raw).cams[0], apache);
+  assert.equal(resortPlayback({ ...raw, cams: [] }).cam_page_url, current);
+  const newer = { ...raw, cam_page_url: "https://www.skiapache.com/new" };
+  assert.equal(resortPlayback(newer), newer);
+});
+
 test("a restricted Andes camera keeps its ID and offers the resort page after working views", () => {
   for (const [slug, alias, page] of [
     ["cerro-catedral", "6a2c31a02eaf9&skin=white&autoplay=1&mute=1&disableautofullscreen=1&disablezoombutton=1&disableframecapture=1&disablestorageplayer=1&disabledownloadbutton=1&disableplaybackspeedbutton=1", "https://catedralaltapatagonia.com/webcams/"],
