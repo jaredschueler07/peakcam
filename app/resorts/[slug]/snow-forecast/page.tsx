@@ -185,7 +185,7 @@ export default async function ResortSnowForecastPage({ params }: { params: Promi
               <a href={FORECAST_CREDITS[0].url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-ink">
                 {FORECAST_CREDITS[0].text}
               </a>{" "}
-              ({FORECAST_CREDITS[0].license}). Updated every 8 hours.
+              ({FORECAST_CREDITS[0].license}). Updates are scheduled every 8 hours.
             </p>
           </div>
         </section>

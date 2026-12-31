@@ -695,11 +695,11 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
           </section>
         )}
 
-        {/* ForecastTable — 5-day morning/afternoon/evening */}
+        {/* The hourly periods and the daily snow blend cover different windows. */}
         {forecastPeriods && forecastPeriods.length > 0 ? (
           <section id="forecast" className="scroll-mt-20">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="font-heading text-xl font-semibold uppercase tracking-wider text-ink">5-Day Forecast</h2>
+              <h2 className="font-heading text-xl font-semibold uppercase tracking-wider text-ink">Snow and weather</h2>
               {isUS && (
                 <a
                   href={`https://forecast.weather.gov/MapClick.php?lat=${resort.lat}&lon=${resort.lng}`}
@@ -718,19 +718,20 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
                 <ForecastStrip data={forecastStrip} />
               </div>
             )}
+            <h3 className="mb-2 font-display text-lg font-bold text-ink">Weather by time of day</h3>
             <ForecastTable periods={forecastPeriods} />
             <p className="text-bark text-xs mt-2">
               {forecastStrip
-                ? `Snow amounts: PeakCam blend of ${forecastStrip.summary.models.length} models (Open-Meteo, CC BY 4.0) · Narrative, temperature and wind: ${isUS ? "National Weather Service" : "Open-Meteo"} · Updated hourly`
+                ? `Snow amounts use the PeakCam blend where available (Open-Meteo, CC BY 4.0). The hourly weather feed from ${isUS ? "the National Weather Service" : "Open-Meteo"} supplies the outlook, temperatures and wind.`
                 : isUS
-                  ? "Via National Weather Service · Updated hourly · Snow amounts are estimates from the forecast wording"
-                  : "Via Open-Meteo · Updated hourly"}
+                  ? "National Weather Service · Snow amounts are estimates from the forecast wording."
+                  : "Weather data by Open-Meteo.com (CC BY 4.0)"}
             </p>
           </section>
         ) : (
           <section id="forecast" className="scroll-mt-20">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="font-heading text-xl font-semibold uppercase tracking-wider text-ink">{forecastStrip ? `${forecastStrip.daily.length}-Day Forecast` : "5-Day Forecast"}</h2>
+              <h2 className="font-heading text-xl font-semibold uppercase tracking-wider text-ink">{forecastStrip ? `${forecastStrip.daily.length}-Day Forecast` : "Weather forecast"}</h2>
               {isUS && (
                 <a
                   href={`https://forecast.weather.gov/MapClick.php?lat=${resort.lat}&lon=${resort.lng}`}

@@ -7,6 +7,8 @@ import { forecastDate, forecastRange } from "@/lib/forecast/display";
 /** What the resort page gets from the server: the blended days and the summary, already serialised. */
 export interface ForecastStripData {
   summary: ForecastSummaryPublic;
+  /** Formatted on the server from the newest contributing issue, even after a missed sync. */
+  issuedLabel: string;
   daily: ForecastBlendDayPublic[];
   /** Where to read the method and the per-model view. */
   apiUrl: string;
@@ -52,6 +54,7 @@ export function ForecastStrip({ data }: { data: ForecastStripData }) {
         <div>
           <p className="font-mono font-bold text-[11px] uppercase tracking-[0.14em] text-bark">{summary.point} snow outlook · {range}</p>
           <p className="font-display font-black text-ink text-[17px] leading-tight">{headline(summary, daily.length)}</p>
+          <p className="mt-1 text-xs text-bark">Latest model run · <time dateTime={summary.issuedAt}>{data.issuedLabel}</time></p>
         </div>
         {first && (
           <p className="font-mono text-[11px] text-bark" aria-label="Model agreement for the first day">

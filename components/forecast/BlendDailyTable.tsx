@@ -30,8 +30,8 @@ export function BlendDailyTable({ summary, daily, elevationFt }: { summary: Fore
   return (
     <>
       <p className="mt-2 text-sm text-bark">
-        {summary.point === "summit" ? "Summit" : "Base"} point{elevationFt != null ? ` at ${Math.round(elevationFt).toLocaleString("en-US")} ft` : ""} · issued{" "}
-        <time dateTime={summary.issuedAt}>{formatMountainTime(summary.issuedAt)}</time> · {summary.models.length} models:{" "}
+        {summary.point === "summit" ? "Summit" : "Base"} point{elevationFt != null ? ` at ${Math.round(elevationFt).toLocaleString("en-US")} ft` : ""} · Latest model run{" "}
+        <time dateTime={summary.issuedAt}>{formatMountainTime(summary.issuedAt)}</time> · {summary.models.length} model{summary.models.length === 1 ? "" : "s"} ·{" "}
         {summary.models.map(modelLabel).join(", ")}.
       </p>
       <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(130px,1fr))]">

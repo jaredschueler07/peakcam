@@ -9,7 +9,7 @@ import { SCORE_HISTORY_DAYS } from "@/lib/score";
 import { resortConditionsView } from "@/lib/public-api/conditions";
 import { pickResortTimelapse, recentTimelapses } from "@/lib/cam-timelapse";
 import { serializeStations } from "@/lib/public-api/serialize";
-import { isModelEstimate, resortSentence } from "@/lib/quotable";
+import { formatMountainTime, isModelEstimate, resortSentence } from "@/lib/quotable";
 import { stationFor } from "@/lib/stations";
 import { getLatestSnowpackDays } from "@/lib/supabase";
 import { withObservedDate } from "@/lib/provenance";
@@ -181,6 +181,7 @@ export default async function ResortPage({
   const forecastStrip: ForecastStripData | null = blended
     ? {
         summary: serializeSummary(blended.blend, blended.point, blended.issuedAt),
+        issuedLabel: formatMountainTime(blended.issuedAt),
         daily: serializeBlendDays(blended.blend),
         apiUrl: `/api/v1/resorts/${resort.slug}/forecast`,
       }
