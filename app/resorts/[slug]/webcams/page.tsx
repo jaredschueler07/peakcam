@@ -5,7 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getAllResorts, getAllResortSlugs, getResortCamTimelines, getResortTimelapses } from "@/lib/supabase";
 import { clipDurationSeconds, pickResortTimelapse, recentTimelapses } from "@/lib/cam-timelapse";
-import { camHealthSummary, camLive } from "@/lib/cam-health";
+import { camHealthSummary, camLive, orderedActiveCams } from "@/lib/cam-health";
 import { formatMountainTime } from "@/lib/quotable";
 import { stateLabel } from "@/lib/resort-copy";
 import { breadcrumbListLd, resortBreadcrumb, resortTabMarkdownPath, resortTabUrl, webcamsTitle } from "@/lib/resort-pages";
@@ -36,19 +36,11 @@ const getWebcamsResort = cache(async (slug: string) => {
   return resorts.find((r) => r.is_active && r.slug === slug) ?? null;
 });
 
-function activeCams<T extends { id: string; name: string; embed_type: string; is_active: boolean; auto_disabled: boolean; last_probe_ok?: boolean | null }>(cams: readonly T[]): T[] {
-  return cams
-    .filter((c) => c.is_active && !c.auto_disabled)
-    .sort((a, b) => Number(a.embed_type === "link") - Number(b.embed_type === "link")
-      || Number(a.last_probe_ok === false) - Number(b.last_probe_ok === false)
-      || a.name.localeCompare(b.name, "en") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-}
-
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const resort = await getWebcamsResort(slug);
   if (!resort) return {};
-  const cams = activeCams(resort.cams);
+  const cams = orderedActiveCams(resort.cams, "name");
   const pageUrl = resortTabUrl(slug, "webcams");
   const title = webcamsTitle(resort.name, cams.length);
   const description =
@@ -76,7 +68,7 @@ export default async function ResortWebcamsPage({ params }: { params: Promise<{ 
   const resort = await getWebcamsResort(slug);
   if (!resort) return notFound();
 
-  const cams = activeCams(resort.cams);
+  const cams = orderedActiveCams(resort.cams, "name");
   const camIds = cams.map((c) => c.id);
   const [timelinesRaw, clips] = await Promise.all([getResortCamTimelines(resort.id, camIds, 24), getResortTimelapses(resort.id, camIds)]);
   const timelapses = recentTimelapses(clips ?? [], new Date().getTime());

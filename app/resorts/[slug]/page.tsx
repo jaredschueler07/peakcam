@@ -40,7 +40,7 @@ import type { ForecastStripData } from "@/components/resort/ForecastStrip";
 import { ResortDetailPage } from "@/components/resort/ResortDetailPage";
 import { camDisplayName, camElevationText } from "@/lib/cam-name";
 import { cameraPreview } from "@/lib/cam-preview";
-import { camLive } from "@/lib/cam-health";
+import { camLive, orderedActiveCams } from "@/lib/cam-health";
 import { structuredDataStill } from "@/lib/cam-preview";
 import {
   buildResortMetaDescription,
@@ -167,10 +167,7 @@ export default async function ResortPage({
   // Still-archive strip (migration 024): the page's lead cam first — the same
   // "first embeddable active cam" rule ResortDetailPage uses — so the strip
   // shows the cam the visitor is already looking at when it has frames.
-  const camOrder = [
-    ...resort.cams.filter((cam) => cam.is_active && !cam.auto_disabled && cam.embed_type !== "link"),
-    ...resort.cams.filter((cam) => cam.is_active && !cam.auto_disabled && cam.embed_type === "link"),
-  ].map((cam) => cam.id);
+  const camOrder = orderedActiveCams(resort.cams).map(cam => cam.id);
 
   // Stored multi-model blend (P4; scripts/forecast-sync.ts every 8 h, read
   // through the same 15-minute cache as /api/v1). The blend supplies the snow

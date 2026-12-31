@@ -17,6 +17,21 @@ export function camLive(cam: Pick<Cam, "auto_disabled" | "consecutive_failures" 
   return (cam.consecutive_failures ?? 0) === 0;
 }
 
+/** Keep the overview, its archive, and the camera directory in the same
+ * health order. Preserve catalog preference within a group on the overview. */
+export function orderedActiveCams(cams: readonly Cam[], order: "catalog" | "name" = "catalog"): Cam[] {
+  const priority = (cam: Cam) => {
+    if (cam.embed_type === "link") return 3;
+    const live = camLive(cam);
+    return live === true ? 0 : live === null ? 1 : 2;
+  };
+  return cams.filter(c => c.is_active && !c.auto_disabled).sort((a, b) => {
+    const group = priority(a) - priority(b);
+    if (group || order === "catalog") return group;
+    return a.name.localeCompare(b.name, "en") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  });
+}
+
 /** The pill on a healthy click-to-play tile. tests/e2e/mobile-flows.spec.ts clicks this text. */
 export const CAM_PROMPT_LIVE = "Tap to load live cam";
 

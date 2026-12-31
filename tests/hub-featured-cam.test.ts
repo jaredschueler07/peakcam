@@ -21,11 +21,12 @@ function cam(over: Partial<Cam> = {}): Cam {
 }
 
 const render = (c: Cam) => renderToStaticMarkup(createElement(HubFeaturedCam, { cam: c, resortSlug: "breckenridge", resortName: "Breckenridge" }));
+const visibleAction = /<button[^>]*>[\s\S]*?Breckenridge[\s\S]*?Peak 8 Summit[\s\S]*?Load (?:live )?feed<\/span>[\s\S]*?<\/button>/;
 
 test("the featured camera name comes from the visible resort, view and action", () => {
   const html = render(cam());
   assert.doesNotMatch(html, /<button[^>]*aria-label=/);
-  assert.match(html, /<button[^>]*>.*Breckenridge.*Peak 8 Summit.*Load (?:live )?feed<\/span>.*<\/button>/s);
+  assert.match(html, visibleAction);
   assert.match(html, />Load live feed<\/span>/);
 });
 
@@ -33,7 +34,7 @@ test("a featured cam that failed its last check, or has never been checked, is o
   for (const over of [{ consecutive_failures: 1 }, { consecutive_failures: 2 }, { auto_disabled: true }, { last_checked_at: null }]) {
     const html = render(cam(over));
     assert.doesNotMatch(html, /<button[^>]*aria-label=/);
-    assert.match(html, /<button[^>]*>.*Breckenridge.*Peak 8 Summit.*Load (?:live )?feed<\/span>.*<\/button>/s);
+    assert.match(html, visibleAction);
     assert.match(html, />Load feed<\/span>/, JSON.stringify(over));
     assert.doesNotMatch(html, /live/i, JSON.stringify(over));
     // Degraded, not hidden: the poster and the button are still there.

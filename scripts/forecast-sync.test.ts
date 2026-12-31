@@ -32,7 +32,7 @@ function runSync(responses: ("ok" | "daily" | "empty" | "daily200" | "bad")[]) {
   const result = spawnSync(process.execPath, ["--import", "tsx", "--eval", script], {
     encoding: "utf8", timeout: 20_000,
     env: {
-      PATH: process.env.PATH, NEXT_PUBLIC_SUPABASE_URL: "https://fixture.invalid",
+      NODE_ENV: "test", PATH: process.env.PATH, NEXT_PUBLIC_SUPABASE_URL: "https://fixture.invalid",
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "local-test",
     },
   });

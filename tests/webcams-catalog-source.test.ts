@@ -185,12 +185,29 @@ test("metadata and HTML read the tagged catalog, sort active cams deterministica
   );
   assert.equal(meta.alternates?.canonical, "https://www.peakcam.io/resorts/big-white/webcams");
   assert.equal(meta.alternates?.types?.["text/markdown"], "https://www.peakcam.io/resorts/big-white/webcams/index.md");
-  assert.deepEqual(camListOrder(html), ["cam-alpha", "cam-beta", "cam-a", "cam-z"]);
-  assert.deepEqual(reads.timelineCamOrder, ["cam-alpha", "cam-beta", "cam-a", "cam-z"]);
-  assert.deepEqual(reads.timelapseCamOrder, ["cam-alpha", "cam-beta", "cam-a", "cam-z"]);
+  // A failed Summit remains retryable after the healthy Summit, regardless of ID.
+  const expected = ["cam-alpha", "cam-beta", "cam-z", "cam-a"];
+  assert.deepEqual(camListOrder(html), expected);
+  assert.deepEqual(reads.timelineCamOrder, expected);
+  assert.deepEqual(reads.timelapseCamOrder, expected);
   assert.deepEqual(cams.map((c) => c.id), originalIds);
   assert.equal(summaryText(html), "4 webcams at Big White. 3 passed their last check and 1 failed. Latest check was 11:00 a.m. MT Dec 23.");
   assert.doesNotMatch(html, /Secret Other Mountain|secret-other-mountain|cam-other/);
+});
+
+test("camera priority is stable on overview and deterministic for the directory", async () => {
+  const { orderedActiveCams } = await import("../lib/cam-health");
+  const cams = Object.freeze([
+    makeCam("link", "A", { embed_type: "link" }),
+    makeCam("failed", "B", { last_probe_ok: false, consecutive_failures: 0 }),
+    makeCam("z", "Summit"),
+    makeCam("a", "Summit"),
+    makeCam("untested", "C", { last_checked_at: null, last_probe_ok: null }),
+    makeCam("disabled", "D", { auto_disabled: true }),
+    makeCam("hidden", "E", { is_active: false }),
+  ]);
+  assert.deepEqual(orderedActiveCams(cams).map(c => c.id), ["z", "a", "untested", "failed", "link"]);
+  assert.deepEqual(orderedActiveCams(cams, "name").map(c => c.id), ["a", "z", "untested", "failed", "link"]);
 });
 
 test("missing or inactive slug resolves to absent metadata and notFound, while catalog errors propagate", async () => {

@@ -12,6 +12,7 @@ import { SNOW_SCORE_LABEL } from "@/lib/rating-labels";
 import type { ResortWithData, WeatherPeriod, LiveConditions, Cam, PublicUserCondition, ForecastPeriod, HourlyWeather } from "@/lib/types";
 import { CamCaption, CamPlayer } from "@/components/cam/CamPlayer";
 import { CamLightbox } from "@/components/cam/CamLightbox";
+import { orderedActiveCams } from "@/lib/cam-health";
 import { ConditionsHero } from "@/components/resort/ConditionsHero";
 import { ForecastTable } from "@/components/resort/ForecastTable";
 import { ForecastStrip, type ForecastStripData } from "@/components/resort/ForecastStrip";
@@ -255,7 +256,7 @@ function ConditionsStrip({
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStrip = null, hourlyData, liveConditions, userConditions = [], nearby = null, freshness = null, breadcrumb = null, camTimeline = null, timelapse = null, subnav = null, measuredNow = null, conditions = null, score = null, headlineScore = null, station = null, officialDepth }: Props) {
-  const activeCams = resort.cams.filter((c) => c.is_active);
+  const activeCams = orderedActiveCams(resort.cams);
   const embeddableCams = activeCams.filter((c) => c.embed_type !== "link");
   const rawSnow = resort.snow_report as SnowReportWithOfficial | null;
   const snow = rawSnow ? publicSnowReport(rawSnow) : null;
@@ -760,7 +761,7 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
               {activeCams.length > 0 && (
                 <span className="text-bark text-sm font-normal">
                   {" · "}
-                  {activeCams.length} {embeddableCams.length ? "available" : activeCams.length === 1 ? "link" : "links"}
+                  {activeCams.length} {embeddableCams.length ? (activeCams.length === 1 ? "camera" : "cameras") : activeCams.length === 1 ? "link" : "links"}
                 </span>
               )}
             </h2>
