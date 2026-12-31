@@ -93,7 +93,7 @@ function powderKing(html: string): ParsedDepth | null {
   );
   const row = only(
     text,
-    /\b24 Hour\s+48 Hour\s+72 Hour\s+Base\s+cm\s+Temp\s*°\s*c\s+Day Lodge\s+\d{1,3}(?:\.\d+)?\s+\d{1,3}(?:\.\d+)?\s+\d{1,3}(?:\.\d+)?\s+(\d{1,4})\s+[-−+]?\d{1,2}(?:\.\d+)?(?![a-z0-9.])/gi,
+    /\b24 Hour\s+48 Hour\s+72 Hour\s+Base\s+cm\s+Temp\s*°\s*c\s+Day Lodge(?:\s+\d{1,3}(?:\.\d+)?(?:\s+\(Trace\))?){3}\s+(\d{1,4})\s+[-−+]?\d{1,2}(?:\.\d+)?(?![a-z0-9.]|\s+[-−+]?\d)/gi,
   );
   if (!stamp || !row || stamp.index >= row.index || row.index - stamp.index > 250) return null;
   const observedAt = localReportTime(`${stamp[1]} ${stamp[2]}, ${stamp[3]} ${stamp[4]}, ${stamp[5]}`, "America/Vancouver");

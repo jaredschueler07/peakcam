@@ -216,6 +216,17 @@ test("Shames reads Lodge Base separately from Bottom T-Bar in America/Vancouver"
   assert.equal(parse(reordered), null);
 });
 
+test("Powder King accepts Trace annotations only on numeric storm totals, never on the base", () => {
+  const { parse } = source("powder-king");
+  const trace = powderKingHtml.replace("<td>17</td>", "<td>1 (Trace)</td>");
+  assert.deepEqual(parse(trace), parse(powderKingHtml));
+  for (const value of ["Trace", "(Trace)", "1 (Trace) 2", "1 (cm)", ""]) {
+    assert.equal(parse(trace.replace("1 (Trace)", value)), null);
+  }
+  assert.equal(parse(trace.replace("105", "105 (Trace)")), null);
+  assert.equal(parse(trace.replace("<td>19</td>", "")), null);
+});
+
 test("Powder King reads Day Lodge Base cm after 3 period columns independently of following rows", () => {
   const { parse } = source("powder-king");
   const expected = { minIn: 41, maxIn: 41, observedAt: "2026-12-29T12:15:00.000Z", label: "Day Lodge" };

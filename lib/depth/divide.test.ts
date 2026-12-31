@@ -68,6 +68,16 @@ test("sun-valley parses Bald Mountain Base from real excerpt and dynamic MDT inp
   });
 });
 
+test("Sun Valley's optional since-5am snowfall stays separate from overnight and base totals", () => {
+  const current = sunBald.replace("Report Overnight", "Report Since 5am 6” Overnight");
+  const html = page(sunHead, sunHero + " " + current);
+  assert.deepEqual(sunValley.parse(html), sunValley.parse(page(sunHead, sunHero + " " + sunBald)));
+  for (const bad of [html.replace("6” Overnight", "6 cm Overnight"), html.replace("Base 32”", "Base 6”"),
+    html.replace("Since 5am", "Since 5am 3” Since 5am"), html.replace("Overnight 0” Base", "Base")]) {
+    assert.equal(sunValley.parse(bad), null);
+  }
+});
+
 test("sun-valley rejects identity, station, conflict, time, range, unit, and script controls", () => {
   const full = `${sunHero} ${sunBald}`;
   assert.equal(sunValley.parse(page(sunHead, sunHero)), null);

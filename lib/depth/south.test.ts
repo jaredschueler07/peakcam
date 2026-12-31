@@ -22,6 +22,19 @@ test("Sandia uses the base, observation clock and validity window for the matchi
   }
 });
 
+test("Sandia accepts the short month/day/year update only for the observed mountain day", () => {
+  const short = nm.replace("December 29, 2026:", "12/29/26 –");
+  const at = new Date("2026-12-29T23:00Z");
+  assert.deepEqual(sandia.parse(short, at), sandia.parse(nm, at));
+  assert.equal(sandia.parse(short, new Date("2026-12-30T12:20Z")), null);
+  for (const date of ["12/28/26", "11/29/26", "13/29/26", "12/29", "12/29/26/27"]) {
+    assert.equal(sandia.parse(short.replace("12/29/26", date), at), null);
+  }
+  assert.equal(sandia.parse(short.replace("Welcome.", "Snowfall & mountain update December 29, 2026:"), at), null);
+  assert.equal(sandia.parse(short.replace("Dec 29,", "Dec 30,"), at), null);
+  assert.equal(sandia.parse(short.replace("Dec 30,", "Dec 28,"), at), null);
+});
+
 test("Cataloochee reports a local-time base range and rejects ambiguous or incorrect readings", () => {
   assert.deepEqual(cataloochee.parse(nc),
     { minIn: 22, maxIn: 42, label: "Base", observedAt: "2026-12-29T12:00:00.000Z" });
