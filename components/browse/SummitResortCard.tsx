@@ -61,6 +61,7 @@ interface Props {
   score?: HeadlineScoreInput | null;
   favorited?: boolean;
   onToggleFavorite?: () => void;
+  onNavigate?: () => void;
   /**
    * Entrance animation. Only the first screenful of cards should
    * animate. It is a CSS keyframe that describes the start state only
@@ -72,7 +73,7 @@ interface Props {
   nowIso?: string;
 }
 
-export function SummitResortCard({ resort, score, favorited, onToggleFavorite, animate = true, nowIso }: Props) {
+export function SummitResortCard({ resort, score, favorited, onToggleFavorite, onNavigate, animate = true, nowIso }: Props) {
   // Motion drives the hover lift only. `useReducedMotion()` is null/false
   // until after hydration, so nothing that decides whether the card is
   // visible may depend on it: the entrance is the CSS class below.
@@ -134,6 +135,7 @@ export function SummitResortCard({ resort, score, favorited, onToggleFavorite, a
           href={`/resorts/${resort.slug}`}
           className="block px-5 pt-5 pb-3 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-alpen"
           onClick={() => trackResortCardClick(resort.name, resort.slug)}
+          onNavigate={onNavigate}
         >
           <div className="relative space-y-3">
             {/* Eyebrow: state / region */}

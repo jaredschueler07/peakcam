@@ -1,8 +1,24 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_FILTERS, readBrowseFilters, rememberBrowseFilters } from "../components/browse/browse-history";
+import { DEFAULT_FILTERS, PAGE_SIZE, readBrowseFilters, readBrowsePosition, rememberBrowseFilters } from "../components/browse/browse-history";
 
 const home = new URL("http://localhost:3118/?keep=yes#conditions");
+
+test("an expanded grid belongs to this history entry and resets on the next filter edit", () => {
+  const route = { route: ["home"], unrelated: "keep" };
+  const history = {
+    state: route as typeof route & { peakcamPosition?: unknown },
+    replaceState(state: typeof route) { this.state = state; },
+  };
+  const position = { count: 72, anchor: "big-white" };
+  rememberBrowseFilters(history, home, DEFAULT_FILTERS, position);
+  assert.deepEqual(readBrowsePosition(history.state.peakcamPosition, 318), position);
+  assert.deepEqual(readBrowsePosition(position, 64), { ...position, count: 64 });
+  rememberBrowseFilters(history, home, { ...DEFAULT_FILTERS, search: "Alta" });
+  assert.deepEqual(history.state, { ...route, peakcamBrowse: { ...DEFAULT_FILTERS, search: "Alta" } });
+  assert.equal(readBrowsePosition({ count: Infinity }, 318).count, PAGE_SIZE);
+  assert.equal(readBrowsePosition({ count: 72, anchor: "not a slug" }, 318).anchor, undefined);
+});
 
 test("a guest can revisit each home entry with its own public filters and no extra history entries", () => {
   const choices = {

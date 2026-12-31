@@ -1,5 +1,44 @@
 import { expect, test } from "@playwright/test";
 
+test("Back returns to the opened resort in the expanded grid and a new search resets the count", async ({ page }) => {
+  await page.goto("/");
+  const cards = page.getByTestId("resort-card");
+  const more = page.getByRole("button", { name: /^Show more/ });
+  await expect(cards).toHaveCount(24);
+  for (const count of [48, 72]) {
+    await more.click();
+    await expect(cards).toHaveCount(count);
+  }
+  const slug = await cards.nth(56).getAttribute("data-resort-slug");
+  const link = page.locator(`[data-resort-slug="${slug}"] a[href="/resorts/${slug}"]`);
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`/resorts/${slug}$`));
+  await expect(page.locator("h1")).toBeVisible();
+  await page.goBack();
+  await expect(cards).toHaveCount(72);
+  await expect(link).toBeFocused();
+  await expect(link).toBeInViewport();
+  const search = page.getByRole("search").getByRole("textbox", { name: "Search resorts" });
+  await search.fill("Breckenridge");
+  await expect(cards).toHaveCount(1);
+  await search.clear();
+  await expect(cards).toHaveCount(24);
+});
+
+test("every resort page link stays visible on a narrow phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto("/resorts/brighton/snow-forecast");
+  const tabs = page.getByRole("navigation", { name: "Resort pages" });
+  await expect(tabs.getByRole("link")).toHaveCount(5);
+  await expect(tabs.getByRole("link", { name: "Forecast" })).toHaveAttribute("aria-current", "page");
+  for (const link of await tabs.getByRole("link").all()) {
+    const bounds = await link.boundingBox();
+    expect(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 320 && bounds.height >= 44).toBe(true);
+  }
+  await tabs.getByRole("link", { name: "History" }).click();
+  await expect(page).toHaveURL(/\/resorts\/brighton\/history$/);
+});
+
 test("a failed stream check hides just that tile's older health line until a successful retry", async ({ page }) => {
   let state = "unavailable";
   await page.route("https://player.brownrice.com/**", route => route.fulfill({ contentType: "text/html", body: "<p>Fixture player</p>" }));

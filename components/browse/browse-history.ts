@@ -2,6 +2,21 @@ import type { HeadlineFilter } from "@/lib/headline-rating";
 
 export type SortOption = "relevance" | "popular" | "best" | "snow" | "name";
 
+export const PAGE_SIZE = 24;
+export interface BrowsePosition {
+  count: number;
+  anchor?: string;
+}
+
+export function readBrowsePosition(saved: unknown, total: number): BrowsePosition {
+  const { count, anchor } = (saved ?? {}) as Partial<BrowsePosition>;
+  if (typeof count !== "number" || !Number.isSafeInteger(count) || count <= PAGE_SIZE) return { count: PAGE_SIZE };
+  return {
+    count: Math.min(count, Math.max(PAGE_SIZE, total)),
+    anchor: typeof anchor === "string" && /^[a-z0-9-]{1,128}$/.test(anchor) ? anchor : undefined,
+  };
+}
+
 /** Only public browsing choices belong here. Favorites depend on the account. */
 export interface BrowseFilters {
   search: string;
@@ -45,8 +60,10 @@ export function readBrowseFilters(url: URL, saved: unknown, states: readonly str
  * information and avoids a navigation (and analytics pageview) per keystroke.
  * Keep a header search link intact until the visitor edits its query.
  */
-export function rememberBrowseFilters(history: Pick<History, "state" | "replaceState">, url: URL, filters: BrowseFilters) {
+export function rememberBrowseFilters(history: Pick<History, "state" | "replaceState">, url: URL, filters: BrowseFilters, position?: BrowsePosition) {
   const entry = { ...history.state, peakcamBrowse: filters };
+  if (position) entry.peakcamPosition = position;
+  else delete entry.peakcamPosition;
   const query = url.searchParams.get("q");
   if (query !== null && query.trim() !== filters.search) {
     url.searchParams.delete("q");

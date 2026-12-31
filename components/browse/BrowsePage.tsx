@@ -4,7 +4,8 @@ import { Fragment, useState, useMemo, useCallback, useEffect, useLayoutEffect, u
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { STATE_NAMES } from "@/lib/hubs";
-import { DEFAULT_FILTERS, readBrowseFilters, rememberBrowseFilters, type BrowseFilters, type SortOption } from "./browse-history";
+import { DEFAULT_FILTERS, PAGE_SIZE, readBrowseFilters, readBrowsePosition, rememberBrowseFilters, type BrowseFilters, type BrowsePosition, type SortOption } from "./browse-history";
+import { useHydrated } from "@/lib/use-hydrated";
 import { searchResorts } from "@/lib/resort-search";
 import { Search, SlidersHorizontal, MapPin, ChevronDown, Snowflake } from "lucide-react";
 import { Header } from "@/components/layout/Header";
@@ -465,9 +466,13 @@ function SouthernSeasonBanner({
 
 // ── Main BrowsePage ──────────────────────────────────────────────────────────
 
-function saveBrowseEntry(filters: BrowseFilters) {
+function listKey(f: BrowseFilters, favoritesOnly: boolean) {
+  return JSON.stringify([f.search, f.stateFilter, f.condFilter, f.hasLiveCams, f.freshSnow, favoritesOnly, f.search.trim() ? f.searchSort : f.sort]);
+}
+
+function saveBrowseEntry(filters: BrowseFilters, position?: BrowsePosition) {
   try {
-    rememberBrowseFilters(window.history, new URL(window.location.href), filters);
+    rememberBrowseFilters(window.history, new URL(window.location.href), filters, position);
   } catch {
     // A browser history write limit must leave filtering functional.
   }
@@ -495,6 +500,9 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
   const searchInputRef = useRef<HTMLInputElement>(null);
   const firstRestore = useRef(true);
   const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
+  const hydrated = useHydrated();
+  const filterKey = listKey(filters, showFavoritesOnly);
+  const [pagination, setPagination] = useState<BrowsePosition & { key: string }>({ key: filterKey, count: PAGE_SIZE });
   const sortOptions = query ? SEARCH_SORTS : BROWSE_SORTS;
   const sort = query ? searchSort : browseSort;
   const setSort = (value: SortOption) => updateFilters(query ? { searchSort: value } : { sort: value });
@@ -554,19 +562,35 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
         return;
       }
       searchPending.current = !saved && Boolean(restored.search);
+      const position = readBrowsePosition(saved && window.history.state?.peakcamPosition, resorts.length);
+      setPagination({ ...position, key: listKey(restored, false) });
       setFilters(restored);
       if (!saved && restored.search) searchInputRef.current?.focus({ preventScroll: true });
-      if (saved || restored.search || url.hash === "#conditions") showResults();
+      if (!position.anchor && (saved || restored.search || url.hash === "#conditions")) showResults();
     }
     restore();
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
-  }, [availableStates, showResults]);
+  }, [availableStates, resorts.length, showResults]);
+
+  // Let Next restore the route and the expanded grid mount before returning
+  // to the actual link. Card heights and column counts vary across screens.
+  useEffect(() => {
+    if (!pagination.anchor || pagination.key !== filterKey) return;
+    const frame = requestAnimationFrame(() => {
+      const link = document.querySelector<HTMLAnchorElement>(`[data-resort-slug="${pagination.anchor}"] a[href="/resorts/${pagination.anchor}"]`);
+      if (!link) return showResults();
+      link.focus({ preventScroll: true });
+      link.scrollIntoView({ behavior: "instant", block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pagination, filterKey, showResults]);
 
   // Record edits synchronously so an immediate link click cannot outrun them.
   function updateFilters(changes: Partial<BrowseFilters>) {
     const next = { ...filters, ...changes };
     if (changes.search !== undefined) searchPending.current = Boolean(changes.search.trim());
+    setPagination({ key: listKey(next, showFavoritesOnly), count: PAGE_SIZE });
     setFilters(next);
     saveBrowseEntry(next);
   }
@@ -625,13 +649,15 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
     searchInputRef.current?.focus({ preventScroll: true });
   }
 
-  // Progressive disclosure: render 24 cards at a time instead of all ~148.
+  // Progressive disclosure: render one group of cards at a time.
   // Full-list SEO is preserved by the server-rendered ItemList JSON-LD in
   // app/page.tsx and per-resort SSG pages; the grid is a browsing surface.
-  const PAGE_SIZE = 24;
-  const filterKey = JSON.stringify([search, stateFilter, condFilter, hasLiveCams, freshSnow, showFavoritesOnly, sort]);
-  const [pagination, setPagination] = useState({ key: filterKey, count: PAGE_SIZE });
   const visibleCount = pagination.key === filterKey ? pagination.count : PAGE_SIZE;
+  function showMore() {
+    const count = Math.min(visibleCount + PAGE_SIZE, filtered.length);
+    setPagination({ key: filterKey, count });
+    if (!showFavoritesOnly) saveBrowseEntry(filters, { count });
+  }
   const visibleResorts = useMemo(
     () => filtered.slice(0, visibleCount),
     [filtered, visibleCount],
@@ -973,6 +999,9 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
                     >
                       <SummitResortCard
                         resort={resort}
+                        onNavigate={visibleCount > PAGE_SIZE && !showFavoritesOnly
+                          ? () => saveBrowseEntry(filters, { count: visibleCount, anchor: resort.slug })
+                          : undefined}
                         score={scores?.[resort.id]}
                         favorited={isFavorite(resort.id)}
                         onToggleFavorite={user ? () => toggleFav(resort.id) : () => {
@@ -997,18 +1026,21 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
                 {visibleCount < filtered.length && (
                   <div className="flex justify-center mt-10">
                     <button
-                      onClick={() => setPagination({ key: filterKey, count: visibleCount + PAGE_SIZE })}
-                      className="inline-flex items-center gap-2 px-7 py-3 min-h-11 bg-cream-50 text-ink
+                      type="button"
+                      disabled={!hydrated}
+                      onClick={showMore}
+                      className="inline-flex items-center gap-2 px-7 py-3 min-h-11 bg-cream-50 text-ink [@media(scripting:none)]:hidden
                                  border-[1.5px] border-ink rounded-full shadow-stamp font-bold text-[14px]
                                  hover:shadow-stamp-hover hover:-translate-x-[1px] hover:-translate-y-[1px]
                                  active:translate-x-[2px] active:translate-y-[2px] active:shadow-stamp-sm
-                                 transition-transform duration-100"
+                                 transition-transform duration-100 disabled:opacity-60 disabled:cursor-wait"
                     >
                       Show more
                       <span className="font-mono text-[11px] text-bark uppercase tracking-[0.1em]">
                         {filtered.length - visibleCount} left
                       </span>
                     </button>
+                    <noscript><Link href="/snow-report" prefetch={false} className="font-bold text-forest underline">See all resorts in the snow report</Link></noscript>
                   </div>
                 )}
               </>
