@@ -245,13 +245,21 @@ async function fetchOpenMeteo(
   options?: OpenMeteoFetchOptions,
   mode: OpenMeteoValidationMode = "forecast",
 ): Promise<OpenMeteoResponse | null> {
-  const params = new URLSearchParams({
-    latitude: lat.toFixed(4),
-    longitude: lng.toFixed(4),
+  // The model job parses eight hourly series. Open-Meteo supplies time
+  // automatically and charges extra for requests over ten variables.
+  // Keep the shared forecast + hourly URL stable for the resort page cache.
+  const fields: Record<string, string> = mode === "snapshot" ? {
+    hourly: REQUIRED_HOURLY_ARRAYS.filter((key) => key !== "time").join(","),
+  } : {
     hourly:
       "snowfall,snow_depth,temperature_2m,wind_gusts_10m,wind_speed_10m,wind_direction_10m,cloud_cover,freezing_level_height,weathercode,precipitation_probability",
     daily:
       "weathercode,temperature_2m_max,temperature_2m_min,snowfall_sum,precipitation_probability_max,wind_gusts_10m_max,wind_direction_10m_dominant",
+  };
+  const params = new URLSearchParams({
+    latitude: lat.toFixed(4),
+    longitude: lng.toFixed(4),
+    ...fields,
     past_days: String(PAST_DAYS),
     forecast_days: "7",
     timezone: "auto",

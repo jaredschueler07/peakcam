@@ -97,11 +97,18 @@ Two things broke:
   By 2026-11-19 the morning SNOTEL run had drifted past 13:00 UTC, so alerts went out on the
   previous day's numbers. The 06:15 and 06:45 Central runs now finish before 13:00 UTC in
   both standard and daylight time.
-- Open-Meteo allows 10,000 weighted calls per UTC day per address. A forecast run costs about
-  2,631 and a model run about 330. Most UTC days held four forecast runs (10,524 + 1,320),
-  which ran the allowance out mid-afternoon. Three forecast runs and four model runs cost
-  about 9,213 and leave roughly 790 for local builds. `forecast-sync` no longer has
-  `RunAtLoad`, so reloading the job does not spend a run.
+- The [Open-Meteo open-access allowance](https://open-meteo.com/en/pricing) is 10,000
+  weighted calls per UTC day. Four forecast runs used to exceed it even before the
+  model jobs. `forecast-sync` no longer has `RunAtLoad`, so reloading it does not spend a run.
+
+The snow model job now requests only its eight hourly series. At 194 resorts this is
+about 194 weighted calls per run, down from about 330 when it requested 17 fields.
+Four scheduled runs save about 540 weighted calls per day. The separate forecast job
+still requests six variables across seven or nine models for 14 days. At 526 points
+and 4,470 point-model pairs, allow roughly 2,700 weighted calls per forecast run.
+Three forecast runs and four snow model runs use about 8,900 before retries, builds
+and independent monitoring. Check the provider's actual limit and reset headers
+before any manual retry. Other consumers on the same connection share the allowance.
 
 To run one now, kickstart it; a kickstart does not move the calendar times. Count an extra
 forecast or model run against the same daily allowance before starting it.

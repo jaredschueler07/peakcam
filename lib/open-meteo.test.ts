@@ -552,6 +552,33 @@ test("getOpenMeteoSnapshot rejects error envelopes, malformed hourly payloads, a
   assert.equal(minSnap?.snowDepthIn, Math.round(metersToInches(0.5) * 10) / 10);
 });
 
+test("model snapshots request only the eight hourly variables they consume", async () => {
+  const data = buildZonedFixture(-8 * 3600);
+  const nowMs = Date.parse("2026-12-23T20:15:00Z");
+  const queries: URLSearchParams[] = [];
+  const result = await getOpenMeteoSnapshot(40.5, -111.6, 9000, undefined, {
+    nowMs,
+    fetchImpl: async (input) => {
+      const query = new URL(String(input)).searchParams;
+      queries.push(query);
+      const names = ["time", ...(query.get("hourly") ?? "").split(",")];
+      const hourly = Object.fromEntries(Object.entries(data.hourly).filter(([key]) => names.includes(key)));
+      return Response.json({ utc_offset_seconds: data.utc_offset_seconds, hourly });
+    },
+  });
+  assert.equal(queries.length, 1);
+  assert.equal(queries[0].has("daily"), false);
+  assert.deepEqual(queries[0].get("hourly")?.split(",").sort(), [
+    "cloud_cover", "freezing_level_height", "precipitation_probability", "snow_depth",
+    "snowfall", "temperature_2m", "weathercode", "wind_gusts_10m",
+  ]);
+  assert.equal(queries[0].get("timezone"), "auto");
+  assert.equal(queries[0].get("elevation"), String(Math.round(feetToMeters(9000))));
+  assert.equal(queries[0].get("past_days"), "2");
+  assert.equal(queries[0].get("forecast_days"), "7");
+  assert.deepEqual(result, parseSnapshot(data, nowMs));
+});
+
 // ── Window completeness, offset validation, local hourly start, HTTP 200 error classification ──
 
 test("parseSnapshot returns null for truncated past/future snow and rolling windows", () => {
