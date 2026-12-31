@@ -255,7 +255,6 @@ export function SnowReportPage({ resorts, headlineScores, nowIso }: SnowReportPa
                       >
                         {resort.name}
                       </Link>
-                      {isModelEstimate(snow.source) && <ModelBadge className="ml-1.5" />}
                       {/* The rating columns are hidden below md, so the phone row
                           carries the verdict with its name. Without scores that is
                           the conditions chip; its name wraps above it at 320px. */}
@@ -272,7 +271,7 @@ export function SnowReportPage({ resorts, headlineScores, nowIso }: SnowReportPa
                     </td>
                     <td className="px-3 py-3 text-bark hidden sm:table-cell">{resort.state}</td>
                     <td className="px-3 py-3 text-right">
-                      <div data-testid="report-depth" className="inline-flex flex-wrap items-baseline justify-end gap-x-1.5">
+                      <div data-testid="report-depth" className="inline-flex flex-col items-end">
                         <span
                           title={depth.label === "Base" ? depth.title : undefined}
                           className="text-ink font-bold tabular-nums whitespace-nowrap"
@@ -297,11 +296,13 @@ export function SnowReportPage({ resorts, headlineScores, nowIso }: SnowReportPa
                       <span className={`font-bold tabular-nums ${(snow.new_snow_24h ?? 0) >= 8 ? "text-alpen-dk" : "text-bark-dk"}`}>
                         {snow.new_snow_24h != null ? `${snow.new_snow_24h}″` : "—"}
                       </span>
+                      {snow.new_snow_24h != null && isModelEstimate(snow.source) && <ModelBadge short className="block" />}
                     </td>
                     <td className="px-3 py-3 text-right hidden md:table-cell">
                       <span className="text-bark-dk tabular-nums">
                         {snow.new_snow_48h != null ? `${snow.new_snow_48h}″` : "—"}
                       </span>
+                      {snow.new_snow_48h != null && isModelEstimate(snow.source) && <ModelBadge short className="block" />}
                     </td>
                     {hasTrails && (
                     <td className="px-3 py-3 text-right hidden md:table-cell">

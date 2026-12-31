@@ -75,6 +75,22 @@ function row(html: string, slug: string) {
 
 const order = (html: string) => [...html.matchAll(/href="\/resorts\/([a-z-]+)"/g)].map((m) => m[1]);
 
+test("an official base and modeled new snow are labeled next to their own numbers", (t) => {
+  const mixed = resort("mixed", { snotel_station_id: null }, {
+    source: "open_meteo", base_depth: 15, new_snow_24h: 0, new_snow_48h: 3,
+    official_depth: { minIn: 16, maxIn: 34, observedAt: "2026-12-09T13:00:00Z", label: "Man-made snow only", url: "https://example.com/report" },
+  });
+  const missing = resort("missing", {}, { source: "open_meteo", new_snow_24h: null, new_snow_48h: null });
+  const html = render(t, [mixed, missing, SCORED]);
+  const { cells, html: tr } = row(html, "mixed");
+  assert.doesNotMatch(tr.split("</td>")[0], /weather-model estimate/);
+  assert.match(cells[1], /^16–34″ Resort .*Man-made snow only/);
+  assert.match(cells[2], /^0″ est\. \(weather-model estimate\)/);
+  assert.match(cells[3], /^3″ est\. \(weather-model estimate\)/);
+  assert.deepEqual(row(html, "missing").cells.slice(2, 4), ["—", "—"]);
+  assert.deepEqual(row(html, "scored").cells.slice(2, 4), ["0″", "0″"]);
+});
+
 /** Four-tier rating chips painted in a piece of markup. */
 const chips = (html: string) => html.match(/(?<![\w-])bg-(great|good|fair|poor)(?![\w/-])/g) ?? [];
 

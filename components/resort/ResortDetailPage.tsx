@@ -5,7 +5,7 @@ import { hasCurrentSnowForecast } from "@/lib/snow-forecast";
 import { useState, useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Header } from "@/components/layout/Header";
-import { Heart } from "lucide-react";
+import { ArrowDown, Heart } from "lucide-react";
 import { ConditionBadge, HeadlineBadge } from "@/components/ui/Badge";
 import { headlineRating, type HeadlineScoreInput } from "@/lib/headline-rating";
 import { SNOW_SCORE_LABEL } from "@/lib/rating-labels";
@@ -36,7 +36,7 @@ import { NearbyResorts, type NearbyResortsData } from "@/components/resort/Nearb
 import { HubBreadcrumb, type BreadcrumbItem } from "@/components/hubs/HubBreadcrumb";
 import type { Quotable, StationInfo } from "@/lib/quotable";
 import { isModelEstimate } from "@/lib/snow-source";
-import { freshOfficialDepth, publicSnowReport, type OfficialDepth } from "@/lib/depth/public";
+import { formatOfficialDepth, freshOfficialDepth, publicSnowReport, type OfficialDepth } from "@/lib/depth/public";
 import { modelDepthNote } from "@/lib/depth/report-link";
 import { reportModelValidAt } from "@/lib/provenance";
 import {
@@ -393,6 +393,19 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
                   {resort.name}
                 </h1>
               </div>
+              {resolvedOfficial && (
+                <a
+                  href="#conditions-report"
+                  data-testid="current-resort-depth-link"
+                  className="mt-1 inline-flex min-h-11 items-center gap-2 py-1 text-sm text-forest-dk underline decoration-forest/60 underline-offset-4 hover:text-ink"
+                >
+                  <span className="text-balance">
+                    <strong>Resort depth {formatOfficialDepth(resolvedOfficial)}</strong>
+                    {resolvedOfficial.label && resolvedOfficial.label !== "Base" && <> · {resolvedOfficial.label}</>}
+                  </span>
+                  <ArrowDown size={16} className="shrink-0" aria-hidden />
+                </a>
+              )}
               {freshness && freshness.segments.length > 0 && (
                 <p id="resort-freshness" className="mt-2 max-w-2xl text-[15px] leading-snug text-bark-dk" data-testid="resort-freshness">
                   {freshness.segments.map((segment, index) =>
@@ -568,7 +581,7 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
         )}
         {/* Snow conditions strip */}
         {snow || resolvedOfficial ? (
-          <section id="conditions-report" className="scroll-mt-20">
+          <section id="conditions-report" className="scroll-mt-32">
             <div className="flex items-center justify-between mb-4">
               <h2 className="font-heading text-xl font-semibold uppercase tracking-wider text-ink">Snow Report</h2>
               {resort.snotel_station_id && snow && (

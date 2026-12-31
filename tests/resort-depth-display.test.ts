@@ -96,6 +96,20 @@ test("telemetryDepthMeta returns concise labels, nulls model zero, and preserves
   );
 });
 
+test("the resort heading links a current, qualified depth to its source details separately from the station reading", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW_MS });
+  const depth = { ...OFFICIAL_FRESH, minIn: 16, maxIn: 34, label: "Man-made snow only" };
+  const render = (approved: OfficialDepth | null) => renderWithRouter(createElement(ResortDetailPage, {
+    resort: resort({}, { official_depth: depth }), weather: null, officialDepth: approved,
+  }));
+  const page = render(depth);
+  const link = page.match(/<a href="#conditions-report" data-testid="current-resort-depth-link"[^>]*>([\s\S]*?)<\/a>/)?.[1];
+  assert.ok(link);
+  assert.match(visibleText(link), /Resort depth 16–34″ .*Man-made snow only/i);
+  assert.ok(page.includes('id="conditions-report"'));
+  assert.doesNotMatch(render(null), /data-testid="current-resort-depth-link"/);
+});
+
 test("the snow report tab uses the server-approved range and observation time through hydration", () => {
   const props = { depth: { ...OFFICIAL_FRESH, minIn: 12, maxIn: 18 }, timeZone: "America/Los_Angeles", resortName: "Bear Mountain" };
   const initial = renderToStaticMarkup(createElement(CurrentResortDepth, props));
