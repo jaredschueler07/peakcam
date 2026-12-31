@@ -32,7 +32,7 @@ const CSP_DIRECTIVES = [
 
   // Open-ended by necessity: cam tiles render operator-supplied still images
   // (embed_type 'image') plus YouTube thumbnails, and MapLibre pulls raster
-  // tiles from MapTiler/Carto/RainViewer/NASA GIBS. blob: is MapLibre's
+  // tiles from MapTiler/OpenFreeMap/RainViewer/NASA GIBS. blob: is MapLibre's
   // canvas-derived imagery.
   "img-src 'self' data: blob: https:",
 
@@ -46,7 +46,7 @@ const CSP_DIRECTIVES = [
   // Reddit pixel fetches its config from pixel-config.reddit.com and beacons
   // to alb.reddit.com. Conversion <img> pixels are already covered by the
   // https: img-src above.
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://us.i.posthog.com https://us-assets.i.posthog.com https://api.maptiler.com https://*.basemaps.cartocdn.com https://api.rainviewer.com https://api.weather.gov https://api.open-meteo.com https://gibs.earthdata.nasa.gov https://vitals.vercel-insights.com https://va.vercel-scripts.com https://www.facebook.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://www.googleadservices.com https://www.google.com https://googleads.g.doubleclick.net https://www.redditstatic.com https://alb.reddit.com https://pixel-config.reddit.com https://www.reddit.com",
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://us.i.posthog.com https://us-assets.i.posthog.com https://api.maptiler.com https://tiles.openfreemap.org https://api.rainviewer.com https://api.weather.gov https://api.open-meteo.com https://gibs.earthdata.nasa.gov https://vitals.vercel-insights.com https://va.vercel-scripts.com https://www.facebook.com https://www.google-analytics.com https://*.google-analytics.com https://www.googletagmanager.com https://www.googleadservices.com https://www.google.com https://googleads.g.doubleclick.net https://www.redditstatic.com https://alb.reddit.com https://pixel-config.reddit.com https://www.reddit.com",
 
   cameraFrames,
 

@@ -41,34 +41,13 @@ import MapWeatherOverlay from "./MapWeatherOverlay";
 
 // ── Tile style ────────────────────────────────────────────────────
 
-function getMapStyle(apiKey: string | undefined): maplibregl.StyleSpecification | string {
+function getMapStyle(apiKey: string | undefined): string {
   if (apiKey) {
     // Paper/poster aesthetic — landscape (light terrain) vector style
     return `https://api.maptiler.com/maps/landscape/style.json?key=${apiKey}`;
   }
-  // Fallback: Carto Voyager raster tiles (light, free, no key)
-  return {
-    version: 8 as const,
-    name: "carto-voyager",
-    glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
-    sources: {
-      "carto-voyager": {
-        type: "raster" as const,
-        tiles: [
-          "https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png",
-          "https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png",
-          "https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png",
-        ],
-        tileSize: 256,
-        maxzoom: 18,
-        attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> &copy; <a href="https://carto.com/">CARTO</a>',
-      },
-    },
-    layers: [
-      { id: "carto-voyager-layer", type: "raster" as const, source: "carto-voyager" },
-    ],
-  };
+  // Keep the public style's own attribution and source URLs.
+  return "https://tiles.openfreemap.org/styles/positron";
 }
 
 // ── Sequential metric ramp ────────────────────────────────────────

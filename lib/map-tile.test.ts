@@ -45,3 +45,10 @@ test("the dashboard credits the provider it draws, and no longer calls CARTO", (
 test("the small map uses the style the large map draws", () => {
   assert.ok(source("components/map/MapView.tsx").includes(`https://api.maptiler.com/maps/${MAPTILER_STYLE}/style.json`));
 });
+
+test("a map without a configured key uses a public style allowed by the site's connection policy", () => {
+  const view = source("components/map/MapView.tsx");
+  assert.ok(view.includes("https://tiles.openfreemap.org/styles/positron"));
+  assert.doesNotMatch(view, /basemaps\.cartocdn\.com/);
+  assert.match(source("next.config.ts"), /connect-src [^\n]+https:\/\/tiles\.openfreemap\.org /);
+});

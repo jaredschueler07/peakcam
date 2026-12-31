@@ -302,6 +302,29 @@ body {
 .maplibregl-ctrl-attrib a {
   color: var(--pc-bark-dk) !important;
 }
+/* Keep the full source credit accessible beside the scale on small maps. */
+@media (pointer: coarse) {
+  .maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact {
+    min-height: 40px;
+    padding-right: 44px;
+    border-radius: 22px;
+  }
+  .maplibregl-map .maplibregl-compact .maplibregl-ctrl-attrib-button {
+    width: 44px;
+    height: 44px;
+    background-position: center;
+    background-repeat: no-repeat;
+    border-radius: 50%;
+  }
+  .maplibregl-map .maplibregl-ctrl-attrib.maplibregl-compact-show .maplibregl-ctrl-attrib-inner {
+    display: block;
+    max-width: min(16rem, calc(100vw - 6rem));
+    line-height: 20px;
+  }
+  .maplibregl-map:has(.maplibregl-compact-show) .maplibregl-ctrl-bottom-left {
+    bottom: 64px;
+  }
+}
 
 /* ── Radar scrubber slider (poster-styled range input) ── */
 .pc-range {

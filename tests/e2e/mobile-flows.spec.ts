@@ -58,6 +58,24 @@ test("snow report region picker and map layers reduce persistent controls", asyn
   await expect(page.getByRole("button", { name: /Layers.*satellite/ })).toBeFocused();
 });
 
+test("map legend leaves the attribution control reachable and closes with Escape", async ({ page }) => {
+  await page.goto("/map");
+  const legend = page.getByRole("button", { name: "Legend", exact: true });
+  const attribution = page.locator(".maplibregl-ctrl-attrib-button");
+  await expect(legend).toBeVisible();
+  await expect(attribution).toBeVisible();
+  const bounds = await attribution.boundingBox();
+  expect(bounds?.width).toBeGreaterThanOrEqual(44);
+  expect(bounds?.height).toBeGreaterThanOrEqual(44);
+  await attribution.click({ trial: true });
+  await legend.click();
+  await expect(legend).toHaveAttribute("aria-expanded", "true");
+  await attribution.click({ trial: true });
+  await page.keyboard.press("Escape");
+  await expect(legend).toHaveAttribute("aria-expanded", "false");
+  await expect(legend).toBeFocused();
+});
+
 test("mobile dashboard reordering saves the new order and keeps it after finishing", async ({ page }) => {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   test.skip(!supabaseUrl, "NEXT_PUBLIC_SUPABASE_URL is required for the dashboard auth cookie fixture");

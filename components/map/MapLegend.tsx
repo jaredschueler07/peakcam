@@ -147,48 +147,53 @@ export function MapLegendKey({ metric, basis = "conditions", unscoredPins = fals
 export default function MapLegend({ metric, basis = "conditions", unscoredPins = false }: MapLegendProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    function handleClick(e: MouseEvent) {
+    function handleClick(e: PointerEvent) {
       if (ref.current && !ref.current.contains(e.target as Node)) {
         setOpen(false);
       }
     }
-    document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
+    function handleKey(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus({ preventScroll: true });
+    }
+    document.addEventListener("pointerdown", handleClick);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("pointerdown", handleClick);
+      document.removeEventListener("keydown", handleKey);
+    };
   }, [open]);
 
   return (
-    <div ref={ref} className="absolute bottom-3 right-3 z-10">
-      {open ? (
-        <div className="bg-cream-50 border-[1.5px] border-ink rounded-[14px] shadow-stamp p-3 transition-all">
-          <button
-            onClick={() => setOpen(false)}
-            className="pc-eyebrow mb-2 py-1 pointer-coarse:min-h-10 pointer-coarse:min-w-11 text-left hover:text-ink transition-colors"
-            style={{ color: "var(--pc-bark)" }}
-          >
-            Legend ×
-          </button>
-
-          <MapLegendKey metric={metric} basis={basis} unscoredPins={unscoredPins} />
-        </div>
-      ) : (
-        <button
-          onClick={() => setOpen(true)}
-          className="bg-cream-50 border-[1.5px] border-ink rounded-full px-3 py-1.5 pointer-coarse:min-h-11 pointer-coarse:px-4 text-ink text-[11px] font-bold uppercase tracking-[0.14em] shadow-stamp-sm hover:shadow-stamp hover:-translate-x-[1px] hover:-translate-y-[1px] transition-[transform,box-shadow] duration-100"
+    <div ref={ref} className="absolute bottom-12 right-3 z-20 max-w-[calc(100%_-_1.5rem)] pointer-coarse:bottom-16">
+      <div className={open ? "rounded-[14px] border-[1.5px] border-ink bg-cream-50 p-3 shadow-stamp" : undefined}>
+        <button ref={button} type="button" aria-expanded={open}
+          onClick={() => setOpen(value => !value)}
+          className={open
+            ? "pc-eyebrow mb-2 min-h-11 min-w-11 py-1 text-left text-bark hover:text-ink"
+            : "bg-cream-50 border-[1.5px] border-ink rounded-full px-3 py-1.5 pointer-coarse:min-h-11 pointer-coarse:px-4 text-ink text-[11px] font-bold uppercase tracking-[0.14em] shadow-stamp-sm hover:shadow-stamp hover:-translate-x-[1px] hover:-translate-y-[1px] transition-[transform,box-shadow] duration-100"}
         >
           <span className="flex items-center gap-1.5">
-            <svg width="14" height="14" viewBox="0 0 12 12" fill="none">
+            <svg width="14" height="14" viewBox="0 0 12 12" fill="none" aria-hidden>
               <circle cx="3" cy="3" r="2" fill="#3c5a3a" stroke="#2a1f14" strokeWidth="0.75" />
               <circle cx="9" cy="3" r="2" fill="#5a753c" stroke="#2a1f14" strokeWidth="0.75" />
               <circle cx="3" cy="9" r="2" fill="#e2a740" stroke="#2a1f14" strokeWidth="0.75" />
               <circle cx="9" cy="9" r="2" fill="#a93f20" stroke="#2a1f14" strokeWidth="0.75" />
             </svg>
-            Legend
+            Legend{open && <span aria-hidden>×</span>}
           </span>
         </button>
-      )}
+        {open && (
+          <div className="max-h-[min(40dvh,20rem)] overflow-y-auto overscroll-contain sm:max-h-[min(50dvh,20rem)]" tabIndex={0} role="region" aria-label="Map legend">
+            <MapLegendKey metric={metric} basis={basis} unscoredPins={unscoredPins} />
+          </div>
+        )}
+      </div>
     </div>
   );
 }
