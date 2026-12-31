@@ -200,4 +200,9 @@ test("sameSiteRedirect: other sites, plain http, ports, credentials, addresses a
   }
   assert.equal(sameSiteRedirect("https://10.0.0.1/", "https://9.9.0.1/"), null);
   assert.equal(sameSiteRedirect("https://a.co.uk/", "https://b.co.uk/"), null);
+  assert.equal(sameSiteRedirect("https://snowreporting.herokuapp.com/", "https://other.herokuapp.com/"), null);
+  assert.equal(sameSiteRedirect("https://apim-marketing-001.azure-api.net/", "https://other.azure-api.net/"), null);
+  assert.equal(sameSiteRedirect("https://api.eldora.com/", "https://unrelated.eldora.com/"), null);
+  assert.equal(sameSiteRedirect("http://features.waterville.com/a", "https://features.waterville.com/b")?.pathname, "/b");
+  assert.equal(sameSiteRedirect("https://www.sierraattahoe.com/a", "https://sierraattahoe.com/b")?.hostname, "sierraattahoe.com");
 });

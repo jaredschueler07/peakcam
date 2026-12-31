@@ -64,14 +64,24 @@ export function requestPlan(def) {
 /** Longest chain followed; RFC 9309 §2.3.1.2 asks for at least five for robots.txt. */
 export const MAX_REDIRECTS = 5;
 
-const siteOf = (hostname) => hostname.toLowerCase().split(".").slice(-2).join(".");
+// Only reviewed operator aliases can change hosts. Two matching domain
+// labels alone would also allow unrelated tenants of shared API services.
+const OPERATOR_ALIASES = [
+  ["mountsnow.com", "www.mountsnow.com"],
+  ["sierraattahoe.com", "www.sierraattahoe.com"],
+  ["tellurideskiresort.com", "www.tellurideskiresort.com"],
+  ["api.eldora.com", "www.eldora.com"],
+  ["api.rideboreal.com", "www.rideboreal.com"],
+  ["api.coppercolorado.com", "www.coppercolorado.com"],
+  ["api.mtbachelor.com", "www.mtbachelor.com"],
+  ["api.snowbird.com", "www.snowbird.com"],
+  ["conditions.camelbackresort.com", "www.camelbackresort.com"],
+];
 
 /**
  * Where a redirect may go: HTTPS on the default port, no credentials, and the
  * same site as the request (http to https, apex to www, a moved path). Every
  * other target returns null and the request fails, as all redirects did before.
- * The two-label site test suits the mapped operators (.com, .org); a host under
- * a shared suffix such as co.uk must keep a canonical URL instead.
  */
 export function sameSiteRedirect(from, location) {
   if (!location) return null;
@@ -83,8 +93,9 @@ export function sameSiteRedirect(from, location) {
     return null;
   }
   if (next.protocol !== "https:" || next.port || next.username || next.password) return null;
-  if (!/[a-z]$/i.test(next.hostname) || /^(?:co|com|net|org|gov|ac)\.[a-z]{2}$/i.test(siteOf(next.hostname))) return null;
-  return siteOf(next.hostname) === siteOf(base.hostname) ? next : null;
+  if (!/[a-z]$/i.test(next.hostname)) return null;
+  if (next.hostname === base.hostname) return next;
+  return OPERATOR_ALIASES.some(pair => pair.includes(base.hostname) && pair.includes(next.hostname)) ? next : null;
 }
 
 // ── robots.txt (RFC 9309) ────────────────────────────────────
