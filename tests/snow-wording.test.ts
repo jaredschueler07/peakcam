@@ -34,6 +34,7 @@ import { buildOpenApiDocument } from "../lib/public-api/openapi";
 import { buildMonthlyClimatology, buildResortHistory, buildSeasonStats } from "../lib/public-api/history";
 import { historyMarkdown } from "../lib/public-api/markdown-page";
 import type { PastSeasonPublic, SeasonStatsPublic } from "../lib/public-api/schema";
+import { snowfallCoverage } from "../lib/season-stats";
 import { addDays, deriveNewSnow, type DailyRow } from "../lib/snow-history";
 import { MODEL_ESTIMATE_TITLE } from "../lib/snow-source";
 import type { ResortWithData, SnowReportSource } from "../lib/types";
@@ -284,8 +285,9 @@ test("the history markdown alternate does not call model days measured", () => {
     Array.from({ length: 104 }, (_, i) => ({ date: addDays("2026-10-01", i), snowDepthIn: Math.floor((i + 1) / 3) * 2, sweIn: null, newSnowIn: null, qcFlag: "valid" as const })),
   );
   const data = { rows, normals: [], monthly: [] };
+  const coverage = snowfallCoverage(rows, "2026-10-01", "2027-01-12");
   const markdown = (r: ResortWithData) =>
-    historyMarkdown(buildResortHistory(r, data, { now }), buildSeasonStats(r, data, { now }), buildMonthlyClimatology(r, data, { now }));
+    historyMarkdown(buildResortHistory(r, data, { now }), buildSeasonStats(r, data, { now }), buildMonthlyClimatology(r, data, { now }), coverage);
   const base = { ...resort("snotel"), lat: 54.5, is_active: true, snotel_station_id: "1041:CO:SNTL" } as ResortWithData;
 
   const model = markdown({ ...base, ...resort("open_meteo"), lat: 54.5, snotel_station_id: null } as ResortWithData);
@@ -302,8 +304,8 @@ test("the history markdown alternate does not call model days measured", () => {
 
 test("a resort with no station and no daily rows yet is called neither measured nor a model estimate on the history surface", () => {
   // history.source is null here, not "open_meteo": the snow report is a model
-  // row, but the daily archive has nothing for the resort yet. The curve still
-  // carries a zero-valued point per day, so the chart and the table do render.
+  // row, but the daily archive has nothing for the resort yet. Calendar
+  // placeholders must never turn into a chart of zero snowfall.
   const now = new Date("2026-12-09T18:00:00Z");
   const data = { rows: [], normals: [], monthly: [] };
   const r = { ...resort("open_meteo"), lat: 54.5, is_active: true, snotel_station_id: null } as ResortWithData;
@@ -316,20 +318,53 @@ test("a resort with no station and no daily rows yet is called neither measured 
   const chart = renderToStaticMarkup(
     createElement(SeasonCurveChart, { season: history.season, points: history.curve.points, band: history.curve.band, normalYears: history.curve.normalYears, recentYears: history.curve.recentYears, source: history.source }),
   );
-  assert.match(chart, /<\/span> 2026-27 snowfall<\/span>/);
-  assert.match(chart, /<desc id="season-curve-desc">Cumulative snowfall for 2026-27: 0 inches by 2026-12-09\.<\/desc>/);
-  assert.match(chart, /<p class="sr-only">Cumulative snowfall for 2026-27: 0 inches by 2026-12-09\.<\/p>/);
-  assert.doesNotMatch(chart, /measured|model/i);
+  assert.equal(chart, "");
 
   const tiles = visibleText(renderToStaticMarkup(createElement(SeasonStatTiles, { stats })));
-  assert.match(tiles, /^Snow since Oct 1 0 in\. 0 days on file · 0 snow days /);
-  assert.doesNotMatch(tiles, /measured|model/i);
+  assert.equal(tiles, "");
 
-  const markdown = historyMarkdown(history, stats, buildMonthlyClimatology(r, data, { now }));
+  const markdown = historyMarkdown(history, stats, buildMonthlyClimatology(r, data, { now }), snowfallCoverage([], history.season.startDate, "2026-12-09"));
   assert.match(markdown, /^No daily record yet\.$/m);
-  assert.match(markdown, /^- Snow since 2026-10-01: 0 in \(0 days on file, 0 snow days, /m);
-  assert.match(markdown, /^\| Date \| Day \| Snowfall so far \| 30-winter mean \|/m);
+  assert.match(markdown, /once daily snowfall is available/);
+  assert.doesNotMatch(markdown, /Snow since|Snowfall so far|Trend: steady|0 powder days/);
   assert.doesNotMatch(markdown, /measured|station day|model/i);
+});
+
+test("station history distinguishes a missing total, a depth-only reading and a recorded zero", () => {
+  const now = new Date("2026-12-09T18:00:00Z");
+  const station = resort("snotel", { snotel_station_id: "uncatalogued" });
+  const row = (date: string, newSnowIn: number | null): DailyRow => ({ date, snowDepthIn: 0, newSnowIn, sweIn: null, qcFlag: "valid" });
+  const render = (rows: DailyRow[]) => {
+    const data = { rows, normals: [], monthly: [] };
+    const history = buildResortHistory(station, data, { now });
+    const stats = buildSeasonStats(station, data, { now });
+    const coverage = snowfallCoverage(rows, history.season.startDate, "2026-12-09");
+    const points = history.curve.points.filter((p) => coverage.dates.has(p.date));
+    const chart = renderToStaticMarkup(createElement(SeasonCurveChart, { ...history.curve, points, season: history.season, source: history.source }));
+    const tiles = visibleText(renderToStaticMarkup(createElement(SeasonStatTiles, { stats, coverage })));
+    const markdown = historyMarkdown(history, stats, buildMonthlyClimatology(station, data, { now }), coverage);
+    return { chart, tiles, markdown, stats };
+  };
+
+  const empty = render([]);
+  assert.equal(empty.chart + empty.tiles, "");
+  assert.doesNotMatch(empty.markdown, /measured|Trend:|Measured so far|Snow since/i);
+  const sparse = render([row("2025-12-10", 5), row("2026-12-05", null), row("2026-12-10", 10)]);
+  assert.equal(sparse.chart + sparse.tiles, "");
+  assert.match(sparse.markdown, /Base on 2026-12-05: 0 in/);
+  assert.match(sparse.markdown, /2025-26 \| 5 in/, "available past seasons are preserved");
+  assert.doesNotMatch(sparse.markdown, /0 powder days|Trend:|Measured so far|Snow since/);
+  const zero = render([row("2025-12-10", 5), row("2026-12-05", 0), row("2026-12-09", null)]);
+  assert.equal(zero.stats.lastYear, null, "last year's records start after the comparison date");
+  assert.match(zero.chart, /0 inches by 2026-12-05/);
+  assert.match(zero.stats.sentence, /^Through Dec 5,/, "a later depth reading cannot advance the snowfall date");
+  assert.match(zero.tiles, /Snow since Oct 1 0 in\./);
+  assert.match(zero.tiles, /1 of 7 days on file/);
+  assert.doesNotMatch(zero.tiles + zero.markdown, /steady/);
+  assert.match(zero.markdown, /2026-12-05 \| \d+ \| 0 in/);
+  const full = render(Array.from({ length: 14 }, (_, i) => row(addDays("2026-12-09", -i), 0)));
+  assert.match(full.tiles, /Last 7 days 0 in\. steady/);
+  assert.match(full.markdown, /Trend: steady/);
 });
 
 test("pages that cover model resorts too do not promise measured or sensor data in their body copy", () => {

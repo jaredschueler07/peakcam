@@ -143,7 +143,7 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${fraunces.variable} ${dmSans.variable} ${jetbrainsMono.variable}`}>
+    <html lang="en" data-scroll-behavior="smooth" className={`${fraunces.variable} ${dmSans.variable} ${jetbrainsMono.variable}`}>
       <body className={`${dmSans.className} antialiased`}>
         <SkipLink />
         <script

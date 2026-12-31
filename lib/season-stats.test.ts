@@ -144,7 +144,7 @@ test("seasonSentence is dated by the newest reading and drops what it does not k
   assert.equal(model.text, "Through Oct 20, a weather-model estimate for Portillo puts 15 in. of snow since Oct 1, 1 powder day (8 in. or more).");
 
   const empty = seasonSentence(seasonToDate([], [], "2026-10-05"), { name: "Alta", slug: "alta" }, { kind: "snotel" });
-  assert.match(empty.text, /^No daily measurements yet this season for Alta; the season curve starts with the first reading after Oct 1\.$/);
+  assert.equal(empty.text, "No daily measurements yet this season for Alta.");
   assert.equal(empty.asOfDay, null);
   assert.equal(formatDayLabel("2025-10-20", 2026), "Oct 20, 2025");
 });

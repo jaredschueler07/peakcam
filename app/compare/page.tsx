@@ -1,9 +1,10 @@
+import { cache } from "react";
 import type { Metadata } from "next";
 import { getAllResorts } from "@/lib/supabase";
 import { loadHeadlineScores } from "@/lib/headline-scores";
 import type { HeadlineScoreIndex } from "@/lib/headline-rating";
 import { ComparePage } from "@/components/compare/ComparePage";
-import { isCompareIndexable, parseCompareSlugs } from "@/lib/compare-params";
+import { compareTitle, isCompareIndexable, parseCompareSlugs, resolveCompareResorts } from "@/lib/compare-params";
 import type { ResortWithData } from "@/lib/types";
 
 import { SITE_URL as BASE_URL } from "@/lib/site";
@@ -19,25 +20,20 @@ interface Props {
   searchParams: Promise<{ resorts?: string | string[] }>;
 }
 
-export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
-  let slugs: string[] = [];
-  try {
-    const params = await searchParams;
-    slugs = parseCompareSlugs(params?.resorts);
-  } catch {
-    // Metadata must never take the route down — fall back to the generic title.
-    slugs = [];
-  }
+async function readComparison({ searchParams }: Props) {
+  // Let Next defer this page until a request supplies the search parameters.
+  // parseCompareSlugs already handles missing, repeated and malformed values.
+  const params = await searchParams;
+  return loadComparison(...parseCompareSlugs(params?.resorts));
+}
 
-  const title =
-    slugs.length > 0
-      ? `Compare ${slugs.length} Resort${slugs.length > 1 ? "s" : ""}`
-      : "Compare Ski Resorts";
+export async function generateMetadata(props: Props): Promise<Metadata> {
+  const { slugs, resorts } = await readComparison(props);
   const description =
     "Side-by-side snow depth, new snow, trail counts, and webcam comparison for ski resorts across North & South America.";
   const pageUrl = `${BASE_URL}/compare`;
   return {
-    title,
+    title: { absolute: compareTitle(resorts.length) },
     description,
     // Canonicalize to the bare /compare URL regardless of ?resorts= — the
     // query param produces unbounded combinations that shouldn't each be
@@ -67,15 +63,9 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   };
 }
 
-export default async function ComparePageRoute({ searchParams }: Props) {
-  let slugs: string[] = [];
-  try {
-    const params = await searchParams;
-    slugs = parseCompareSlugs(params?.resorts);
-  } catch {
-    slugs = [];
-  }
-
+// Share the lookup between metadata and the page for this request. Primitive
+// slug arguments give React the same cache key for both calls.
+const loadComparison = cache(async (...slugs: string[]) => {
   // This route reads `searchParams`, which makes it dynamic (server-rendered
   // per request) regardless of the `revalidate` export above — there is no
   // cached ISR entry for a DB outage to fall back to. The failure is caught
@@ -96,22 +86,16 @@ export default async function ComparePageRoute({ searchParams }: Props) {
   }
   if (!Array.isArray(allResorts)) allResorts = [];
 
-  // Resolve slugs → resorts, tracking the ones we couldn't find so the client
-  // can explain itself instead of silently dropping them.
-  const bySlug = new Map(allResorts.map((r) => [r.slug, r]));
-  const compareResorts: ResortWithData[] = [];
-  const missingSlugs: string[] = [];
-  for (const slug of slugs) {
-    const resort = bySlug.get(slug);
-    if (resort) compareResorts.push(resort);
-    else missingSlugs.push(slug);
-  }
+  return { slugs, allResorts, headlineScores, loadFailed, ...resolveCompareResorts(allResorts, slugs) };
+});
 
+export default async function ComparePageRoute(props: Props) {
+  const { allResorts, resorts, missingSlugs, loadFailed, headlineScores } = await readComparison(props);
   return (
     <main id="main-content">
       <ComparePage
         allResorts={allResorts}
-        initialResorts={compareResorts}
+        initialResorts={resorts}
         missingSlugs={loadFailed ? [] : missingSlugs}
         loadFailed={loadFailed}
         headlineScores={headlineScores}

@@ -1,14 +1,5 @@
-import { test, expect, type Page } from '@playwright/test';
-const fixture = 'http://127.0.0.1:3119';
+import { test, expect, fixture, signIn, type Page } from './local-catalog';
 async function requests(page: Page) { return (await page.request.get(`${fixture}/_test/requests`)).json(); }
-async function signIn(page: Page) {
-  await page.goto('/auth?next=/account');
-  await page.getByLabel('Email address', { exact: true }).fill('fixture@example.invalid');
-  await page.getByLabel('Password', { exact: true }).fill('Fixture-password-2026');
-  await page.locator('form').getByRole('button',{name:'Sign in',exact:true}).click();
-  await expect(page.getByRole('heading',{name:'Your account.'})).toBeVisible();
-}
-test.beforeEach(async ({ page }) => { await page.request.get(`${fixture}/_test/reset`); });
 
 test('protected account redirects logged-out visitors and preserves their destination', async ({page}) => {
   await page.goto('/account');
@@ -17,16 +8,23 @@ test('protected account redirects logged-out visitors and preserves their destin
 });
 
 test('signup resend uses confirmation endpoint and cooldown survives changing modes', async ({page}) => {
-  await page.clock.install();
+  const start = Date.now();
+  await page.clock.install({ time: start });
   await page.goto('/auth');
   await page.getByRole('button',{name:'Sign up',exact:true}).click();
   await page.getByLabel('Email address',{exact:true}).fill('fixture@example.invalid');
   await page.getByLabel('Password',{exact:true}).fill('Fixture-password-2026');
+  await page.clock.pauseAt(start + 60_000);
   await page.getByRole('button',{name:'Create account',exact:true}).click();
   await expect(page.getByRole('status')).toContainText('needs confirmation');
-  await expect(page.getByRole('button',{name:/Resend in/})).toBeDisabled();
-  await page.clock.runFor(61_000);
-  await page.getByRole('button',{name:'Resend email',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Resend in 60s',exact:true})).toBeDisabled();
+  // A suspended tab can wake with just one timer callback for the whole minute.
+  await page.clock.fastForward(59_999);
+  await expect(page.getByRole('button',{name:'Resend in 1s',exact:true})).toBeDisabled();
+  await page.clock.fastForward(1);
+  const resend = page.getByRole('button',{name:'Resend email',exact:true});
+  await expect(resend).toBeEnabled();
+  await resend.click();
   await expect.poll(async()=> (await requests(page)).filter((x:{path:string})=>x.path==='/auth/v1/resend').length).toBe(1);
   expect((await requests(page)).filter((x:{path:string})=>x.path==='/auth/v1/signup')).toHaveLength(1);
   await page.getByRole('button',{name:'Back to sign in',exact:true}).click();

@@ -15,6 +15,7 @@
 import { SITE_URL } from "@/lib/site";
 import { HUB_BASE_PATH, stateHubPath, stateLabel } from "@/lib/hubs";
 import type { WeatherPeriod } from "@/lib/types";
+import type { SnowfallCoverage } from "@/lib/season-stats";
 import type { CamTimeline } from "@/lib/cam-timeline";
 import { clipDurationSeconds, recentTimelapses, type CamTimelapseClip, type CamTimelapses } from "@/lib/cam-timelapse";
 import type { SnowHistoryRow } from "@/lib/mcp/types";
@@ -24,7 +25,7 @@ import { formatOfficialDepth } from "@/lib/depth/public";
 import type { ResortConditionsView } from "./conditions";
 import { seasonStatusNotes } from "./markdown";
 import { schemaUrl } from "./json-schemas";
-import { RESORT_SUBPAGES, resortTabMarkdownPath, resortTabPath } from "@/lib/resort-pages";
+import { RESORT_SUBPAGES, emptySnowHistoryText, resortTabMarkdownPath, resortTabPath } from "@/lib/resort-pages";
 import { publicApiHeaders } from "./headers";
 import { STATION_SOURCES } from "@/lib/stations/index";
 import type {
@@ -440,21 +441,16 @@ export interface SnowReportMarkdownExtras extends MarkdownPageOptions {
   forecast: readonly WeatherPeriod[] | null;
   /** Unflagged on-mountain user reports in the last 48 hours. */
   userReportCount48h: number;
-  /**
-   * False for a resort with no assigned station, whose numbers are
-   * weather-model estimates: the H1 then says "model-estimated conditions",
-   * like the HTML page's title. Omitted → read from the report's own source.
-   */
-  measured?: boolean;
+  /** True for station readings, false for model estimates, null for other or missing reports. */
+  measured?: boolean | null;
 }
 
 function degrees(value: number | null | undefined): string {
   return value == null || !Number.isFinite(value) ? "n/a" : `${Math.round(value)}°F`;
 }
 
-function historyTable(rows: readonly SnowHistoryRow[], measured: boolean): string[] {
-  // A resort with no station has no station history to wait for: its rows are model estimates.
-  if (!rows.length) return [measured ? "No daily station history stored for this resort yet." : "No daily model estimates stored for this resort yet."];
+function historyTable(rows: readonly SnowHistoryRow[], measured: boolean | null): string[] {
+  if (!rows.length) return [emptySnowHistoryText(measured)];
   const out = ["| Date | Snow depth | SWE | Precip (accum.) | High / low | QC |", "| --- | --- | --- | --- | --- | --- |"];
   for (const r of rows) {
     out.push(
@@ -491,9 +487,9 @@ export function snowReportMarkdown(resort: ResortPublic, extras: SnowReportMarkd
   const base = extras.baseUrl ?? SITE_URL;
   const canonical = `${base}${resortTabPath(resort.slug, "snow-report")}`;
   const snow = resort.snow;
-  const measured = extras.measured ?? snow?.source !== "open_meteo";
+  const measured = extras.measured !== undefined ? extras.measured : snow?.source === "snotel" ? true : snow?.source === "open_meteo" ? false : null;
   const lines: string[] = [
-    `# ${resort.name} snow report: ${measured ? "measured" : "model-estimated"} conditions`,
+    `# ${resort.name} snow report${measured == null ? "" : measured ? ": measured conditions" : ": model-estimated conditions"}`,
     "",
     ...headlineBlock(resort),
     resortSummarySentence(resort, extras),
@@ -530,7 +526,9 @@ export function snowReportMarkdown(resort: ResortPublic, extras: SnowReportMarkd
   lines.push(
     measured
       ? `- How the station is read: ${base}/methodology#snotel${station ? ` (station ${station.id}${station.name ? `, ${station.name}` : ""})` : ""}`
-      : `- How resorts without a station are covered: ${base}/methodology#limits`,
+      : measured === false
+        ? `- How model estimates work: ${base}/methodology#limits`
+        : `- How PeakCam reports snow: ${base}/methodology`,
   );
   lines.push("");
   lines.push(attributionBlock(canonical, resort.attribution, resort.license), "");
@@ -733,20 +731,22 @@ function inchesMd(value: number | null | undefined): string {
  * month ends against the band, the past-seasons table and the monthly
  * climatology. Every number is the API's; nothing is recomputed here.
  */
-export function historyMarkdown(history: ResortHistoryPublic, stats: SeasonStatsPublic, monthly: MonthlyClimatologyPublic): string {
+export function historyMarkdown(history: ResortHistoryPublic, stats: SeasonStatsPublic, monthly: MonthlyClimatologyPublic, coverage: SnowfallCoverage): string {
   const p = stats.percentOfNormal;
   const station = history.station ? `${history.station.name ?? history.station.id}${history.station.elevationFt ? `, ${Math.round(history.station.elevationFt).toLocaleString("en-US")} ft` : ""}` : null;
-  const sourceLine =
-    history.source === "snotel"
+  const sourceLine = !stats.daysMeasured && !history.pastSeasons.length
+    ? "No daily record yet."
+    : history.source === "snotel"
       ? `Source: NRCS SNOTEL station ${station ?? history.station?.id} (measured, quality-controlled by PeakCam, synced every 6 h). Daily new snow = positive change in station depth, a floor on what fell.`
       : history.source === "open_meteo"
-        ? "Source: Open-Meteo weather-model daily estimates (no SNOTEL station near this resort); no station normal band."
+        ? "Source: Open-Meteo weather-model daily estimates. Weather data by Open-Meteo.com."
         : "No daily record yet.";
   // "Measured" is said of station days only; an Open-Meteo curve is a model estimate; with no daily record (source null) neither is said.
   const [daysWord, curveHeader] =
     history.source === "snotel" ? ["measured", "Measured so far"] : history.source === "open_meteo" ? ["of model data", "Model estimate so far"] : ["on file", "Snowfall so far"];
   const bandAt = (day: number) => history.curve.band.find((b) => b.dayOfSeason === day);
-  const monthEnds = history.curve.points.filter((pt, i, arr) => i === arr.length - 1 || pt.date.slice(8) === "01");
+  const points = history.curve.points.filter((pt) => coverage.dates.has(pt.date));
+  const monthEnds = points.filter((pt, i, arr) => i === arr.length - 1 || pt.date.slice(0, 7) !== arr[i + 1].date.slice(0, 7));
   const lines: string[] = [
     `# ${history.name} snow history, season ${history.season.label}`,
     "",
@@ -758,21 +758,25 @@ export function historyMarkdown(history: ResortHistoryPublic, stats: SeasonStats
     "",
     "## This season to date",
     "",
-    `- Snow since ${history.season.startDate}: ${inchesMd(stats.seasonToDateIn)} (${stats.daysMeasured} days ${daysWord}, ${stats.snowDays} snow days, ${stats.powderDays} powder days at ≥ ${stats.powderDayThresholdIn} in)`,
-    `- Base now: ${inchesMd(stats.currentBaseIn)}${stats.deepestBase ? `; deepest ${inchesMd(stats.deepestBase.depthIn)} on ${stats.deepestBase.date}` : ""}`,
-    p.thirtyYear != null
-      ? `- Percent of normal to date: ${p.thirtyYear}% of the ${p.normalYears ?? 30}-winter mean (${inchesMd(p.normalToDateIn)})${p.recentDecade != null ? `; ${p.recentDecade}% of the last ${p.recentYears ?? 10} winters (${inchesMd(p.recentNormalToDateIn)})` : ""}`
-      : "- Percent of normal: not available (no station normal)",
-    ...(p.baselineNote ? [`- ${p.baselineNote}`] : []),
-    stats.lastYear
-      ? `- Same day last season (${stats.lastYear.season.label}): ${inchesMd(stats.lastYear.seasonToDateIn)}, ${stats.lastYear.powderDays} powder days${stats.lastYear.baseOnSameDayIn != null ? `, base ${inchesMd(stats.lastYear.baseOnSameDayIn)}` : ""}; this season ${stats.lastYear.diffIn >= 0 ? "+" : ""}${stats.lastYear.diffIn} in`
-      : "- No rows for last season",
-    `- Trend: ${stats.trend.direction} (last 7 days ${inchesMd(stats.trend.last7In)}, the 7 before ${inchesMd(stats.trend.prior7In)})`,
-    "",
-    "## Season curve vs normal",
-    "",
   ];
-  if (monthEnds.length) {
+  if (stats.daysMeasured && monthEnds.length) {
+    lines.push(
+      `- Snow since ${history.season.startDate}: ${inchesMd(stats.seasonToDateIn)} (${stats.daysMeasured} days ${daysWord}, ${stats.snowDays} snow days, ${stats.powderDays} powder days at ≥ ${stats.powderDayThresholdIn} in)`,
+      `- Base now: ${inchesMd(stats.currentBaseIn)}${stats.deepestBase ? `; deepest ${inchesMd(stats.deepestBase.depthIn)} on ${stats.deepestBase.date}` : ""}`,
+      p.thirtyYear != null
+        ? `- Percent of normal to date: ${p.thirtyYear}% of the ${p.normalYears ?? 30}-winter mean (${inchesMd(p.normalToDateIn)})${p.recentDecade != null ? `; ${p.recentDecade}% of the last ${p.recentYears ?? 10} winters (${inchesMd(p.recentNormalToDateIn)})` : ""}`
+        : "- Percent of normal: not available (no station normal)",
+      ...(p.baselineNote ? [`- ${p.baselineNote}`] : []),
+      stats.lastYear
+        ? `- Same day last season (${stats.lastYear.season.label}): ${inchesMd(stats.lastYear.seasonToDateIn)}, ${stats.lastYear.powderDays} powder days${stats.lastYear.baseOnSameDayIn != null ? `, base ${inchesMd(stats.lastYear.baseOnSameDayIn)}` : ""}; this season ${stats.lastYear.diffIn >= 0 ? "+" : ""}${stats.lastYear.diffIn} in`
+        : "- No comparable snowfall data for last season",
+      coverage.last7Days < 7 || coverage.prior7Days < 7
+        ? "- Trend unavailable until both weeks have daily snowfall data."
+        : `- Trend: ${stats.trend.direction} (last 7 days ${inchesMd(stats.trend.last7In)}, the 7 before ${inchesMd(stats.trend.prior7In)})`,
+      "",
+      "## Season curve vs normal",
+      "",
+    );
     lines.push(`| Date | Day | ${curveHeader} | 30-winter mean | p25–p75 | Last 10 winters |`, "| --- | --- | --- | --- | --- | --- |");
     for (const pt of monthEnds) {
       const b = bandAt(pt.dayOfSeason);
@@ -780,7 +784,8 @@ export function historyMarkdown(history: ResortHistoryPublic, stats: SeasonStats
     }
     lines.push("", `Full daily curve (${history.curve.points.length} points) and the band for days 1–273: ${history.apiUrl}`);
   } else {
-    lines.push("No daily readings yet this season.");
+    if (stats.currentBaseIn != null && stats.asOf) lines.push(`- Base on ${stats.asOf}: ${inchesMd(stats.currentBaseIn)}`);
+    lines.push(`Season totals and the chart will appear once daily snowfall is available. [View the snow report](${history.canonicalUrl}/snow-report).`);
   }
   lines.push("", `## Past seasons (${history.pastSeasons.length})`, "");
   if (history.pastSeasons.length) {

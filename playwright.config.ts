@@ -1,4 +1,5 @@
 import { defineConfig, devices } from "@playwright/test";
+import { localCatalogSpecs } from "./playwright.auth.config";
 
 /**
  * Default project runs the functional drop-in suite. `chromium-heap` is the
@@ -48,7 +49,8 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      testIgnore: /drop-in-heap/,
+      // These tests need the local identity and catalog servers on 3118/3119.
+      testIgnore: [/drop-in-heap/, localCatalogSpecs],
       use: { ...devices["Desktop Chrome"] },
     },
     ...webgpuProjects,

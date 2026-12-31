@@ -3,9 +3,10 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import Link from "next/link";
 import { searchResorts } from "@/lib/resort-search";
+import { useSearchParams } from "next/navigation";
 import { X, Plus, Share2, Camera, ArrowLeft, AlertTriangle } from "lucide-react";
 import { Header } from "@/components/layout/Header";
-import { MAX_COMPARE_RESORTS, buildCompareHref } from "@/lib/compare-params";
+import { MAX_COMPARE_RESORTS, buildCompareHref, compareTitle, parseCompareSlugs, resolveCompareResorts } from "@/lib/compare-params";
 import { isOffSeason, OFF_SEASON_COLOR, parseConditionsString } from "@/lib/map-utils";
 import { headlineRating, type HeadlineRating, type HeadlineScoreIndex } from "@/lib/headline-rating";
 import { CONDITIONS_LABEL, CONDITIONS_TODAY_LABEL, SNOW_SCORE_LABEL, headlineStatusText, ratingWord } from "@/lib/rating-labels";
@@ -340,39 +341,39 @@ interface Props {
 export function ComparePage({
   allResorts,
   initialResorts,
-  missingSlugs = [],
+  missingSlugs: initialMissingSlugs = [],
   loadFailed = false,
   headlineScores,
 }: Props) {
   const { serverNow: now, depthNow } = useDepthTime();
-  const initialKey = initialResorts.map((r) => r.slug).join(",");
-  const [prevInitialKey, setPrevInitialKey] = useState(initialKey);
-  const [resorts, setResorts] = useState<ResortWithData[]>(initialResorts);
-  if (prevInitialKey !== initialKey) {
-    setPrevInitialKey(initialKey);
-    setResorts(initialResorts);
-  }
+  // Back can restore a cached server render from before the last edit. Read
+  // the live URL as soon as the router is ready and never write it on mount.
+  const params = useSearchParams();
+  const selection = useMemo(() => {
+    if (!params || loadFailed) return null;
+    return resolveCompareResorts(allResorts, parseCompareSlugs(params.getAll("resorts")));
+  }, [allResorts, loadFailed, params]);
+  const resorts = selection?.resorts ?? initialResorts;
+  const missingSlugs = selection?.missingSlugs ?? initialMissingSlugs;
   const [copied, setCopied] = useState(false);
   const [dismissedNotice, setDismissedNotice] = useState(false);
-  const isFirstRender = useRef(true);
 
-  // Sync URL when resorts change (skip on initial mount to avoid replacing server URL)
+  // In-place edits reuse the loaded catalog and skip server metadata.
   useEffect(() => {
-    if (isFirstRender.current) {
-      isFirstRender.current = false;
-      return;
-    }
-    const href = buildCompareHref(resorts.map((r) => r.slug));
-    window.history.replaceState(null, "", href);
-  }, [resorts]);
+    document.title = compareTitle(resorts.length);
+  }, [resorts.length]);
+
+  function replaceSelection(next: ResortWithData[]) {
+    window.history.replaceState(null, "", buildCompareHref(next.map((r) => r.slug)));
+  }
 
   function addResort(resort: ResortWithData) {
     if (resorts.length >= MAX_RESORTS || resorts.some((r) => r.slug === resort.slug)) return;
-    setResorts((prev) => [...prev, resort]);
+    replaceSelection([...resorts, resort]);
   }
 
   function removeResort(slug: string) {
-    setResorts((prev) => prev.filter((r) => r.slug !== slug));
+    replaceSelection(resorts.filter((r) => r.slug !== slug));
   }
 
   async function handleShare() {
@@ -596,7 +597,7 @@ export function ComparePage({
                 {copied ? "Copied!" : "Share"}
               </button>
               <button
-                onClick={() => setResorts([])}
+                onClick={() => replaceSelection([])}
                 className="text-bark hover:text-ink text-[13px] font-semibold px-3 py-2 min-h-11 transition-colors"
               >
                 Clear all
@@ -620,7 +621,7 @@ export function ComparePage({
                 if (!ra || !rb) return null;
                 return (
                   <button key={`${a}-${b}`}
-                    onClick={() => { addResort(ra); addResort(rb); }}
+                    onClick={() => replaceSelection([ra, rb])}
                     className="px-4 py-2 min-h-11 bg-cream-50 text-ink border-[1.5px] border-ink rounded-full
                                shadow-stamp-sm hover:shadow-stamp hover:-translate-x-[1px] hover:-translate-y-[1px]
                                transition-[transform,box-shadow] duration-100 text-[13px] font-semibold">

@@ -13,6 +13,7 @@ import { GoogleSignInButton } from "./GoogleSignInButton";
 export type AuthMode = "signin" | "signup" | "link" | "reset" | "confirm";
 type Mode = AuthMode;
 const EMAIL_CODE_ENABLED = process.env.NEXT_PUBLIC_AUTH_EMAIL_CODE_ENABLED === "true";
+const RESEND_WAIT_SECONDS = 60;
 export function AuthForm({
   redirectTo = "/",
   initialError,
@@ -45,13 +46,28 @@ export function AuthForm({
   const [sent, setSent] = useState(false);
   const [token, setToken] = useState("");
   const [resendIn, setResendIn] = useState(0);
+  const resendAt = useRef(0);
+  const coolingDown = resendIn > 0;
   const [googleBusy, setGoogleBusy] = useState(false);
   const submitting = useRef(false);
   useEffect(() => {
-    if (!resendIn) return;
-    const timer = setTimeout(() => setResendIn(value => Math.max(0, value - 1)), 1_000);
-    return () => clearTimeout(timer);
-  }, [resendIn]);
+    if (!coolingDown) return;
+    // A background tab can miss many ticks. Recalculate from the send time
+    // and schedule the next change at the actual second boundary.
+    let timer: number;
+    function refresh() {
+      window.clearTimeout(timer);
+      const remaining = Math.max(0, resendAt.current - Date.now());
+      setResendIn(Math.ceil(remaining / 1_000));
+      if (remaining > 0) timer = window.setTimeout(refresh, remaining % 1_000 || 1_000);
+    }
+    timer = window.setTimeout(refresh, 1_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [coolingDown]);
   const needsPassword = mode === "signin" || mode === "signup";
   const next = safeNext(redirectTo);
   const changeMode = (value: Mode) => { setMode(value); setError(null); setSent(false); setPassword(""); setToken(""); };
@@ -97,7 +113,11 @@ export function AuthForm({
         if (error) throw error;
         setSent(true);
       }
-      if (requestMode !== "signin") { setResendIn(60); setPassword(""); }
+      if (requestMode !== "signin") {
+        resendAt.current = Date.now() + RESEND_WAIT_SECONDS * 1_000;
+        setResendIn(RESEND_WAIT_SECONDS);
+        setPassword("");
+      }
     } catch (caught) {
       setError(authErrorMessage(caught));
     } finally { submitting.current = false; setLoading(false); }

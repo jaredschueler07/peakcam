@@ -7,6 +7,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import { SITE_URL } from "./site";
+import type { SnowReportSource } from "./types";
 
 export type ResortTabKey = "overview" | "snow-report" | "snow-forecast" | "webcams" | "history";
 
@@ -56,12 +57,21 @@ export function resortTabMarkdownPath(slug: string, key: ResortTabKey): string {
   return `${resortTabPath(slug, key)}/index.md`;
 }
 
-/**
- * "{Resort} Snow Report — Measured Conditions | PeakCam" for a resort with an
- * assigned station; "— Model-Estimated Conditions" when `measured` is false:
- * a resort with no station, whose numbers are weather-model estimates.
- */
-export function snowReportTitle(resortName: string, measured: boolean = true): string {
+/** A station's name is optional. The current report can also be a model fallback at a mapped resort. */
+export function snowReportMeasurement(resort: { snow_report: { source: SnowReportSource } | null; snotel_station_id: string | null }): boolean | null {
+  if (resort.snow_report?.source === "open_meteo") return false;
+  if (resort.snow_report?.source === "snotel" && resort.snotel_station_id) return true;
+  return null;
+}
+
+export function emptySnowHistoryText(measured: boolean | null): string {
+  if (measured) return "No daily station history stored for this resort yet.";
+  if (measured === false) return "No daily model estimates stored for this resort yet.";
+  return "No daily history stored for this resort yet.";
+}
+
+export function snowReportTitle(resortName: string, measured: boolean | null = true): string {
+  if (measured == null) return `${resortName} Snow Report | PeakCam`;
   return `${resortName} Snow Report — ${measured ? "Measured" : "Model-Estimated"} Conditions | PeakCam`;
 }
 

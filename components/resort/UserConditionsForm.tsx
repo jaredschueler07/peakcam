@@ -220,7 +220,9 @@ export function UserConditionsForm({ resortId, resortSlug, onSubmitted }: Props)
             </div>
           )}
         </div>
-        <p className="text-bark text-xs mb-4">Sign in for a full report with visibility, wind, and trail conditions.</p>
+        {!loadingUser && !user && (
+          <p className="text-bark text-xs mb-4">Sign in for a full report with visibility, wind, and trail conditions.</p>
+        )}
 
         {submitted ? (
           // Success

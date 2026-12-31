@@ -118,8 +118,11 @@ export function PeakHero({ resortCount, freshness }: PeakHeroProps) {
             Pick a mountain before you leave.
           </p>
 
-          <a
+          {/* Let the router record this fragment jump. A browser-only hash
+              entry has no route to restore on Back from another page. */}
+          <Link
             href="#conditions"
+            prefetch={false}
             className="hidden md:inline-flex items-center gap-2 px-7 py-3.5 bg-alpen-dk text-cream-50 border-[1.5px] border-ink
               rounded-full shadow-stamp font-bold text-[15px] tracking-wide
               hover:-translate-x-[1px] hover:-translate-y-[1px] hover:shadow-stamp-hover
@@ -127,7 +130,7 @@ export function PeakHero({ resortCount, freshness }: PeakHeroProps) {
               transition-transform duration-100 motion-safe:animate-hero-cta"
           >
             See conditions &rarr;
-          </a>
+          </Link>
         </div>
       </div>
 

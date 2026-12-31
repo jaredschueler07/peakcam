@@ -1,6 +1,7 @@
 import { findResort, isValidSlug, loadPublicApiCatalog, loadResortHistory } from "@/lib/public-api/data";
-import { buildMonthlyClimatology, buildResortHistory, buildSeasonStats } from "@/lib/public-api/history";
+import { buildMonthlyClimatology, buildResortHistory, buildSeasonStats, mountainDay } from "@/lib/public-api/history";
 import { historyMarkdown, markdownPageHeaders } from "@/lib/public-api/markdown-page";
+import { snowfallCoverage } from "@/lib/season-stats";
 
 // GET /resorts/{slug}/history/index.md — the history page as markdown for
 // agents and answer engines (rel="alternate" from the HTML page's Link
@@ -26,5 +27,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
   const history = buildResortHistory(resort, data, opts);
   const stats = buildSeasonStats(resort, data, opts);
   const monthly = buildMonthlyClimatology(resort, data, opts);
-  return new Response(historyMarkdown(history, stats, monthly), { headers: markdownPageHeaders(history.pageUrl) });
+  const coverage = snowfallCoverage(data.rows, history.season.startDate, mountainDay(catalog.now));
+  return new Response(historyMarkdown(history, stats, monthly, coverage), { headers: markdownPageHeaders(history.pageUrl) });
 }

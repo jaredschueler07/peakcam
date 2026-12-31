@@ -1,6 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, fixture, type Page } from "./local-catalog";
 
-const fixture = "http://127.0.0.1:3119";
 const STORAGE_KEY = "peakcam:lineup-intent:v2";
 const BRECKENRIDGE = "00000000-0000-4000-8000-000000000001";
 const ARAPAHOE = "00000000-0000-4000-8000-000000000002";
@@ -44,9 +43,8 @@ test.beforeEach(async ({ context }) => {
       return route.abort();
     }
     if (url.hostname === "i.ytimg.com") return route.fulfill({ status: 200, contentType: "image/png", body: POSTER_PNG });
-    return route.continue();
+    return route.fallback();
   });
-  await context.request.get(`${fixture}/_test/reset`);
 });
 
 async function favorites(page: Page) {
@@ -433,7 +431,7 @@ test("a newer selection left during an in-flight save is processed after it sett
         await firstRelease;
       }
     }
-    await route.continue();
+    await route.fallback();
   });
 
   await signIn(page);

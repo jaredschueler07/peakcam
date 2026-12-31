@@ -4,6 +4,7 @@ import { Fragment, useState, useMemo, useCallback, useEffect, useRef } from "rea
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { STATE_NAMES } from "@/lib/hubs";
+import { DEFAULT_FILTERS, readBrowseFilters, rememberBrowseFilters, type BrowseFilters, type SortOption } from "./browse-history";
 import { searchResorts } from "@/lib/resort-search";
 import { Search, SlidersHorizontal, MapPin, ChevronDown, Snowflake } from "lucide-react";
 import { Header } from "@/components/layout/Header";
@@ -77,7 +78,6 @@ type StateFilter = string;
 // rating when it has no usable score) and are also the analytics values, so
 // they keep their names.
 type ConditionFilter = HeadlineFilter;
-type SortOption = "relevance" | "popular" | "best" | "snow" | "name";
 const BROWSE_SORTS: SortOption[] = ["popular", "best", "snow", "name"];
 const SEARCH_SORTS: SortOption[] = ["relevance", ...BROWSE_SORTS];
 
@@ -467,7 +467,8 @@ function SouthernSeasonBanner({
 
 export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFeatured = null, powderRows = [], nowIso }: Props) {
   const { serverNow, depthNow } = useDepthTime(nowIso);
-  const [search, setSearch] = useState("");
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const { search, stateFilter, condFilter, hasLiveCams, freshSnow, sort: browseSort, searchSort } = filters;
   const query = search.trim();
   const searchResults = useRef<HTMLHeadingElement>(null);
   const conditionsRef = useRef<HTMLDivElement>(null);
@@ -475,40 +476,19 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
   // A query can start on a deep link or many cards down the page. Bring
   // the matches below the sticky filters without stealing focus while typing.
   const showResults = useCallback(() => {
-    const top = conditionsRef.current?.getBoundingClientRect().top;
-    if (top && Math.abs(top) > 1) window.scrollBy({ top, behavior: "instant" });
+    conditionsRef.current?.scrollIntoView({ block: "start", behavior: "instant" });
   }, []);
   useEffect(() => {
     if (query) showResults();
   }, [query, showResults]);
   const [southOffSeason] = useState(() => isOffSeason(-33, serverNow));
 
-  // Header search on inner pages routes here as /?q=… (the resort list only
-  // exists on this page). Read it from window.location on mount rather than
-  // useSearchParams() so the home page stays statically rendered.
+  const searchPending = useRef(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const q = params.get("q")?.trim();
-    if (!q) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- hydrate ?q= from the URL after SSR
-    setSearch(q);
-    searchInputRef.current?.focus({ preventScroll: true });
-    // Drop ?q= so a reload doesn't re-apply a search the user has since cleared.
-    params.delete("q");
-    const qs = params.toString();
-    window.history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash);
-  }, []);
-  const [stateFilter, setStateFilter] = useState<StateFilter>("All");
-  const [condFilter, setCondFilter] = useState<ConditionFilter>("all");
-  const [hasLiveCams, setHasLiveCams] = useState(false);
-  const [freshSnow, setFreshSnow] = useState(false);
   const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
-  const [browseSort, setBrowseSort] = useState<SortOption>("popular");
-  const [searchSort, setSearchSort] = useState<SortOption>("relevance");
   const sortOptions = query ? SEARCH_SORTS : BROWSE_SORTS;
   const sort = query ? searchSort : browseSort;
-  const setSort = query ? setSearchSort : setBrowseSort;
+  const setSort = (value: SortOption) => updateFilters(query ? { searchSort: value } : { sort: value });
   const [hoveredSlug, setHoveredSlug] = useState<string | null>(null);
   const [showMap, setShowMap] = useState(false);
   const [showStates, setShowStates] = useState(false);
@@ -545,6 +525,36 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
       return a.localeCompare(b);
     });
   }, [resorts]);
+
+  // Restore only public choices for this history entry. A direct header
+  // search takes precedence. Keep account-specific favorites out of history.
+  useEffect(() => {
+    function restore() {
+      const url = new URL(window.location.href);
+      if (url.pathname !== "/") return;
+      const saved = window.history.state?.peakcamBrowse;
+      const restored = readBrowseFilters(url, saved, availableStates);
+      searchPending.current = !saved && Boolean(restored.search);
+      setFilters(restored);
+      if (!saved && restored.search) searchInputRef.current?.focus({ preventScroll: true });
+      if (saved || restored.search || url.hash === "#conditions") showResults();
+    }
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [availableStates, showResults]);
+
+  // Record edits synchronously so an immediate link click cannot outrun them.
+  function updateFilters(changes: Partial<BrowseFilters>) {
+    const next = { ...filters, ...changes };
+    if (changes.search !== undefined) searchPending.current = Boolean(changes.search.trim());
+    setFilters(next);
+    try {
+      rememberBrowseFilters(window.history, new URL(window.location.href), next);
+    } catch {
+      // A browser history write limit must leave filtering functional.
+    }
+  }
 
   const saCount = useMemo(
     () => resorts.filter((r) => SA_STATES.has(r.state)).length,
@@ -595,11 +605,10 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
     return list;
   }, [matches, stateFilter, condFilter, hasLiveCams, freshSnow, showFavoritesOnly, isFavorite, sort, headlines, depthNow]);
 
-  const handleClearSearch = useCallback(() => {
-    setSearch("");
-    setSearchSort("relevance");
+  function handleClearSearch() {
+    updateFilters({ search: "", searchSort: "relevance" });
     searchInputRef.current?.focus({ preventScroll: true });
-  }, []);
+  }
 
   // Progressive disclosure: render 24 cards at a time instead of all ~148.
   // Full-list SEO is preserved by the server-rendered ItemList JSON-LD in
@@ -613,40 +622,39 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
     [filtered, visibleCount],
   );
 
-  // Debounced search tracking
-  const searchTrackTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Debounce real searches without counting a restored search again.
   useEffect(() => {
-    if (!search.trim()) return;
-    if (searchTrackTimer.current) clearTimeout(searchTrackTimer.current);
-    searchTrackTimer.current = setTimeout(() => {
+    if (!search.trim() || !searchPending.current) return;
+    const timer = setTimeout(() => {
+      searchPending.current = false;
       trackSearch(search.trim(), filtered.length);
     }, 1000);
-    return () => {
-      if (searchTrackTimer.current) clearTimeout(searchTrackTimer.current);
-    };
+    return () => clearTimeout(timer);
   }, [search, filtered.length]);
 
-  // Filter tracking
-  const isFirstRender = useRef(true);
-  useEffect(() => {
-    if (isFirstRender.current) { isFirstRender.current = false; return; }
+  // Track edits here so restoring an entry doesn't double-count filter taps.
+  function setStateFilter(stateFilter: StateFilter) {
+    updateFilters({ stateFilter });
     if (stateFilter !== "All") trackFilter("state", stateFilter);
-  }, [stateFilter]);
+  }
 
-  useEffect(() => {
+  function setCondFilter(condFilter: ConditionFilter) {
+    updateFilters({ condFilter });
     if (condFilter !== "all") trackFilter("condition", condFilter);
-  }, [condFilter]);
+  }
 
-  useEffect(() => {
+  function setFreshSnow(freshSnow: boolean) {
+    updateFilters({ freshSnow });
     if (freshSnow) trackFilter("fresh_snow", "true");
-  }, [freshSnow]);
+  }
 
-  useEffect(() => {
+  function setHasLiveCams(hasLiveCams: boolean) {
+    updateFilters({ hasLiveCams });
     if (hasLiveCams) trackFilter("live_cams", "true");
-  }, [hasLiveCams]);
+  }
 
   return (
-    <div id="conditions" ref={conditionsRef} className="min-h-screen scroll-mt-16 pc-paper">
+    <div id="conditions" ref={conditionsRef} className="min-h-screen pc-paper">
       {/* Single Header for the home page: sticky on mobile (the hero has no nav
           below md), unwrapped on desktop where the Header is sticky by itself. */}
       <div className="sticky top-0 z-50 md:contents"><Header showSearch={false} /></div>
@@ -677,8 +685,8 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
                 enterKeyHint="search"
                 value={search}
                 onChange={event => {
-                  setSearch(event.target.value);
-                  if (!event.target.value.trim()) setSearchSort("relevance");
+                  const value = event.target.value;
+                  updateFilters({ search: value, searchSort: value.trim() ? searchSort : "relevance" });
                   setShowStates(false);
                 }}
                 onKeyDown={event => {
@@ -686,8 +694,8 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
                   if (event.key === "Escape") handleClearSearch();
                   if (event.key === "Enter") {
                     event.preventDefault();
-                    showResults();
                     searchResults.current?.focus({ preventScroll: true });
+                    showResults();
                   }
                 }}
                 placeholder={`Search ${resorts.length} resorts…`}
@@ -775,8 +783,8 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
             <span className="w-px h-5 bg-bark/40 mx-1 hidden sm:block" />
 
             {/* Feature filters */}
-            <FilterChip label="Fresh Snow" active={freshSnow} onClick={() => setFreshSnow((v) => !v)} />
-            <FilterChip label="Live Cams" active={hasLiveCams} onClick={() => setHasLiveCams((v) => !v)} />
+            <FilterChip label="Fresh Snow" active={freshSnow} onClick={() => setFreshSnow(!freshSnow)} />
+            <FilterChip label="Live Cams" active={hasLiveCams} onClick={() => setHasLiveCams(!hasLiveCams)} />
             {user && (
               <FilterChip label="My Favorites" active={showFavoritesOnly} onClick={() => setShowFavoritesOnly((v) => !v)} />
             )}
@@ -879,11 +887,11 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
             offSeason={southOffSeason}
             stateFilter={stateFilter}
             onFilterChile={() => {
-              setStateFilter((s) => (s === "Chile" ? "All" : "Chile"));
+              setStateFilter(stateFilter === "Chile" ? "All" : "Chile");
               setShowStates(false);
             }}
             onFilterArgentina={() => {
-              setStateFilter((s) => (s === "Argentina" ? "All" : "Argentina"));
+              setStateFilter(stateFilter === "Argentina" ? "All" : "Argentina");
               setShowStates(false);
             }}
           />
@@ -928,10 +936,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
                   type="button"
                   onClick={() => {
                     if (!matches.length) return handleClearSearch();
-                    setStateFilter("All");
-                    setCondFilter("all");
-                    setHasLiveCams(false);
-                    setFreshSnow(false);
+                    updateFilters({ stateFilter: "All", condFilter: "all", hasLiveCams: false, freshSnow: false });
                     setShowFavoritesOnly(false);
                   }}
                   className="mt-4 inline-flex items-center gap-2 font-semibold text-[13px] pointer-coarse:min-h-11
@@ -944,7 +949,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                <div className={`grid grid-cols-1 gap-6 md:grid-cols-2 ${showMap ? "lg:grid-cols-1 min-[76rem]:grid-cols-2" : "min-[70rem]:grid-cols-3"}`}>
                   {visibleResorts.map((resort, i) => (
                     <Fragment key={resort.id}><div
                       onMouseEnter={() => setHoveredSlug(resort.slug)}

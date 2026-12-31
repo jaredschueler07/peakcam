@@ -52,14 +52,14 @@ test("the hero's headline, subhead and CTA are visible in the server HTML", () =
   assert.doesNotMatch(html, /style="[^"]*transform/, "no inline transform anywhere in the hero");
   assert.match(html, /<h1 [^>]*>Where’s it good\?<\/h1>/);
   assert.match(html, /Live webcams and real snow reports from the Rockies to the Andes\./);
-  assert.match(html, /<a href="#conditions"[^>]*>See conditions →<\/a>/);
+  assert.match(html, /<a [^>]*href="#conditions"[^>]*>See conditions →<\/a>/);
   assert.match(html, /Est\. 2025 · 318 Resorts/);
 });
 
 test("the hero's entrances are motion-safe CSS classes, and the scroll arrow is decorative", () => {
   const html = renderToStaticMarkup(createElement(PeakHero, { resortCount: 318, freshness: null }));
   assert.match(html, /<h1 class="[^"]*motion-safe:animate-hero-fade-2[^"]*"/);
-  assert.match(html, /<a href="#conditions" class="[^"]*motion-safe:animate-hero-cta[^"]*"/);
+  assert.match(html, /<a (?=[^>]*href="#conditions")[^>]*class="[^"]*motion-safe:animate-hero-cta[^"]*"/);
   // Every animation class in the hero is gated on prefers-reduced-motion.
   const ungated = [...html.matchAll(/(\S*)animate-[a-z0-9-]+/g)].filter((match) => !match[1].endsWith("motion-safe:"));
   assert.deepEqual(ungated.map((match) => match[0]), []);

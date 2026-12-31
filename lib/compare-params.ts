@@ -45,6 +45,25 @@ export function parseCompareSlugs(
   return slugs;
 }
 
+/** Resolve shared URLs and live edits in the same order, retaining unknown slugs for the notice. */
+export function resolveCompareResorts<T extends { slug: string }>(catalog: T[], slugs: string[]) {
+  const bySlug = new Map(catalog.map((resort) => [resort.slug, resort]));
+  const resorts: T[] = [];
+  const missingSlugs: string[] = [];
+  for (const slug of slugs) {
+    const resort = bySlug.get(slug);
+    if (resort) resorts.push(resort);
+    else missingSlugs.push(slug);
+  }
+  return { resorts, missingSlugs };
+}
+
+/** The server and in-place edits use the same complete browser title. */
+export function compareTitle(count: number): string {
+  const title = count > 0 ? `Compare ${count} Resort${count === 1 ? "" : "s"}` : "Compare Ski Resorts";
+  return `${title} | PeakCam`;
+}
+
 /** Build the canonical shareable /compare URL for a set of slugs. */
 export function buildCompareHref(slugs: string[]): string {
   const clean = parseCompareSlugs(slugs);

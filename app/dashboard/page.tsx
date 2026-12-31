@@ -42,6 +42,7 @@ export default function DashboardPage() {
           </div>
         ) : (
           <DashboardGrid
+            key={isAuthenticated ? "member" : "guest"}
             initialLayout={widgets}
             resolved={resolved}
             isAuthenticated={isAuthenticated}
@@ -63,13 +64,13 @@ export default function DashboardPage() {
             <div className="space-y-2">
               <h3 className="font-display font-bold text-ink">2. Enter Edit Mode</h3>
               <p className="text-sm text-bark leading-relaxed">
-                Choose <span className="text-ink font-mono font-bold">Customize layout</span> to arrange your cards. In list layout, use Move up and Move down.
+                Once you’ve saved a favorite, choose <span className="text-ink font-mono font-bold">Customize layout</span> to arrange your cards. In list layout, use Move up and Move down.
               </p>
             </div>
             <div className="space-y-2">
               <h3 className="font-display font-bold text-ink">3. Choose your view</h3>
               <p className="text-sm text-bark leading-relaxed">
-                Phones use an easy-to-scan list. On larger screens, switch between list and grid; resize any resort card larger to unlock a multi-camera live grid.
+                Phones use a list. On larger screens, this browser remembers your list or grid choice. Enlarge a resort card in grid view to see multiple cameras.
               </p>
             </div>
           </div>

@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { FreshnessLabels } from "../components/resort/FreshnessLabels";
 import { PctOfNormalTable } from "../components/snow-report/PctOfNormalTable";
 import { buildConditions } from "../lib/conditions-contract";
+import { emptySnowHistoryText, snowReportMeasurement, snowReportTitle } from "../lib/resort-pages";
 
 // audit #4: snow_reports.updated_at is when PeakCam's sync last read the
 // source. No surface may print it as the time the sensor took the reading:
@@ -92,13 +93,28 @@ test("the snow-report page body never labels the sync time as a measurement time
 
 // review r1-6: right after saying a resort "has no NRCS telemetry station", the page linked "How PeakCam reads
 // the sensors", and an empty history read "No daily station history" on a resort that has no station.
-test("the snow-report page sends a model-only resort to the no-station section, not to the sensors", () => {
+test("snow report source follows the report even if the station name is absent or a model is filling in", () => {
+  const station = { snotel_station_id: "uncatalogued" };
+  const measured = snowReportMeasurement({ ...station, snow_report: { source: "snotel" } });
+  assert.equal(measured, true);
+  assert.match(snowReportTitle("Alta", measured), /Measured Conditions/);
+  assert.match(emptySnowHistoryText(measured), /station history/);
+  for (const snotel_station_id of [station.snotel_station_id, null]) {
+    const model = snowReportMeasurement({ snotel_station_id, snow_report: { source: "open_meteo" } });
+    assert.equal(model, false);
+    assert.match(snowReportTitle("Alta", model), /Model-Estimated Conditions/);
+    assert.match(emptySnowHistoryText(model), /model estimates/);
+  }
+  assert.equal(snowReportMeasurement({ ...station, snow_report: null }), null);
+  assert.equal(snowReportMeasurement({ ...station, snow_report: { source: "resort" } }), null);
+  assert.equal(snowReportTitle("Alta", null), "Alta Snow Report | PeakCam");
+  assert.doesNotMatch(emptySnowHistoryText(null), /station|model/);
   const source = readFileSync(join(__dirname, "..", "app", "resorts", "[slug]", "snow-report", "page.tsx"), "utf8");
-  assert.match(source, /<Link href=\{station \? "\/methodology#snotel" : "\/methodology#limits"\}/);
-  assert.match(source, /\{station \? "How PeakCam reads the sensors" : "How PeakCam covers resorts without a station"\}/);
+  assert.match(source, /<Link href=\{measured \? "\/methodology#snotel" : measured === false \? "\/methodology#limits" : "\/methodology"\}/);
+  assert.match(source, /\{measured \? "How PeakCam reads the sensors" : measured === false \? "How model estimates work"/);
   assert.doesNotMatch(source, />\s*How PeakCam reads the sensors\s*</, "the sensors link is not unconditional");
-  assert.match(source, /<HistoryTable rows=\{history\} hasStation=\{Boolean\(station\)\} \/>/);
-  assert.match(source, /hasStation \? "No daily station history stored for this resort yet\." : "No daily model estimates stored for this resort yet\."/);
+  assert.match(source, /<HistoryTable rows=\{history\} measured=\{measured\} \/>/);
+  assert.match(source, /emptySnowHistoryText\(measured\)/);
   // The section the link points at exists and is the one about resorts without a station.
   const methodology = readFileSync(join(__dirname, "..", "app", "methodology", "page.tsx"), "utf8");
   assert.match(methodology, /<H2 id="limits">What PeakCam does not measure<\/H2>\s*<p[^>]*>\s*Resorts outside the NRCS network/);

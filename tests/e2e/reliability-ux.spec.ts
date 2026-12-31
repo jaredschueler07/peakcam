@@ -1,4 +1,4 @@
-import { test, expect, type Locator } from '@playwright/test';
+import { test, expect, localCatalogOnly, type Locator } from './local-catalog';
 import { isOffSeason } from '../../lib/map-utils';
 
 test('static server fallback has a useful document title', async ({ page }) => {
@@ -49,6 +49,7 @@ const effectiveOpacity = (locator: Locator) => locator.evaluate((element) => {
 test('home hero, CTA and first resort card are visible without JavaScript', async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 1280, height: 800 } });
   try {
+    await localCatalogOnly(context);
     const page = await context.newPage();
     await page.goto('/');
     const heading = page.getByRole('heading', { level: 1, name: 'Where’s it good?' });
@@ -203,8 +204,10 @@ test('home cards show Runs only for a resort whose report carries the count', as
   await expect(counted).toContainText('Runs');
   const unknown = page.locator('[data-resort-slug="beaver-creek"]').getByTestId('resort-card-stats');
   await expect(unknown.locator('> div')).toHaveCount(3);
-  // The fixture uses SNOTEL. Preserve the station label through filtering.
+  // This is an NRCS station observation, not a resort-reported base depth.
+  await expect(unknown).toContainText('26″');
   await expect(unknown).toContainText('Station');
+  await expect(unknown).toContainText('SNOTEL station snow depth');
   await expect(unknown).not.toContainText('Runs');
   await expect(unknown).not.toContainText('—');
   // The three cells share the row: the strip is as wide as its four-cell neighbour's.

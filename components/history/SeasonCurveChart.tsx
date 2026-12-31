@@ -41,6 +41,7 @@ function fmt(n: number): string {
 }
 
 export function SeasonCurveChart({ season, points, band, lastSeason, normalYears, recentYears, source }: SeasonCurveChartProps) {
+  if (!points.some((p) => p.snowDepthIn != null || p.cumulativeIn > 0)) return null;
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
   const days = SEASON_CURVE_DAYS;
@@ -54,7 +55,7 @@ export function SeasonCurveChart({ season, points, band, lastSeason, normalYears
   const x = (day: number) => PAD.left + ((Math.min(day, days) - 1) / (days - 1)) * innerW;
   const y = (v: number) => PAD.top + innerH - (v / yMax) * innerH;
   const path = (pts: Array<{ dayOfSeason: number; cumulativeIn: number }>) =>
-    pts.length ? pts.map((p, i) => `${i === 0 ? "M" : "L"}${x(p.dayOfSeason).toFixed(1)},${y(p.cumulativeIn).toFixed(1)}`).join(" ") : "";
+    pts.map((p, i) => `${i === 0 || pts[i - 1].dayOfSeason !== p.dayOfSeason - 1 ? "M" : "L"}${x(p.dayOfSeason).toFixed(1)},${y(p.cumulativeIn).toFixed(1)}`).join(" ");
   const bandPath = band.length
     ? [
         ...band.map((b, i) => `${i === 0 ? "M" : "L"}${x(b.dayOfSeason).toFixed(1)},${y(b.p75In).toFixed(1)}`),

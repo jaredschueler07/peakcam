@@ -3,6 +3,7 @@
 // lineup and alert-account browser suites render real server-side data without
 // a database, and supports fresh-confirmation / OAuth callback simulations.
 import { createServer } from 'node:http';
+import { createHash, randomBytes } from 'node:crypto';
 
 const user = { id: '11111111-1111-4111-8111-111111111111', email: 'fixture@example.invalid', aud: 'authenticated', role: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z', email_confirmed_at: '2026-01-01T00:00:00Z' };
 const token = [Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'), Buffer.from(JSON.stringify({sub:user.id,exp:Math.floor(Date.now()/1000)+3600})).toString('base64url'),'test-signature'].join('.');
@@ -80,14 +81,21 @@ const CAMS = [
 
 let requests = [];
 let favorites = [];
+let nextFavoriteId = 1;
+let dashboardLayout = null;
 let failFavoriteWrites = 0;
 let alertSubscriber = null;
+let reservation = null;
+let manageMail = null;
+let preferences = [];
+// Only this fixture understands the synthetic confirmation link. No inbox is used.
+const testConfirmation = createHash('sha256').update('c_' + '1'.repeat(64)).digest('hex');
 
 /** Minimal PostgREST `eq.` / `in.(…)` filtering for the tables this fixture serves. */
 function filterRows(rows, url) {
   let out = [...rows];
   for (const [key, value] of url.searchParams) {
-    if (!['slug','id','resort_id','is_active','item_type','item_id','user_id','email'].includes(key)) continue;
+    if (!['slug','id','resort_id','is_active','item_type','item_id','user_id','email','subscriber_id','manage_token','feed_token_hash'].includes(key)) continue;
     if (value.startsWith('eq.')) {
       const expected = value.slice(3);
       out = out.filter((row) => String(row[key]) === expected);
@@ -123,10 +131,17 @@ createServer(async (req,res) => {
 
   if(url.pathname==='/health')return send(200,{ok:true});
   if(url.pathname==='/_test/reset'){
-    requests=[];favorites=[];failFavoriteWrites=0;alertSubscriber=null;
+    requests=[];favorites=[];nextFavoriteId=1;dashboardLayout=null;failFavoriteWrites=0;alertSubscriber=null;
+    reservation=null;preferences=[];manageMail=null;
     return send(200,{});
   }
   if(url.pathname==='/_test/requests')return send(200,requests);
+  if(req.method==='GET' && url.pathname==='/_test/alerts/last-management-link') {
+    if(!manageMail)return send(404,{message:'Request a new link with the subscribed test address first.'});
+    res.writeHead(302,{Location:'http://localhost:3118/alerts/manage?token='+encodeURIComponent(manageMail),
+      'Cache-Control':'no-store'});
+    res.end();return;
+  }
   if(url.pathname==='/_test/favorites')return send(200,favorites);
   if(url.pathname==='/_test/fail-favorite-writes'&&req.method==='POST'){
     failFavoriteWrites=Math.max(0,Number(data.count)||0);
@@ -139,9 +154,22 @@ createServer(async (req,res) => {
     if(url.pathname==='/rest/v1/latest_snow_reports')return send(200,filterRows(SNOW_REPORTS,url));
     if(url.pathname==='/rest/v1/cams')return send(200,filterRows(CAMS,url));
     if(url.pathname==='/rest/v1/resort_scores')return send(200,filterRows(RESORT_SCORES,url));
+    if(url.pathname==='/rest/v1/dashboard_layouts') {
+      if(req.headers.authorization!==`Bearer ${token}`) return send(401,{message:'Sign in required'});
+      return send(200,filterRows(dashboardLayout?[dashboardLayout]:[],url));
+    }
     if(url.pathname==='/rest/v1/user_favorites')return send(200,filterRows(favorites,url));
+    if(url.pathname==='/rest/v1/alert_preferences')return send(200,filterRows(preferences,url));
     if(url.pathname==='/rest/v1/alert_subscribers')return send(200,filterRows(alertSubscriber?[alertSubscriber]:[],url));
     return send(200,[]);
+  }
+
+  if(req.method==='POST'&&url.pathname==='/rest/v1/dashboard_layouts') {
+    if(req.headers.authorization!==`Bearer ${token}` || data.user_id!==user.id) return send(403,{message:'Wrong test user'});
+    if(!Array.isArray(data.config?.widgets)) return send(400,{message:'Expected dashboard widgets'});
+    requests.push({method:'POST',path:url.pathname});
+    dashboardLayout={id:'00000000-0000-4000-8000-000000000012',user_id:user.id,config:data.config,updated_at:data.updated_at};
+    return send(201,[dashboardLayout]);
   }
 
   if(req.method==='POST'&&url.pathname==='/rest/v1/user_favorites') {
@@ -156,7 +184,7 @@ createServer(async (req,res) => {
       if(favorites.some(f=>f.item_id===row.item_id&&f.item_type===row.item_type)){
         return send(409,{code:'23505',message:'duplicate key value violates unique constraint'});
       }
-      favorites.push({id:`favorite-${favorites.length+1}`,user_id:row.user_id,item_type:row.item_type,item_id:row.item_id,created_at:'2026-10-24T13:30:00Z'});
+      favorites.push({id:`favorite-${nextFavoriteId++}`,user_id:row.user_id,item_type:row.item_type,item_id:row.item_id,created_at:'2026-10-24T13:30:00Z'});
     }
     return send(201,[]);
   }
@@ -165,13 +193,53 @@ createServer(async (req,res) => {
     const itemId = url.searchParams.get('item_id')?.replace(/^eq\./,'');
     const itemType = url.searchParams.get('item_type')?.replace(/^eq\./,'');
     requests.push({method:'DELETE',path:url.pathname,query:Object.fromEntries(url.searchParams)});
-    favorites=favorites.filter(f=>!(f.item_id===itemId && (!itemType || f.item_type===itemType)));
+    // Resort toggles delete by favorite id. Camera toggles use item id and type.
+    const id = url.searchParams.get('id')?.replace(/^eq\./,'');
+    const owner = url.searchParams.get('user_id')?.replace(/^eq\./,'');
+    if(!id && !itemId) return send(400,{message:'Expected a favorite selector'});
+    favorites=favorites.filter(f=>!((!id || f.id===id) && (!itemId || f.item_id===itemId) &&
+      (!itemType || f.item_type===itemType) && (!owner || f.user_id===owner)));
     res.writeHead(204);res.end();return;
+  }
+
+  // No historical rows in this fixture. Simulate PostgREST's missing function reply.
+  if(req.method==='POST'&&url.pathname==='/rest/v1/rpc/season_stats') {
+    return send(404,{code:'PGRST202',message:'season_stats is not installed in this test environment'});
   }
 
   if(req.method==='POST'&&url.pathname==='/rest/v1/rpc/reserve_alert_mail') {
     requests.push({method:'POST',path:url.pathname,body:data});
+    if(!data.p_email?.endsWith('.invalid') || !Array.isArray(data.p_prefs))return send(400,{message:'Use a test address'});
+    if(alertSubscriber?.email===data.p_email) {
+      manageMail=alertSubscriber.manage_token;
+      return send(200,[{existing_token:manageMail}]);
+    }
+    reservation={email:data.p_email,preferences:data.p_prefs};
     return send(200,[{existing_token:null}]);
+  }
+  if(req.method==='POST'&&url.pathname==='/rest/v1/rpc/confirm_alert_mail') {
+    if(!reservation || data.p_confirmation_hash!==testConfirmation)return send(200,null);
+    alertSubscriber={id:'sub-fixture-1',email:reservation.email,created_at:new Date().toISOString(),
+      manage_token:'m_'+randomBytes(32).toString('hex'),feed_token_hash:null};
+    preferences=reservation.preferences.map(row=>({...row,subscriber_id:alertSubscriber.id}));
+    reservation=null;
+    return send(200,alertSubscriber.manage_token);
+  }
+  if(req.method==='DELETE' && url.pathname==='/rest/v1/alert_subscribers') {
+    if(!alertSubscriber || url.searchParams.get('manage_token')!=='eq.'+alertSubscriber.manage_token)return send(404,{});
+    alertSubscriber=null;preferences=[];
+    res.writeHead(204);res.end();return;
+  }
+  if(req.method==='PATCH' && url.pathname==='/rest/v1/alert_subscribers') {
+    if(!alertSubscriber || url.searchParams.get('manage_token')!=='eq.'+alertSubscriber.manage_token)return send(200,[]);
+    alertSubscriber.feed_token_hash=data.feed_token_hash ?? null;
+    return send(200,[{id:alertSubscriber.id}]);
+  }
+  if(req.method==='DELETE' && url.pathname==='/rest/v1/alert_preferences') {
+    if(!alertSubscriber || url.searchParams.get('subscriber_id')!=='eq.'+alertSubscriber.id)return send(404,{});
+    const keep=url.searchParams.get('resort_id')?.slice(8,-1).replaceAll('"','').split(',') || [];
+    preferences=preferences.filter(row=>keep.includes(row.resort_id));
+    res.writeHead(204);res.end();return;
   }
   // Service-role alert writes (the route handler runs on the dev server).
   if(req.method==='POST'&&url.pathname==='/rest/v1/alert_subscribers') {
@@ -180,6 +248,13 @@ createServer(async (req,res) => {
     return send(201,[alertSubscriber]);
   }
   if(req.method==='POST'&&url.pathname==='/rest/v1/alert_preferences') {
+    const rows=Array.isArray(data)?data:[data];
+    if(!alertSubscriber || rows.some(row=>row.subscriber_id!==alertSubscriber.id))return send(404,{});
+    for(const row of rows){
+      const existing=preferences.find(p=>p.resort_id===row.resort_id);
+      if(existing)Object.assign(existing,row);
+      else preferences.push(row);
+    }
     requests.push({method:'POST',path:url.pathname,body:data});
     return send(201,[]);
   }

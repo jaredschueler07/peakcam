@@ -13,6 +13,17 @@ test("snow search matches normalized names, state aliases, regions and combined 
   assert.equal(matchesResortSearch({ ...vail, name: "Whistler", state: "BC", country: "CA" }, "Canada"), true);
 });
 
+test("the alert picker matches full states and ski nicknames with just the fields it receives", () => {
+  const basin = { name: "Arapahoe Basin", slug: "arapahoe-basin", state: "CO" };
+  for (const query of ["Colorado", "CO", "A-basin", "  ABASIN ", "a basin co", "Basin", "A-Basin Colorado"]) {
+    assert.equal(matchesResortSearch(basin, query), true, query);
+  }
+  for (const query of ["A-Basin Utah", "undefined", "Breck"]) {
+    assert.equal(matchesResortSearch(basin, query), false, query);
+  }
+  assert.equal(matchesResortSearch({ name: "Palisades Tahoe", slug: "palisades-tahoe", state: "CA" }, "Squaw Valley"), true);
+});
+
 const embed = "https://player.brownrice.com/embed/vailch21";
 const html = `<script src="https://live5.brownrice.com/?sn=vailch21&amp;em=1"></script>`;
 const config = `camera['name']='vailch21'; camera['streamurl']='https://live9.brownrice.com:444'; camera['typeid']='6';`;

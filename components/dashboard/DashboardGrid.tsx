@@ -31,6 +31,7 @@ import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 
 const ResponsiveGridLayout = WidthProvider(Responsive);
+const VIEW_KEY = "peakcam:dashboard-view";
 // Stable identities: both feed the sync effect's dep array, and a fresh `[]` or
 // `new Map()` per render would re-run it forever.
 const EMPTY_LAYOUT: WidgetConfig[] = [];
@@ -49,7 +50,15 @@ export function DashboardGrid({
 }: DashboardGridProps) {
   const [layout, setLayout] = useState<WidgetConfig[]>(initialLayout);
   const [compact, setCompact] = useState(false);
-  const [listView, setListView] = useState(false);
+  // This grid mounts after the dashboard loads. Only explicit desktop choices
+  // persist. A narrow screen always shows a list without writing a preference.
+  const [listView, setListView] = useState(() => {
+    try {
+      return typeof window !== "undefined" && window.localStorage.getItem(VIEW_KEY) === "list";
+    } catch {
+      return false;
+    }
+  });
   const [saveError, setSaveError] = useState<string | null>(null);
   const saveQueue = useRef(Promise.resolve());
   const [isEditMode, setIsEditMode] = useState(false);
@@ -70,6 +79,15 @@ export function DashboardGrid({
 
   const ordered = [...layout].sort((a, b) => a.y - b.y || a.x - b.x);
   const useList = compact || listView;
+
+  function toggleView() {
+    setListView(!listView);
+    try {
+      window.localStorage.setItem(VIEW_KEY, listView ? "grid" : "list");
+    } catch {
+      // A failed preference write must not prevent layout changes.
+    }
+  }
 
   const saveLayout = (updatedWidgets: WidgetConfig[]) => {
     // Serialize writes so fast reorder taps cannot save an older order last.
@@ -148,27 +166,32 @@ export function DashboardGrid({
 
   return (
     <div className="relative min-h-[600px] w-full">
-      <div className="sticky top-[64px] z-30 -mx-2 px-2 py-2 mb-3 bg-cream/95 backdrop-blur-sm flex flex-wrap justify-end gap-2">
-        {!compact && (
+      {isAuthenticated && layout.length > 0 && (
+        <div className="sticky top-[64px] z-30 -mx-2 px-2 py-2 mb-3 bg-cream/95 backdrop-blur-sm flex flex-wrap justify-end gap-2">
+          <span id="dashboard-current-view" hidden>
+            {listView ? "Currently showing the list." : "Currently showing the grid."}
+          </span>
+          {!compact && (
+            <button
+              className="min-h-11 rounded-full border-[1.5px] border-ink bg-cream-50 text-ink px-4 text-sm font-bold shadow-stamp-sm hover:shadow-stamp transition-shadow"
+              aria-describedby="dashboard-current-view"
+              onClick={toggleView}
+            >
+              {listView ? "Grid layout" : "List layout"}
+            </button>
+          )}
           <button
-            className="min-h-11 rounded-full border-[1.5px] border-ink bg-cream-50 text-ink px-4 text-sm font-bold shadow-stamp-sm hover:shadow-stamp transition-shadow"
-            aria-pressed={listView}
-            onClick={() => setListView(value => !value)}
+            onClick={toggleEditMode}
+            className={`px-4 py-2 min-h-11 rounded-full text-[13px] font-semibold border-[1.5px] transition-[transform,box-shadow] duration-100 ${
+              isEditMode
+                ? "bg-alpen-dk text-cream-50 border-ink shadow-stamp hover:shadow-stamp-hover"
+                : "bg-cream-50 text-ink border-ink shadow-stamp-sm hover:shadow-stamp"
+            }`}
           >
-            {listView ? "Grid layout" : "List layout"}
+            {isEditMode ? "Finish editing" : "Customize layout"}
           </button>
-        )}
-        <button
-          onClick={toggleEditMode}
-          className={`px-4 py-2 min-h-11 rounded-full text-[13px] font-semibold border-[1.5px] transition-[transform,box-shadow] duration-100 ${
-            isEditMode
-              ? "bg-alpen-dk text-cream-50 border-ink shadow-stamp hover:shadow-stamp-hover"
-              : "bg-cream-50 text-ink border-ink shadow-stamp-sm hover:shadow-stamp"
-          }`}
-        >
-          {isEditMode ? "Finish editing" : "Customize layout"}
-        </button>
-      </div>
+        </div>
+      )}
 
       {saveError && <p role="alert" className="mb-4 text-sm text-poor">{saveError}</p>}
       {useList ? <div className="space-y-4">{ordered.map((widget, index) => <section key={widget.id} className="overflow-hidden rounded-[18px] border border-ink bg-cream-50 shadow-stamp-sm">

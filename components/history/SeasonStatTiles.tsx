@@ -1,5 +1,5 @@
 import type { SeasonStatsPublic } from "@/lib/public-api/schema";
-import { formatDayLabel, inchesLabel } from "@/lib/season-stats";
+import { formatDayLabel, inchesLabel, type SnowfallCoverage } from "@/lib/season-stats";
 
 interface Tile {
   label: string;
@@ -11,13 +11,14 @@ interface Tile {
  * Six readouts for the season in progress. Server-rendered; the numbers are
  * the /season-stats document's, so the page and the API cannot disagree.
  */
-export function SeasonStatTiles({ stats }: { stats: SeasonStatsPublic }) {
+export function SeasonStatTiles({ stats, coverage }: { stats: SeasonStatsPublic; coverage?: SnowfallCoverage }) {
+  if (!stats.daysMeasured || coverage?.dates.size === 0) return null;
   const p = stats.percentOfNormal;
   const tiles: Tile[] = [
     {
       label: `Snow since ${formatDayLabel(stats.season.startDate)}`,
       value: inchesLabel(stats.seasonToDateIn),
-      note: `${stats.daysMeasured} days ${stats.source === "snotel" ? "measured" : stats.source === "open_meteo" ? "of model data" : "on file"} · ${stats.snowDays} snow days`,
+      note: `${stats.daysMeasured} ${stats.daysMeasured === 1 ? "day" : "days"} ${stats.source === "snotel" ? "measured" : stats.source === "open_meteo" ? "of model data" : "on file"} · ${stats.snowDays} snow ${stats.snowDays === 1 ? "day" : "days"}`,
     },
     {
       label: "Percent of normal to date",
@@ -44,12 +45,16 @@ export function SeasonStatTiles({ stats }: { stats: SeasonStatsPublic }) {
       value: stats.lastYear ? inchesLabel(stats.lastYear.seasonToDateIn) : "—",
       note: stats.lastYear
         ? `${stats.lastYear.season.label}: ${stats.lastYear.powderDays} powder days${stats.lastYear.baseOnSameDayIn != null ? `, base ${inchesLabel(stats.lastYear.baseOnSameDayIn)}` : ""} · this season ${stats.lastYear.diffIn >= 0 ? "+" : ""}${stats.lastYear.diffIn} in.`
-        : "no rows for last season",
+        : "no comparable snowfall data",
     },
     {
       label: "Last 7 days",
-      value: inchesLabel(stats.trend.last7In),
-      note: `${stats.trend.direction} · the 7 before: ${inchesLabel(stats.trend.prior7In)}`,
+      value: coverage && coverage.last7Days < 7 ? "—" : inchesLabel(stats.trend.last7In),
+      note: coverage && coverage.last7Days < 7
+        ? `${coverage.last7Days} of 7 days on file`
+        : coverage && coverage.prior7Days < 7
+          ? "Previous week incomplete"
+          : `${stats.trend.direction} · the 7 before: ${inchesLabel(stats.trend.prior7In)}`,
     },
   ];
   return (

@@ -85,6 +85,8 @@ export interface SeasonToDate {
   lastMeasuredDate: string | null;
   seasonToDateIn: number;
   daysMeasured: number;
+  /** A depth reading alone cannot establish a day's snowfall. */
+  lastSnowfallDate: string | null;
   snowDays: number;
   powderDays: number;
   powderDayThresholdIn: number;
@@ -94,6 +96,23 @@ export interface SeasonToDate {
   lastYear: LastYearComparison | null;
   trend: SeasonTrend;
 }
+
+function hasSnowfall(row: DailyRow): boolean {
+  return Number.isFinite(row.newSnowIn);
+}
+
+/** Calendar points are filled with cumulative values even on missing days. Only real totals count toward coverage. */
+export function snowfallCoverage(rows: readonly DailyRow[], startDate: string, through: string) {
+  const dates = new Set(rows.filter((r) => r.date >= startDate && r.date <= through && hasSnowfall(r)).map((r) => r.date));
+  const weekCount = (offset: number) => {
+    let count = 0;
+    for (let i = offset; i < offset + 7; i++) if (dates.has(addDays(through, -i))) count++;
+    return count;
+  };
+  return { dates, last7Days: weekCount(0), prior7Days: weekCount(7) };
+}
+
+export type SnowfallCoverage = ReturnType<typeof snowfallCoverage>;
 
 function seasonRowsFor(rows: readonly DailyRow[], season: SeasonRef, hemisphere: Hemisphere): SeasonRows {
   const found = groupBySeason(rows, hemisphere).find((s) => s.key === season.key);
@@ -164,6 +183,7 @@ export function seasonToDate(
   const current = seasonRowsFor(all, season, hemisphere);
   const day = dayOfSeason(today, season);
   const measured = current.rows.filter((r) => r.snowDepthIn != null);
+  const lastSnowfallDate = current.rows.findLast(hasSnowfall)?.date ?? null;
   const lastMeasured = measured.length ? measured[measured.length - 1] : null;
   const seasonToDateIn = cumulativeThrough(current, day);
 
@@ -184,7 +204,7 @@ export function seasonToDate(
   const last = seasonRowsFor(all, lastSeason, hemisphere);
   const sameDayLastYear = dateForDayOfSeason(day, lastSeason);
   let lastYear: LastYearComparison | null = null;
-  if (last.rows.length) {
+  if (lastSnowfallDate && last.rows.some((r) => r.date <= sameDayLastYear && hasSnowfall(r))) {
     const lastToDate = cumulativeThrough(last, day);
     lastYear = {
       season: lastSeason,
@@ -202,6 +222,7 @@ export function seasonToDate(
     lastMeasuredDate: lastMeasured?.date ?? null,
     seasonToDateIn,
     daysMeasured: measured.length,
+    lastSnowfallDate,
     snowDays: snowDays(current.rows),
     powderDays: powderDays(current.rows),
     powderDayThresholdIn: POWDER_DAY_IN,
@@ -250,7 +271,7 @@ export function pastSeasons(
   for (let offset = 1; offset <= count; offset++) {
     const ref = previousSeason(current, offset, hemisphere);
     const season = bySeason.get(ref.key);
-    if (!season || !season.rows.length) continue;
+    if (!season || !season.rows.some(hasSnowfall)) continue;
     const totalIn = Math.round(season.rows.reduce((s, r) => s + (r.newSnowIn != null && Number.isFinite(r.newSnowIn) ? r.newSnowIn : 0), 0) * 10) / 10;
     const top = storms(season.rows)[0] ?? null;
     out.push({
@@ -373,11 +394,15 @@ export function seasonSentence(
   const segments: SeasonSentenceSegment[] = [];
   const start = formatDayLabel(stats.season.startDate);
   if (!stats.lastMeasuredDate) {
-    segments.push({ text: `No daily measurements yet this season for ` }, { text: resort.name, href: `/resorts/${resort.slug}` }, { text: `; the season curve starts with the first reading after ${start}.` });
+    segments.push({ text: "No daily measurements yet this season for " }, { text: resort.name, href: `/resorts/${resort.slug}` }, { text: "." });
     return { text: segments.map((s) => s.text).join(""), segments, asOfDay: null };
   }
+  if (!stats.lastSnowfallDate) {
+    segments.push({ text: "Daily depth is available for " }, { text: resort.name, href: `/resorts/${resort.slug}` }, { text: ". Snowfall totals need readings on consecutive days." });
+    return { text: segments.map((s) => s.text).join(""), segments, asOfDay: stats.lastMeasuredDate };
+  }
   // No year: the season label and "a year ago" carry it, and "Jan 12, 2027" reads as stale.
-  const through = formatDayLabel(stats.lastMeasuredDate);
+  const through = formatDayLabel(stats.lastSnowfallDate);
   segments.push({ text: `Through ${through}, ` });
   if (source.kind === "snotel") {
     segments.push({ text: "the " });
@@ -398,7 +423,7 @@ export function seasonSentence(
   // Exactly one period: half the clauses end in "in." already.
   const last = segments[segments.length - 1];
   if (!last.text.endsWith(".")) segments.push({ text: "." });
-  return { text: segments.map((s) => s.text).join(""), segments, asOfDay: stats.lastMeasuredDate };
+  return { text: segments.map((s) => s.text).join(""), segments, asOfDay: stats.lastSnowfallDate };
 }
 
 export { recentVsThirtyPct };

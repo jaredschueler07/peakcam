@@ -25,7 +25,7 @@ import { stationFor } from "@/lib/stations";
 import { withObservedDate, reportModelValidAt } from "@/lib/provenance";
 import { withCurrentSnow } from "@/lib/depth-display";
 import { pctOfNormalNullText, pctOfNormalStatus, stateLabel } from "@/lib/resort-copy";
-import { breadcrumbListLd, resortBreadcrumb, resortTabMarkdownPath, resortTabPath, resortTabUrl, snowReportTitle } from "@/lib/resort-pages";
+import { breadcrumbListLd, emptySnowHistoryText, resortBreadcrumb, resortTabMarkdownPath, resortTabPath, resortTabUrl, snowReportMeasurement, snowReportTitle } from "@/lib/resort-pages";
 import { formatFeet } from "@/lib/resort-profile";
 import { SITE_URL } from "@/lib/site";
 import { Header } from "@/components/layout/Header";
@@ -64,10 +64,13 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   if (!resort) return {};
   const pageUrl = resortTabUrl(slug, "snow-report");
   const station = stationFor(resort);
-  const description = station
-    ? `Check ${resort.name} base reports, new snow at the ${station.name} NRCS station, seven days of readings, the forecast and on-mountain reports.`
-    : `Check ${resort.name} base reports, weather-model estimates of new snow, seven days of readings, the forecast and on-mountain reports.`;
-  const title = snowReportTitle(resort.name, Boolean(station));
+  const measured = snowReportMeasurement(resort);
+  const description = measured
+    ? `Check ${resort.name} base reports, new snow at ${station ? "the " + station.name : "an"} NRCS station, seven days of readings, the forecast and on-mountain reports.`
+    : measured === false
+      ? `${resort.name} snow report with base reports and Open-Meteo weather-model estimates of new snow, a 7-day history, the forecast and on-mountain reports.`
+      : `See available snow conditions, recent history, forecasts and on-mountain reports for ${resort.name}.`;
+  const title = snowReportTitle(resort.name, measured);
   return {
     title: { absolute: title },
     description,
@@ -130,7 +133,8 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
   const snowMeta = snow ? telemetryDepthMeta(snow, Boolean(resort.snotel_station_id), station) : null;
   const pageUrl = resortTabUrl(resort.slug, "snow-report");
   const breadcrumb = resortBreadcrumb(resort, "snow-report");
-  const title = snowReportTitle(resort.name, Boolean(station));
+  const measured = snowReportMeasurement(resort);
+  const title = snowReportTitle(resort.name, measured);
 
   // Freshness for the WebPage node: the newest of the report sync timestamp,
   // fresh official observation, or newest history day — never the render time.
@@ -194,7 +198,7 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
           <HubBreadcrumb items={breadcrumb} />
           {!officialDepth && (
             <p className="pc-eyebrow mb-2 mt-5">
-              {station ? `NRCS station · ${formatStationLabel(station)}` : snow?.source === "open_meteo" ? "Open-Meteo model estimate" : "Snow conditions"}
+              {measured ? (station ? `NRCS station · ${formatStationLabel(station)}` : "NRCS SNOTEL station") : measured === false ? "Open-Meteo model estimate" : "Snow conditions"}
             </p>
           )}
           <h1 className={`${officialDepth ? "mt-5 " : ""}font-display text-4xl font-black leading-[0.95] tracking-[-0.02em] text-ink md:text-5xl [overflow-wrap:anywhere]`}>
@@ -314,7 +318,7 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
           <h2 id="history-heading" className="font-display text-2xl font-black tracking-[-0.01em] text-ink">
             Last {history.length || 7} days
           </h2>
-          <HistoryTable rows={history} hasStation={Boolean(station)} />
+          <HistoryTable rows={history} measured={measured} />
         </section>
 
         <section aria-labelledby="forecast-heading">
@@ -344,18 +348,20 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
             Where these numbers come from
           </h2>
           <p className="mt-3 text-[15.5px] leading-relaxed text-ink">
-            {station ? (
+            {measured ? (
               <>
-                Depth, new snow and snow water equivalent are read from the {station.name} NRCS station
-                {station.elevationFt != null ? ` at ${formatFeet(station.elevationFt)}` : ""}, synced every six hours and run through range and spike checks. A station sits at one elevation, so it can disagree with the resort&rsquo;s own upper-mountain report.
+                Depth, new snow and snow water equivalent come from {station ? `the ${station.name}` : "an"} NRCS SNOTEL station
+                {station?.elevationFt != null ? ` at ${formatFeet(station.elevationFt)}` : ""}. PeakCam checks the readings every six hours for unusual values and sudden changes. Conditions higher on the mountain can differ.
+              </>
+            ) : measured === false ? (
+              <>
+                Open-Meteo estimates depth and new snow for {resort.name} with a weather model. PeakCam refreshes these estimates every six hours. Weather data by Open-Meteo.com.
               </>
             ) : (
-              <>
-                {resort.name} has no NRCS station, so depth and new-snow figures are weather-model estimates (Open-Meteo), refreshed every six hours. They are a good storm signal, not a ground measurement.
-              </>
+              "Each available figure lists its source and the time PeakCam last checked it."
             )}{" "}
-            <Link href={station ? "/methodology#snotel" : "/methodology#limits"} className="font-bold text-ink underline-offset-2 hover:underline">
-              {station ? "How PeakCam reads the sensors" : "How PeakCam covers resorts without a station"}
+            <Link href={measured ? "/methodology#snotel" : measured === false ? "/methodology#limits" : "/methodology"} className="font-bold text-ink underline-offset-2 hover:underline">
+              {measured ? "How PeakCam reads the sensors" : measured === false ? "How model estimates work" : "How PeakCam reports snow"}
             </Link>
             .
           </p>
@@ -366,10 +372,9 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
   );
 }
 
-function HistoryTable({ rows, hasStation }: { rows: SnowHistoryRow[]; hasStation: boolean }) {
+function HistoryTable({ rows, measured }: { rows: SnowHistoryRow[]; measured: boolean | null }) {
   if (!rows.length) {
-    // A resort with no station has no station history to wait for: its rows are model estimates.
-    return <p className="mt-3 text-[15.5px] text-ink">{hasStation ? "No daily station history stored for this resort yet." : "No daily model estimates stored for this resort yet."}</p>;
+    return <p className="mt-3 text-[15.5px] text-ink">{emptySnowHistoryText(measured)}</p>;
   }
   const station = rows[0].station_id;
   return (
