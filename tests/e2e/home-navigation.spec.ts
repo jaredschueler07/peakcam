@@ -5,6 +5,30 @@ const vailResults = (page: Page) => page.getByRole("heading", { name: "1 resort 
 const conditions = (page: Page) => page.getByRole("heading", { name: "Today's conditions." });
 const vail = (page: Page) => page.getByTestId("resort-card").getByRole("heading", { name: "Vail", exact: true });
 
+test("a search typed before hydration survives startup and Back", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let release!: () => void;
+  const startup = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/_next/static/**", async (route) => {
+    if (route.request().resourceType() === "script") await startup;
+    await route.fallback();
+  });
+  try {
+    await page.goto("/", { waitUntil: "commit" });
+    await search(page).fill("Vail");
+  } finally {
+    release();
+  }
+  await expect(vailResults(page)).toBeVisible();
+  await expect(search(page)).toHaveValue("Vail");
+  await expect(page.getByTestId("resort-card")).toHaveCount(1);
+  await vail(page).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Vail" })).toBeVisible();
+  await page.goBack();
+  await expect(search(page)).toHaveValue("Vail");
+  await expect(vailResults(page)).toBeVisible();
+});
+
 for (const [width, height] of [[1360, 850], [390, 844]]) {
   test.describe(`Home search at ${width}px`, () => {
     test.use({ viewport: { width, height }, isMobile: width === 390, hasTouch: width === 390 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState, useMemo, useCallback, useEffect, useRef } from "react";
+import { Fragment, useState, useMemo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { STATE_NAMES } from "@/lib/hubs";
@@ -465,6 +465,14 @@ function SouthernSeasonBanner({
 
 // ── Main BrowsePage ──────────────────────────────────────────────────────────
 
+function saveBrowseEntry(filters: BrowseFilters) {
+  try {
+    rememberBrowseFilters(window.history, new URL(window.location.href), filters);
+  } catch {
+    // A browser history write limit must leave filtering functional.
+  }
+}
+
 export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFeatured = null, powderRows = [], nowIso }: Props) {
   const { serverNow, depthNow } = useDepthTime(nowIso);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
@@ -485,6 +493,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
 
   const searchPending = useRef(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const firstRestore = useRef(true);
   const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
   const sortOptions = query ? SEARCH_SORTS : BROWSE_SORTS;
   const sort = query ? searchSort : browseSort;
@@ -526,14 +535,24 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
     });
   }, [resorts]);
 
-  // Restore only public choices for this history entry. A direct header
-  // search takes precedence. Keep account-specific favorites out of history.
-  useEffect(() => {
+  // The server-rendered field is usable before the scripts arrive. Read an
+  // early edit before a controlled render can replace it. Later Back/Forward
+  // visits must take their own entry instead of the departing field's value.
+  useLayoutEffect(() => {
     function restore() {
       const url = new URL(window.location.href);
       if (url.pathname !== "/") return;
       const saved = window.history.state?.peakcamBrowse;
       const restored = readBrowseFilters(url, saved, availableStates);
+      const typed = firstRestore.current && searchInputRef.current?.value;
+      firstRestore.current = false;
+      if (typed && typed !== restored.search) {
+        const next = { ...restored, search: typed, searchSort: "relevance" as const };
+        searchPending.current = Boolean(typed.trim());
+        setFilters(next);
+        saveBrowseEntry(next);
+        return;
+      }
       searchPending.current = !saved && Boolean(restored.search);
       setFilters(restored);
       if (!saved && restored.search) searchInputRef.current?.focus({ preventScroll: true });
@@ -549,11 +568,7 @@ export function BrowsePage({ resorts, radarFrames = [], featured = null, afterFe
     const next = { ...filters, ...changes };
     if (changes.search !== undefined) searchPending.current = Boolean(changes.search.trim());
     setFilters(next);
-    try {
-      rememberBrowseFilters(window.history, new URL(window.location.href), next);
-    } catch {
-      // A browser history write limit must leave filtering functional.
-    }
+    saveBrowseEntry(next);
   }
 
   const saCount = useMemo(
