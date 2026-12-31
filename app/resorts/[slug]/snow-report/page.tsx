@@ -66,7 +66,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const station = stationFor(resort);
   const measured = snowReportMeasurement(resort);
   const description = measured
-    ? `Check ${resort.name} base reports, new snow at ${station ? "the " + station.name : "an"} NRCS station, seven days of readings, the forecast and on-mountain reports.`
+    ? `Check ${resort.name} base reports, new snow at ${station ? `the ${station.name}` : "an"} NRCS SNOTEL station, seven days of readings, the forecast and on-mountain reports.`
     : measured === false
       ? `${resort.name} snow report with base reports and Open-Meteo weather-model estimates of new snow, a 7-day history, the forecast and on-mountain reports.`
       : `See available snow conditions, recent history, forecasts and on-mountain reports for ${resort.name}.`;
