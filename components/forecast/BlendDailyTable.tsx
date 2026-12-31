@@ -46,7 +46,7 @@ export function BlendDailyTable({ summary, daily, elevationFt }: { summary: Fore
           </div>
         ))}
       </dl>
-      <div className="mt-4 overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp-sm">
+      <div role="region" aria-label="Daily forecast by date" tabIndex={0} className="mt-4 overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp-sm">
         <table className="w-full border-collapse">
           <thead>
             <tr className="border-b-[1.5px] border-ink">

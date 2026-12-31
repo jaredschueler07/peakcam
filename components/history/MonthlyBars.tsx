@@ -64,7 +64,7 @@ export function MonthlyBars({ months }: { months: MonthClimatologyPublic[] }) {
           </figcaption>
         </figure>
       )}
-      <div className="overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp">
+      <div role="region" aria-label="Snowfall by month" tabIndex={0} className="overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp">
         <table className="w-full text-left text-sm">
           <thead>
             <tr className="border-b border-ink/15">

@@ -453,7 +453,7 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
                 title={favorited ? `Remove ${resort.name} from your saved mountains` : user ? `Save ${resort.name} to your mountains` : `Save ${resort.name} with a free account`}
               >
                 <Heart size={18} fill={favorited ? "currentColor" : "none"} strokeWidth={favorited ? 0 : 1.5} aria-hidden />
-                <span>{favorited ? "Saved" : "Save mountain"}</span>
+                <span>{favorited ? "Saved" : "Save"}</span>
               </button>
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 {resort.instagram_url && (

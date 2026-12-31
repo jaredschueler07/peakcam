@@ -29,7 +29,7 @@ let externalAnalytics: string[] = [];
 /**
  * A 1×1 PNG served in place of YouTube's poster images. A featured tile whose
  * poster fails to load drops the word "live" (a failed still is newer
- * evidence than the daily health check), so without this the "Load the live
+ * evidence than the daily health check), so without this the "Load live
  * … cam" assertion below would depend on the network reaching i.ytimg.com.
  */
 const POSTER_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
@@ -169,7 +169,7 @@ test("the Colorado hub leads with the free-account lineup and real cams before t
   expect(order.cams).toBeLessThan(order.table);
 
   // Real cam buttons exist, nothing autoplays.
-  await expect(page.getByRole("button", { name: /Load the live .* cam at/ })).toHaveCount(3);
+  await expect(page.getByRole("button", { name: /Load live feed$/ })).toHaveCount(3);
   await expect(page.locator("iframe")).toHaveCount(0);
 
   // No analytics/ad tag loaded or tried to reach a real host.

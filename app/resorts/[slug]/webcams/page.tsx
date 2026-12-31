@@ -36,10 +36,11 @@ const getWebcamsResort = cache(async (slug: string) => {
   return resorts.find((r) => r.is_active && r.slug === slug) ?? null;
 });
 
-function activeCams<T extends { id: string; name: string; is_active: boolean; auto_disabled: boolean }>(cams: readonly T[]): T[] {
+function activeCams<T extends { id: string; name: string; embed_type: string; is_active: boolean; auto_disabled: boolean }>(cams: readonly T[]): T[] {
   return cams
     .filter((c) => c.is_active && !c.auto_disabled)
-    .sort((a, b) => a.name.localeCompare(b.name, "en") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    .sort((a, b) => Number(a.embed_type === "link") - Number(b.embed_type === "link")
+      || a.name.localeCompare(b.name, "en") || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {

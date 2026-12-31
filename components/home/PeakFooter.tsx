@@ -136,7 +136,7 @@ export function PeakFooter() {
             >
               Get powder alerts <span aria-hidden>→</span>
             </Link>
-            <p className="font-mono text-[11px] text-bark/80 uppercase tracking-[0.1em] text-center md:text-right">
+            <p className="font-mono text-[11px] text-bark uppercase tracking-[0.1em] text-center md:text-right">
               Always check with the resort before heading out.
             </p>
           </div>

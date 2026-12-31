@@ -22,17 +22,18 @@ function cam(over: Partial<Cam> = {}): Cam {
 
 const render = (c: Cam) => renderToStaticMarkup(createElement(HubFeaturedCam, { cam: c, resortSlug: "breckenridge", resortName: "Breckenridge" }));
 
-test("a featured cam that passed its last health check keeps the live wording the e2e suite looks for", () => {
+test("the featured camera name comes from the visible resort, view and action", () => {
   const html = render(cam());
-  // tests/e2e/signup-lineup.spec.ts: getByRole("button", { name: /Load the live .* cam at/ }).
-  assert.match(html, /<button type="button" aria-label="Load the live Peak 8 Summit cam at Breckenridge"/);
+  assert.doesNotMatch(html, /<button[^>]*aria-label=/);
+  assert.match(html, /<button[^>]*>.*Breckenridge.*Peak 8 Summit.*Load (?:live )?feed<\/span>.*<\/button>/s);
   assert.match(html, />Load live feed<\/span>/);
 });
 
 test("a featured cam that failed its last check, or has never been checked, is offered without the word live", () => {
   for (const over of [{ consecutive_failures: 1 }, { consecutive_failures: 2 }, { auto_disabled: true }, { last_checked_at: null }]) {
     const html = render(cam(over));
-    assert.match(html, /<button type="button" aria-label="Load the Peak 8 Summit cam at Breckenridge"/, JSON.stringify(over));
+    assert.doesNotMatch(html, /<button[^>]*aria-label=/);
+    assert.match(html, /<button[^>]*>.*Breckenridge.*Peak 8 Summit.*Load (?:live )?feed<\/span>.*<\/button>/s);
     assert.match(html, />Load feed<\/span>/, JSON.stringify(over));
     assert.doesNotMatch(html, /live/i, JSON.stringify(over));
     // Degraded, not hidden: the poster and the button are still there.
@@ -44,8 +45,6 @@ test("a featured cam that failed its last check, or has never been checked, is o
 test("the tile's live wording, button and opened badge share one condition, which a failed poster turns off", () => {
   const source = readFileSync(join(__dirname, "..", "components", "hubs", "HubFeaturedCam.tsx"), "utf8");
   assert.match(source, /const live = camLive\(cam\) === true && !posterFailed;/);
-  assert.match(source, /aria-label=\{`Load the \$\{live \? "live " : ""\}\$\{name\} cam at \$\{resortName\}`\}/);
   assert.match(source, /\{live \? "Load live feed" : "Load feed"\}/);
   assert.match(source, /\{live && \(/);
-  assert.doesNotMatch(source, /aria-label=\{`Load the live /, "no unconditional live label");
 });

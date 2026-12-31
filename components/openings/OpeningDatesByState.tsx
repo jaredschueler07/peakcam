@@ -75,12 +75,12 @@ function StateRow({ row }: { row: OpeningRow<OpeningTableResort> }) {
   const text = formatOpeningDate(shown, "weekday");
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2.5">
-      <div className="min-w-0 flex-1">
-        <Link href={`/resorts/${resort.slug}`} className="font-bold text-ink hover:underline">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+        <Link href={`/resorts/${resort.slug}`} className="inline-flex min-h-7 items-center font-bold text-ink hover:underline pointer-coarse:min-h-11">
           {resort.name}
         </Link>
         {resort.camCount > 0 && (
-          <Link href={`/resorts/${resort.slug}#cameras`} className="ml-2 text-xs font-bold text-forest hover:underline">
+          <Link href={`/resorts/${resort.slug}#cameras`} aria-label={`${resort.camCount} ${resort.camCount === 1 ? "cam" : "cams"} at ${resort.name}`} className="inline-flex min-h-7 items-center whitespace-nowrap text-xs font-bold text-forest hover:underline pointer-coarse:min-h-11">
             {resort.camCount} {resort.camCount === 1 ? "cam" : "cams"}
           </Link>
         )}

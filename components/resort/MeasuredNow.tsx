@@ -54,7 +54,7 @@ export function MeasuredNow({ rows, resortName }: MeasuredNowProps) {
         </h2>
         <span className="text-bark text-xs">by elevation band</span>
       </div>
-      <div className="overflow-x-auto rounded-xl border border-ink/20 bg-cream-50">
+      <div role="region" aria-label="Nearby station readings" tabIndex={0} className="overflow-x-auto rounded-xl border border-ink/20 bg-cream-50">
         <table className="w-full text-sm">
           <caption className="sr-only">Latest station observations near {resortName}, by elevation band</caption>
           <thead>

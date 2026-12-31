@@ -21,7 +21,7 @@ export function ModelRunsTable({ runs, dates, point }: { runs: ForecastRunPublic
       <summary className="cursor-pointer px-4 py-3 font-bold text-ink">
         Every model at the {point} ({runs.length} runs) — snowfall in inches per day
       </summary>
-      <div className="overflow-x-auto border-t border-dashed border-bark/40">
+      <div role="region" aria-label="Daily snowfall by forecast model" tabIndex={0} className="overflow-x-auto border-t border-dashed border-bark/40">
         <table className="w-full border-collapse">
           <thead>
             <tr className="border-b-[1.5px] border-ink">

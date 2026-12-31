@@ -276,7 +276,7 @@ export default async function ResortSnowReportPage({ params }: { params: Promise
                 </p>
               )}
               {rows.length > 0 ? (
-                <div className="mt-4 overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp-sm">
+                <div role="region" aria-label="Current snow measurements" tabIndex={0} className="mt-4 overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp-sm">
                   <table className="w-full border-collapse">
                     <thead>
                       <tr className="border-b-[1.5px] border-ink">
@@ -379,7 +379,7 @@ function HistoryTable({ rows, measured }: { rows: SnowHistoryRow[]; measured: bo
   const station = rows[0].station_id;
   return (
     <>
-      <div className="mt-4 overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp-sm">
+      <div role="region" aria-label="Recent snow history" tabIndex={0} className="mt-4 overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp-sm">
         <table className="w-full border-collapse">
           <thead>
             <tr className="border-b-[1.5px] border-ink">
@@ -420,7 +420,7 @@ function ForecastTable({ periods, isUS }: { periods: WeatherPeriod[] | null; isU
   }
   return (
     <>
-      <div className="mt-4 overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp-sm">
+      <div role="region" aria-label="Forecast periods" tabIndex={0} className="mt-4 overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp-sm">
         <table className="w-full border-collapse">
           <thead>
             <tr className="border-b-[1.5px] border-ink">

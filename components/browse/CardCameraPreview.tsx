@@ -52,13 +52,13 @@ export function CardCameraPreview({ cams, resortName, onOpen }: { cams: Cam[]; r
   return (
     <div className="relative aspect-[16/9] overflow-hidden border-b border-ink bg-cream">
       <button type="button" disabled={!cams.length} onClick={event => { event.currentTarget.focus(); onOpen(preview?.cam.id); }}
-        aria-label={`Live look at ${resortName}${preview ? ` — ${camDisplayName(preview.cam)}` : ""}`}
         className="group/preview absolute inset-0 block h-full w-full text-left outline-none focus-visible:ring-4 focus-visible:ring-inset focus-visible:ring-alpen disabled:cursor-default">
+        <span className="sr-only">{cams.length ? `Live look at ${resortName}` : resortName}</span>
         {loading && <span className="pc-topo pointer-events-none absolute inset-0 grid place-items-center bg-cream text-ink/50" aria-hidden><Camera size={30} strokeWidth={1.5} /></span>}
         {preview ? (
           // Provider-supplied image or YouTube thumbnail; no video is loaded in the grid.
           // eslint-disable-next-line @next/next/no-img-element
-          <img ref={attachImg} key={preview.src} src={preview.src} alt={`${camDisplayName(preview.cam)} at ${resortName}`}
+          <img ref={attachImg} key={preview.src} src={preview.src} alt=""
             loading="lazy" decoding="async"
             // Fill the 16:9 box: crops YouTube's baked letterbox bars and the sides of ultra-wide panoramas instead of letterboxing them.
             className="relative h-full w-full object-cover"

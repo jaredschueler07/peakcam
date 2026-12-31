@@ -64,7 +64,6 @@ export function HubFeaturedCam({ cam, resortSlug, resortName, resortUrl }: Props
         <button
           type="button"
           onClick={handleLoad}
-          aria-label={`Load the ${live ? "live " : ""}${name} cam at ${resortName}`}
           className="pc-grain group absolute inset-0 flex w-full flex-col items-center justify-center gap-3 bg-cream px-4 text-center overflow-hidden"
         >
           {showPoster && (

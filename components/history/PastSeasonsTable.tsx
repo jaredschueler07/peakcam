@@ -30,7 +30,7 @@ function ensoClass(phase: string | undefined): string {
 export function PastSeasonsTable({ seasons, threshold, showEnso, modelEstimated = false }: { seasons: PastSeasonPublic[]; threshold: number; showEnso: boolean; /** The rows are weather-model estimates, not station readings. */ modelEstimated?: boolean }) {
   const max = Math.max(1, ...seasons.map((s) => s.totalIn));
   return (
-    <div className="overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp">
+    <div role="region" aria-label="Past seasons" tabIndex={0} className="overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp">
       <table className="w-full text-left text-sm">
         <thead>
           <tr className="border-b border-ink/15">

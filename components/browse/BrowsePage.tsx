@@ -256,7 +256,7 @@ function AlertSignupBanner({ resorts }: { resorts: ResortWithData[] }) {
                         border-[1.5px] border-ink rounded-[18px] shadow-stamp mb-8">
           <div>
             <p className="font-display font-black text-lg leading-tight">
-              Never miss a <em className="text-mustard italic">storm day</em>.
+              Never miss a <em className="text-cream italic">storm day</em>.
             </p>
             <p className="text-cream-50/80 text-sm mt-1">Free email alerts when fresh snow meets your threshold — no account required.</p>
           </div>
