@@ -32,6 +32,7 @@
  */
 
 import path from "node:path";
+import { ipcamliveStateUrl as ipcamlivePlayer, ipcamliveVerdict } from "../lib/cam-status/ipcamlive.mjs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadEnv, readTextCapped, sleep, supabaseHeaders } from "./rest-helpers.mjs";
 import { BIG_WHITE_PAGE, bigWhiteKey, parseBigWhiteFrames } from "../lib/big-white.mjs";
@@ -240,48 +241,11 @@ export function computeCamUpdate(cam, isAlive, { countFailure = true } = {}) {
 
 export const IPCAMLIVE_NO_STREAM = "ipcamlive: no stream";
 
-/**
- * Pure. For an ipcamlive player URL returns { alias, stateUrl } on the same
- * host; null for anything else (other hosts, no alias, an unparsable URL).
- */
+// Old catalog URLs may have HTTP schemes. The scheduled state request always uses HTTPS.
 export function ipcamliveStateUrl(embedUrl) {
-  if (typeof embedUrl !== "string" || !embedUrl) return null;
-  let url;
-  try {
-    url = new URL(embedUrl);
-  } catch {
-    return null;
-  }
-  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-  const host = url.hostname.toLowerCase();
-  if (host !== "ipcamlive.com" && !host.endsWith(".ipcamlive.com")) return null;
-  if (!/\/player\/player\.php$/.test(url.pathname)) return null;
-  const alias = url.searchParams.get("alias");
-  if (!alias || !/^[A-Za-z0-9]+$/.test(alias)) return null;
-  return { alias, stateUrl: `https://${host}/player/getcamerastreamstate.php?alias=${alias}` };
+  return ipcamlivePlayer(embedUrl, true);
 }
-
-/**
- * Pure. Reads a getcamerastreamstate.php body.
- *   "up"      details.streamavailable is "1" / 1
- *   "down"    details.streamavailable is "0" / 0
- *   "unknown" anything else (not JSON, no details, another value) — the caller
- *             falls back to the generic probe rather than count a failure.
- */
-export function ipcamliveVerdict(payload) {
-  let data = payload;
-  if (typeof payload === "string") {
-    try {
-      data = JSON.parse(payload);
-    } catch {
-      return "unknown";
-    }
-  }
-  const flag = data && typeof data === "object" ? data.details?.streamavailable : undefined;
-  if (flag === "1" || flag === 1) return "up";
-  if (flag === "0" || flag === 0) return "down";
-  return "unknown";
-}
+export { ipcamliveVerdict };
 
 /**
  * Pure. Same months as isOffSeason() in lib/map-utils.ts (this script runs
