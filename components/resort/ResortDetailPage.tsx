@@ -730,7 +730,7 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
         ) : (
           <section id="forecast" className="scroll-mt-20">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="font-heading text-xl font-semibold uppercase tracking-wider text-ink">{forecastStrip ? "14-Day Forecast" : "5-Day Forecast"}</h2>
+              <h2 className="font-heading text-xl font-semibold uppercase tracking-wider text-ink">{forecastStrip ? `${forecastStrip.daily.length}-Day Forecast` : "5-Day Forecast"}</h2>
               {isUS && (
                 <a
                   href={`https://forecast.weather.gov/MapClick.php?lat=${resort.lat}&lon=${resort.lng}`}

@@ -13,6 +13,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import { SITE_URL } from "@/lib/site";
+import { forecastTotals } from "@/lib/forecast/display";
 import { HUB_BASE_PATH, stateHubPath, stateLabel } from "@/lib/hubs";
 import type { WeatherPeriod } from "@/lib/types";
 import type { SnowfallCoverage } from "@/lib/season-stats";
@@ -832,8 +833,9 @@ function tempsMd(day: { tempMaxF: number | null; tempMinF: number | null }): str
 function blendTableMd(doc: ForecastPublic): string[] {
   if (!doc.available || !doc.summary) return [doc.note ?? "No current model run stored for this point."];
   const s = doc.summary;
+  const totals = forecastTotals(doc.daily, s).map(t => `${t.span} · ${inchesMd(t.inches)}`).join(" / ");
   const lines = [
-    `Issued ${formatMountainTime(s.issuedAt)} · ${s.models.length} models (${s.models.map(modelLabel).join(", ")}) · next 48 h ${inchesMd(s.next48hIn)} · 7 days ${inchesMd(s.total7dIn)} · 14 days ${inchesMd(s.total14dIn)}${s.peak ? ` · peak ${inchesMd(s.peak.in)} on ${s.peak.date}` : ""}`,
+    `Issued ${formatMountainTime(s.issuedAt)} · ${s.models.map(modelLabel).join(", ")} · ${totals}${s.peak ? ` · peak ${inchesMd(s.peak.in)} on ${s.peak.date}` : ""}`,
     "",
     "| Date | Snow (median) | Low – high (p25–p75) | High / low °F | Precip % | Gust mph | Models |",
     "| --- | --- | --- | --- | --- | --- | --- |",
@@ -868,7 +870,7 @@ export function forecastMarkdown(input: ForecastMarkdownInput): string {
   const { summit, base, accuracy, pageUrl } = input;
   const apiUrl = `${summit.canonicalUrl.replace("/resorts/", "/api/v1/resorts/")}/forecast`;
   const lines: string[] = [
-    `# ${summit.name} snow forecast, 14-day multi-model blend`,
+    `# ${summit.name} snow forecast${summit.daily.length ? `, ${summit.daily.length}-day multi-model blend` : ""}`,
     "",
     `Canonical page: ${pageUrl}  ·  Resort: ${summit.canonicalUrl}  ·  JSON: ${apiUrl}  ·  Accuracy JSON: ${apiUrl}-accuracy`,
     "",

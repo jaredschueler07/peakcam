@@ -31,7 +31,7 @@ function run(model: string, point: "summit" | "base", cms: number[]): StoredRun 
 const stored: StoredForecast = {
   runs: [run("gfs_seamless", "summit", [10, 0, 5]), run("ecmwf_ifs025", "summit", [20, 2, 0]), run("gfs_seamless", "base", [4, 0, 1])],
 };
-const resort = { slug: "alta", name: "Alta Ski Area", snotel_station_id: "766:UT:SNTL" };
+const resort = { slug: "alta", name: "Alta Ski Area", state: "UT", country: "US", lng: -111.6, snotel_station_id: "766:UT:SNTL" };
 
 test("forecast markdown carries both points, every model, the accuracy table and the credit", () => {
   const summit = serializeForecast(resort, stored, { now: NOW, point: "summit" });
@@ -47,7 +47,8 @@ test("forecast markdown carries both points, every model, the accuracy table and
     scoredPoint: "base",
   }, { now: NOW });
   const md = forecastMarkdown({ summit, base, accuracy, pageUrl: "https://www.peakcam.io/resorts/alta/snow-forecast" });
-  assert.match(md, /^# Alta Ski Area snow forecast, 14-day multi-model blend/);
+  assert.match(md, /^# Alta Ski Area snow forecast, 3-day multi-model blend/);
+  assert.match(md, /Dec 20–21 · 6\.3 in \/ Dec 20–22 · 7\.3 in/);
   assert.match(md, /JSON: https:\/\/www\.peakcam\.io\/api\/v1\/resorts\/alta\/forecast  ·  Accuracy JSON: https:\/\/www\.peakcam\.io\/api\/v1\/resorts\/alta\/forecast-accuracy/);
   assert.match(md, /## Blend at the summit/);
   assert.match(md, /## Blend at the base/);

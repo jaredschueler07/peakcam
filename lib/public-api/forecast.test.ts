@@ -14,7 +14,7 @@ const FIXTURE = JSON.parse(
 ) as OpenMeteoMultiModelResponse;
 
 const NOW = new Date("2026-10-18T18:30:00Z");
-const RESORT = { slug: "alta", name: "Alta Ski Area", snotel_station_id: "1308:UT:SNTL", elevation_summit_ft: 11068, elevation_base_ft: 8530 };
+const RESORT = { slug: "alta", name: "Alta Ski Area", state: "UT", country: "US", lng: -111.6, snotel_station_id: "1308:UT:SNTL", elevation_summit_ft: 11068, elevation_base_ft: 8530 };
 
 function stored(point: "summit" | "base" = "summit", issuedAt = "2026-10-18T12:00:00.000Z"): StoredForecast {
   const runs: StoredRun[] = parseModelRuns(FIXTURE, ALL_MODELS).map((r) => ({ id: `${point}-${r.model}`, point, issuedAt, ...r }));
@@ -67,14 +67,14 @@ test("serializeForecast: falls back to the other point with a note, and is avail
 });
 
 test("serializeForecastSummary is the resort document's block: summit first, inches and cm, null when nothing is stored", () => {
-  const summary = serializeForecastSummary(stored());
+  const summary = serializeForecastSummary(stored(), "2026-10-18");
   assert.doesNotThrow(() => ForecastSummarySchema.parse(summary));
   assert.equal(summary?.point, "summit");
   assert.equal(summary?.total14dCm, 23);
   assert.equal(summary?.total14dIn, 9.1);
   assert.equal(summary?.next48hCm, 0);
-  assert.equal(serializeForecastSummary({ runs: [] }), null);
-  assert.equal(serializeForecastSummary(undefined), null);
+  assert.equal(serializeForecastSummary({ runs: [] }, "2026-10-18"), null);
+  assert.equal(serializeForecastSummary(undefined, "2026-10-18"), null);
 });
 
 const score = (model: string, day1: number | null, day3: number | null, samples = 40): ForecastScoreRow => ({

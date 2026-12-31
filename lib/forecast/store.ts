@@ -101,6 +101,26 @@ export function assembleStoredRuns(runs: readonly ForecastRunRow[], daily: reado
   });
 }
 
+/**
+ * The provider's dates are local calendar days. A valid issue can span
+ * midnight or survive a missed sync. Slice a copy so other readers still
+ * see the original model horizon, including the scorer and raw API rows.
+ * Stop at a gap so two nonconsecutive readings cannot become a 2-day sum.
+ */
+export function forecastDaysFrom(run: StoredRun, firstDay: string): ModelDay[] {
+  const start = run.daily.findIndex(day => day.date === firstDay);
+  if (start < 0) return [];
+  const cursor = new Date(firstDay + "T00:00:00Z");
+  if (!Number.isFinite(cursor.getTime())) return [];
+  const days: ModelDay[] = [];
+  for (const day of run.daily.slice(start)) {
+    if (day.snowfallCm == null || day.date !== cursor.toISOString().slice(0, 10)) break;
+    days.push(day);
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return days;
+}
+
 /** Runs for one point; falls back to the other point when the asked one has none. */
 export function runsForPoint(stored: StoredForecast | null | undefined, point: ForecastPoint): { point: ForecastPoint; runs: StoredRun[] } {
   const all = stored?.runs ?? [];

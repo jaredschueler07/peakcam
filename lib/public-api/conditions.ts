@@ -70,7 +70,7 @@ export function buildResortConditions(resort: ResortWithData, options: Condition
   // instruments and forecast each keep their own independent clock.
   const report = resort.snowReadingsStale ? null : resort.snow_report;
   const measuredNow = options.observationStations ? serializeStations(options.observationStations, now).measuredNow : [];
-  const blended = options.forecast ? blendForPoint(options.forecast, "summit") : null;
+  const blended = options.forecast ? blendForPoint(options.forecast, "summit", localDate) : null;
   const contract = buildConditions({
     now,
     localDate,

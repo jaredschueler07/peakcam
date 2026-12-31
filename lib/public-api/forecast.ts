@@ -10,6 +10,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { ResortWithData } from "@/lib/types";
+import { resortLocalDay, type TimeZoneResort } from "@/lib/resort-timezone";
 import { cmToInches, celsiusToFahrenheit, kmhToMph, weatherCodeToCondition } from "@/lib/open-meteo";
 import { blendRuns, type Blend } from "@/lib/forecast/blend";
 import {
@@ -18,7 +19,7 @@ import {
   OPEN_METEO_URL,
   type ForecastPoint,
 } from "@/lib/forecast/open-meteo-models";
-import { newestIssuedAt, runsForPoint, type ForecastScoreRow, type StoredForecast, type StoredRun } from "@/lib/forecast/store";
+import { forecastDaysFrom, newestIssuedAt, runsForPoint, type ForecastScoreRow, type StoredForecast, type StoredRun } from "@/lib/forecast/store";
 import { SCORE_PERIOD_DAYS } from "@/lib/forecast/score";
 import { PUBLIC_API_ATTRIBUTION, PUBLIC_API_LICENSE_URL } from "./headers";
 import { resortCanonicalUrl, type SerializeOptions } from "./serialize";
@@ -39,7 +40,7 @@ export const FORECAST_CREDITS: ForecastCreditPublic[] = [
 ];
 
 export const FORECAST_METHOD =
-  "Each day shows the median snowfall across the models that reach that day. The blend covers ECMWF IFS, GFS, GEM, ICON, JMA, Météo-France, and UKMO, plus NBM and HRRR for US points. Forecasts are fetched every 8 hours from Open-Meteo at the resort's summit and base elevations. The low/high band spans the 25th to 75th percentile across models, so a wide band means the models disagree.";
+  "Each day shows the median snowfall across the models that reach that day. Totals start on the resort’s local date and cover up to 2, 7 and 14 calendar days. The blend covers ECMWF IFS, GFS, GEM, ICON, JMA, Météo-France, and UKMO, plus NBM and HRRR for US points. Forecasts are fetched every 8 hours from Open-Meteo at the resort's summit and base elevations. The low/high band spans the 25th to 75th percentile across models, so a wide band means the models disagree.";
 
 export const ACCURACY_METHOD =
   "For every day in the window with a measured value, the forecast for that day from each model's newest run issued 1, 3 and 7 days earlier is compared with the measured 24 h new snow (SNOTEL depth change clipped at zero, so settlement makes the measured value a floor). MAE is in cm; bias ratio is total forecast over total measured; the blend is graded by the same rule.";
@@ -106,18 +107,20 @@ export function serializeRun(run: StoredRun): ForecastRunPublic {
   };
 }
 
-/** The blend for one point of a stored forecast, or null when no run is current. */
-export function blendForPoint(stored: StoredForecast | null | undefined, point: ForecastPoint = "summit"): { point: ForecastPoint; blend: Blend; issuedAt: string; runs: StoredRun[] } | null {
-  const picked = runsForPoint(stored, point);
+/** Align model days before the point fallback, median, totals and 14-day cap. */
+export function blendForPoint(stored: StoredForecast | null | undefined, point: ForecastPoint, firstDay: string) {
+  const runs = (stored?.runs ?? []).filter(run => run.daily.some(day => day.date === firstDay && day.snowfallCm != null));
+  const picked = runsForPoint({ runs }, point);
   if (!picked.runs.length) return null;
-  const blend = blendRuns(picked.runs);
+  const blend = blendRuns(picked.runs.map(run => ({ model: run.model, daily: forecastDaysFrom(run, firstDay) })));
   if (!blend.days.length) return null;
-  return { point: picked.point, blend, issuedAt: newestIssuedAt(picked.runs) ?? new Date(0).toISOString(), runs: picked.runs };
+  const points = [...new Set(runs.map(run => run.point))].sort();
+  return { ...picked, points, blend, issuedAt: newestIssuedAt(picked.runs) ?? new Date(0).toISOString() };
 }
 
 /** The `forecast` block on `/resorts/{slug}` (summit when there is one). */
-export function serializeForecastSummary(stored: StoredForecast | null | undefined, point: ForecastPoint = "summit"): ForecastSummaryPublic | null {
-  const hit = blendForPoint(stored, point);
+export function serializeForecastSummary(stored: StoredForecast | null | undefined, firstDay: string, point: ForecastPoint = "summit"): ForecastSummaryPublic | null {
+  const hit = blendForPoint(stored, point, firstDay);
   return hit ? serializeSummary(hit.blend, hit.point, hit.issuedAt) : null;
 }
 
@@ -125,10 +128,9 @@ export interface ForecastSerializeOptions extends SerializeOptions {
   point?: ForecastPoint;
 }
 
-export function serializeForecast(resort: Pick<ResortWithData, "slug" | "name">, stored: StoredForecast | null | undefined, options: ForecastSerializeOptions = {}): ForecastPublic {
+export function serializeForecast(resort: Pick<ResortWithData, "slug" | "name"> & TimeZoneResort, stored: StoredForecast | null | undefined, options: ForecastSerializeOptions = {}): ForecastPublic {
   const now = options.now ?? new Date();
   const asked = options.point ?? "summit";
-  const points = [...new Set((stored?.runs ?? []).map((r) => r.point))].sort() as ForecastPoint[];
   const base = {
     slug: resort.slug,
     name: resort.name,
@@ -139,7 +141,8 @@ export function serializeForecast(resort: Pick<ResortWithData, "slug" | "name">,
     license: PUBLIC_API_LICENSE_URL,
     generatedAt: now.toISOString(),
   };
-  const hit = blendForPoint(stored, asked);
+  const hit = blendForPoint(stored, asked, resortLocalDay(resort, now));
+  const points = hit?.points ?? [];
   if (!hit) {
     return { ...base, available: false, note: "No current model run is stored for this resort. The forecast job writes one every 8 hours.", point: asked, points, summary: null, daily: [], byModel: [] };
   }

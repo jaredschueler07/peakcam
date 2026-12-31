@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { getResortBySlug } from "@/lib/supabase";
 import { loadResortAccuracy, loadResortForecast } from "@/lib/public-api/data";
 import { FORECAST_CREDITS, serializeForecast, serializeForecastAccuracy } from "@/lib/public-api/forecast";
+import { forecastDate, forecastRange } from "@/lib/forecast/display";
 import { resolveElevation } from "@/lib/resort-profile";
 import { stateLabel } from "@/lib/resort-copy";
 import { breadcrumbListLd, resortBreadcrumb, resortTabMarkdownPath, resortTabPath, resortTabUrl, snowForecastTitle } from "@/lib/resort-pages";
@@ -81,7 +82,7 @@ export default async function ResortSnowForecastPage({ params }: { params: Promi
     ? {
         "@context": "https://schema.org",
         "@type": "Dataset",
-        name: `${resort.name} 14-day blended snow forecast`,
+        name: `${resort.name} ${summit.daily.length}-day blended snow forecast`,
         description: summit.method,
         url: pageUrl,
         license: `${SITE_URL}/about#terms`,
@@ -95,11 +96,14 @@ export default async function ResortSnowForecastPage({ params }: { params: Promi
       }
     : null;
 
+  const range = forecastRange(summit.daily);
+  const peak = summit.summary?.peak;
   const headline = summit.summary
     ? summit.summary.total14dIn <= 0
-      ? `No snow in the 14-day blend for ${resort.name}.`
-      : `${summit.summary.total7dIn}″ in the next 7 days and ${summit.summary.total14dIn}″ over 14 at the ${summit.point}${summit.summary.peak ? `, the biggest day ${summit.summary.peak.in}″` : ""}, the median of ${summit.summary.models.length} models.`
-    : `No current model run is stored for ${resort.name}. The forecast job writes one every 8 hours.`;
+      ? `No snow expected at the ${summit.point} for ${range}.`
+      : `${summit.summary.total14dIn}″ of snow expected at the ${summit.point} for ${range}.` +
+        (peak && summit.daily.length > 1 ? ` The biggest day is ${forecastDate(peak.date)} with ${peak.in}″.` : "")
+    : `No current forecast is available for ${resort.name}. Updates are scheduled every 8 hours.`;
 
   return (
     <>
@@ -110,12 +114,13 @@ export default async function ResortSnowForecastPage({ params }: { params: Promi
       <div className="border-b border-bark/30 bg-cream px-4 py-6 md:px-8 md:py-8">
         <div className="mx-auto max-w-5xl">
           <HubBreadcrumb items={breadcrumb} />
-          <p className="pc-eyebrow mb-2 mt-5">14-day multi-model blend{summit.summary ? ` · ${summit.summary.models.length} models` : ""}</p>
+          <p className="pc-eyebrow mb-2 mt-5">
+            {summit.summary ? `${summit.daily.length}-day blend · ${summit.summary.models.length} model${summit.summary.models.length === 1 ? "" : "s"}` : "Snow outlook"}
+          </p>
           <h1 className="font-display text-4xl font-black leading-[0.95] tracking-[-0.02em] text-ink md:text-5xl [overflow-wrap:anywhere]">
             {resort.name} snow forecast
           </h1>
           <p className="mt-4 max-w-2xl text-balance text-lg leading-snug text-bark-dk" id="forecast-headline">
-            {summit.summary?.issuedAt ? `As of the ${new Date(summit.summary.issuedAt).toISOString().slice(0, 10)} runs: ` : ""}
             {headline}
           </p>
           <p className="mt-1.5 text-sm text-bark">
@@ -128,7 +133,7 @@ export default async function ResortSnowForecastPage({ params }: { params: Promi
       <main id="main-content" className="mx-auto max-w-5xl space-y-12 px-4 py-10 md:px-8">
         <section aria-labelledby="summit-heading">
           <h2 id="summit-heading" className="font-display text-2xl font-black tracking-[-0.01em] text-ink">
-            {summit.point === "summit" ? "Summit" : "Base"} blend, next 14 days
+            {summit.point === "summit" ? "Summit" : "Base"} blend{range && ` · ${range}`}
           </h2>
           {summit.available && summit.summary ? (
             <>
@@ -143,7 +148,7 @@ export default async function ResortSnowForecastPage({ params }: { params: Promi
         {base && base.available && base.summary && (
           <section aria-labelledby="base-heading">
             <h2 id="base-heading" className="font-display text-2xl font-black tracking-[-0.01em] text-ink">
-              Base blend, next 14 days
+              Base blend · {forecastRange(base.daily)}
             </h2>
             <BlendDailyTable summary={base.summary} daily={base.daily} elevationFt={elevation.baseFt} />
             <ModelRunsTable runs={base.byModel} dates={base.daily.map((d) => d.date)} point="base" />

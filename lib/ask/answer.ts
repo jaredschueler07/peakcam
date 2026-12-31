@@ -22,6 +22,7 @@ import { resortCanonicalUrl } from "@/lib/public-api/serialize";
 import { betweenSeasonsText, leadingScore, snowScoreAnswerSentence } from "@/lib/public-api/headline-text";
 import { SNOW_SCORE_LABEL } from "@/lib/rating-labels";
 import { SITE_URL } from "@/lib/site";
+import { forecastRange } from "@/lib/forecast/display";
 import { stateLabel } from "@/lib/hubs";
 import { formatOpeningDate, toPacificDay } from "@/lib/openings";
 import {
@@ -177,6 +178,7 @@ function powderSentence(doc: PowderListPublic, plan: AskPlan): { text: string; a
 
 function forecastSentence(doc: {
   name: string;
+  days?: { date: string }[];
   available: boolean;
   provider: "blend" | "nws" | "none";
   note: string | null;
@@ -191,7 +193,9 @@ function forecastSentence(doc: {
   if (doc.provider === "blend" && doc.summary) {
     const s = doc.summary;
     const peak = s.peak && s.peak.in > 0 ? `, peaking at ${inches(s.peak.in)} on ${s.peak.date}` : "";
-    const amount = s.total14dIn > 0 ? `${inches(s.total7dIn)} of snow in the next 7 days and ${inches(s.total14dIn)} over 14${peak}` : "no snow in the next 14 days";
+    const window = doc.days?.length ? `for ${forecastRange(doc.days)}` : "in the available forecast";
+    const week = doc.days && doc.days.length > 7 ? `${inches(s.total7dIn)} in the first week and ` : "";
+    const amount = s.total14dIn > 0 ? `${week}${inches(s.total14dIn)} of snow ${window}${peak}` : `no snow ${window}`;
     return `PeakCam blend of ${s.models.length} weather models for ${doc.name}, issued ${formatMountainTime(doc.issuedAt ?? doc.generatedAt)}: ${amount} (median across models; ${s.modelCount} models agree on day one; Open-Meteo data, CC BY 4.0).${narrative}`;
   }
   const total = doc.periods.reduce((s, p) => s + (p.snowInches || 0), 0);

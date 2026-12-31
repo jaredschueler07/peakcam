@@ -239,9 +239,9 @@ const CLIPS: CamTimelapses[] = [
   },
 ];
 
-// Stored multi-model runs for Vail only, from the recorded Alta response
-// (dates 2026-10-18..31; the fixture catalogue's "now" is 2026-12-20, which
-// the blend does not care about — it blends whatever is stored).
+// Exercise the recorded runs in their original local window. The normal
+// catalogue clock is in December and must discard this October outlook.
+const forecastDay = () => fixtureData({ catalog: async () => ({ ...catalog(), now: new Date("2026-10-18T18:00:00Z") }) });
 const OPEN_METEO_FIXTURE = JSON.parse(
   readFileSync(join(__dirname, "..", "forecast", "fixtures", "open-meteo-alta-summit-2026-10-18.json"), "utf8"),
 ) as OpenMeteoMultiModelResponse;
@@ -724,7 +724,7 @@ test("compare_resorts builds a side-by-side table and refuses unknown slugs", as
 // ── get_forecast ─────────────────────────────────────────────
 
 test("get_forecast returns the 14-day blend with modelCount and the band, plus the NWS narrative for US resorts", async () => {
-  const res = await call("get_forecast", { slug: "vail" });
+  const res = await callWith(forecastDay(), "get_forecast", { slug: "vail" });
   const doc = res.structuredContent as {
     available: boolean;
     provider: string;
@@ -775,6 +775,15 @@ test("get_forecast: no stored run → NWS narrative with keyword amounts for a U
   assert.equal(calls.forecast, before, "no NWS call for a non-US resort");
 });
 
+test("a past model window expires from both forecast tools even when the source still returns its raw rows", async () => {
+  const forecast = (await call("get_forecast", { slug: "vail" })).structuredContent as { provider: string; days: unknown[] };
+  const comparison = (await call("compare_models", { slug: "vail" })).structuredContent as { outlook: unknown[]; blendTotal7dIn: number | null };
+  assert.equal(forecast.provider, "nws");
+  assert.deepEqual(forecast.days, []);
+  assert.deepEqual(comparison.outlook, []);
+  assert.equal(comparison.blendTotal7dIn, null);
+});
+
 test("get_forecast degrades to available=false when nothing is stored and NWS does not answer", async () => {
   const res = await callWith(fixtureData({ forecast: async () => null, forecastRuns: async () => ({ runs: [] }) }), "get_forecast", { slug: "vail" });
   const doc = res.structuredContent as { available: boolean; note: string | null };
@@ -786,7 +795,7 @@ test("get_forecast degrades to available=false when nothing is stored and NWS do
 // ── compare_models ───────────────────────────────────────────
 
 test("compare_models returns ranked scores with the truth basis and each model's 7-day outlook", async () => {
-  const res = await call("compare_models", { slug: "vail" });
+  const res = await callWith(forecastDay(), "compare_models", { slug: "vail" });
   assert.notEqual(res.isError, true);
   const doc = res.structuredContent as {
     truthBasis: string;

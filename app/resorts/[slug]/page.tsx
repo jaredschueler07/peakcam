@@ -14,6 +14,7 @@ import { stationFor } from "@/lib/stations";
 import { getLatestSnowpackDays } from "@/lib/supabase";
 import { withObservedDate } from "@/lib/provenance";
 import { withCurrentSnow } from "@/lib/depth-display";
+import { resortLocalDay } from "@/lib/resort-timezone";
 import { freshOfficialDepth } from "@/lib/depth/public";
 import {
   latestModifiedIso,
@@ -176,7 +177,7 @@ export default async function ResortPage({
   // run yet (or a read failure) falls back to the keyword heuristic and
   // shows no strip — the page never fails on the forecast tables.
   const stored = await loadResortForecast(resort.id).catch(() => ({ runs: [] }));
-  const blended = blendForPoint(stored, "summit");
+  const blended = blendForPoint(stored, "summit", resortLocalDay(resort, now));
   const forecastStrip: ForecastStripData | null = blended
     ? {
         summary: serializeSummary(blended.blend, blended.point, blended.issuedAt),

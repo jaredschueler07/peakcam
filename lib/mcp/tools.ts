@@ -84,7 +84,8 @@ import {
 import { FORECAST_CREDITS, blendForPoint, serializeBlendDays, serializeForecastAccuracy, serializeSummary, type AccuracyInput } from "@/lib/public-api/forecast";
 import { serializeConditions } from "@/lib/public-api/conditions";
 import { OPEN_METEO_ATTRIBUTION, OPEN_METEO_LICENSE, modelLabel } from "@/lib/forecast/open-meteo-models";
-import { runsForPoint, type StoredForecast } from "@/lib/forecast/store";
+import { forecastDaysFrom, type StoredForecast } from "@/lib/forecast/store";
+import { forecastTotals } from "@/lib/forecast/display";
 import { cmToInches } from "@/lib/open-meteo";
 import type { McpDataSource } from "./types";
 import { PEAKCAM_TOOL_NAMES, type PeakCamToolName } from "./tool-names";
@@ -512,7 +513,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
       } catch {
         stored = null;
       }
-      const blended = blendForPoint(stored, point);
+      const blended = blendForPoint(stored, point, resortLocalDay(resort, catalog.now));
       const days = blended ? serializeBlendDays(blended.blend) : [];
       const summary = blended ? serializeSummary(blended.blend, blended.point, blended.issuedAt) : null;
       const blendByDate = Object.fromEntries(days.map((d) => [d.date, d.snowfallIn]));
@@ -558,8 +559,9 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
           : null;
       const lines: string[] = [`# ${resort.name} forecast — ${canonicalUrl}`, ""];
       if (blended && summary) {
+        const totals = forecastTotals(days, summary).map(t => `${t.inches} in for ${t.span}`).join(", ");
         lines.push(
-          `**${summary.total7dIn} in next 7 days, ${summary.total14dIn} in over 14** (${blended.point}, blend of ${summary.models.length} models issued ${formatInstant(summary.issuedAt)}${summary.peak ? `; peak ${summary.peak.in} in on ${summary.peak.date}` : ""}).`,
+          `**${totals}** (${blended.point}, blend of ${summary.models.length} models issued ${formatInstant(summary.issuedAt)}${summary.peak ? `, peak ${summary.peak.in} in on ${summary.peak.date}` : ""}).`,
           "",
           "| Date | Snow (in) | Band (25–75 %) | Models | High / Low °F | Weather |",
           "| --- | --- | --- | --- | --- | --- |",
@@ -647,14 +649,14 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
         stored = null;
       }
       const doc = serializeForecastAccuracy(resort, accuracy, { now: catalog.now });
-      const picked = runsForPoint(stored, "summit");
-      const outlook = picked.runs
+      const today = resortLocalDay(resort, catalog.now);
+      const blended = blendForPoint(stored, "summit", today);
+      const outlook = (blended?.runs ?? [])
         .map((run) => {
-          const cm = Math.round(run.daily.slice(0, 7).reduce((s, d) => s + (d.snowfallCm ?? 0), 0) * 10) / 10;
+          const cm = Math.round(forecastDaysFrom(run, today).slice(0, 7).reduce((s, d) => s + (d.snowfallCm ?? 0), 0) * 10) / 10;
           return { model: run.model, label: modelLabel(run.model), point: run.point, issuedAt: run.issuedAt, horizonDays: run.horizonDays, total7dIn: Math.round(cmToInches(cm) * 10) / 10, total7dCm: cm };
         })
         .sort((a, b) => b.total7dIn - a.total7dIn);
-      const blended = blendForPoint(stored, "summit");
       const blendTotal7dIn = blended ? Math.round(cmToInches(blended.blend.total7dCm) * 10) / 10 : null;
       const note =
         doc.models.length === 0
@@ -679,7 +681,7 @@ export function buildTools(data: McpDataSource): ToolDefinition[] {
           : []),
         ...(outlook.length
           ? [
-              `Next 7 days by model (${picked.point}${blendTotal7dIn != null ? `; blend ${blendTotal7dIn} in` : ""}):`,
+              `Snowfall by model for up to 7 days from ${today} (${blended?.point}, blend ${blendTotal7dIn} in)`,
               "",
               ...outlook.map((o) => `- ${o.label}: ${o.total7dIn} in (${o.horizonDays}-day horizon, issued ${formatInstant(o.issuedAt)})`),
               "",

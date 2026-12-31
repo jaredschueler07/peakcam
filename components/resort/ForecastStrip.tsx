@@ -2,6 +2,7 @@
 
 import type { ForecastSummaryPublic, ForecastBlendDayPublic } from "@/lib/public-api/schema";
 import WeatherIcon from "@/components/weather/WeatherIcon";
+import { forecastDate, forecastRange } from "@/lib/forecast/display";
 
 /** What the resort page gets from the server: the blended days and the summary, already serialised. */
 export interface ForecastStripData {
@@ -13,8 +14,7 @@ export interface ForecastStripData {
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-function dowOf(date: string, index: number): string {
-  if (index === 0) return "Today";
+function dowOf(date: string): string {
   const d = new Date(`${date}T00:00:00Z`);
   return DAY_NAMES[d.getUTCDay()];
 }
@@ -32,10 +32,11 @@ export function agreementCopy(day: ForecastBlendDayPublic): string {
   return `${n} models, ${day.snowfallLoIn}–${day.snowfallHiIn} in`;
 }
 
-function headline(summary: ForecastSummaryPublic): string {
-  if (summary.total14dIn <= 0) return "No snow in the 14-day blend";
-  const peak = summary.peak ? ` · peak ${summary.peak.in} in on ${new Date(`${summary.peak.date}T00:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" })}` : "";
-  return `${summary.total7dIn} in next 7 days · ${summary.total14dIn} in over 14${peak}`;
+function headline(summary: ForecastSummaryPublic, count: number): string {
+  if (summary.total14dIn <= 0) return "No snow in the blend";
+  const week = count > 7 ? `${summary.total7dIn}″ in the first week · ` : "";
+  const peak = summary.peak && count > 1 ? ` · peak ${summary.peak.in}″ on ${forecastDate(summary.peak.date)}` : "";
+  return `${week}${summary.total14dIn}″ total${peak}`;
 }
 
 // Paper-card 14-day strip: the blended median per day with the cross-model
@@ -44,29 +45,34 @@ export function ForecastStrip({ data }: { data: ForecastStripData }) {
   const { summary, daily } = data;
   const maxSnow = Math.max(1, ...daily.map((d) => d.snowfallHiIn));
   const first = daily[0];
+  const range = forecastRange(daily);
   return (
-    <div className="bg-cream-50 border-[1.5px] border-ink rounded-[18px] shadow-stamp overflow-hidden">
+    <div className="@container bg-cream-50 border-[1.5px] border-ink rounded-[18px] shadow-stamp overflow-hidden">
       <div className="px-4 py-3 border-b-[1.5px] border-dashed border-bark bg-cream flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <div>
-          <p className="font-mono font-bold text-[11px] uppercase tracking-[0.14em] text-bark">14-day snow outlook · {summary.point}</p>
-          <p className="font-display font-black text-ink text-[17px] leading-tight">{headline(summary)}</p>
+          <p className="font-mono font-bold text-[11px] uppercase tracking-[0.14em] text-bark">{summary.point} snow outlook · {range}</p>
+          <p className="font-display font-black text-ink text-[17px] leading-tight">{headline(summary, daily.length)}</p>
         </div>
         {first && (
           <p className="font-mono text-[11px] text-bark" aria-label="Model agreement for the first day">
-            {agreementCopy(first)} today · {summary.models.length} models in the blend
+            {agreementCopy(first)} for {forecastDate(first.date)} · {summary.models.length} model{summary.models.length === 1 ? "" : "s"} in the blend
           </p>
         )}
       </div>
 
-      <ol className="grid grid-cols-7 md:grid-cols-[repeat(14,minmax(0,1fr))] divide-x divide-dashed divide-bark/40" aria-label="Blended daily snowfall, next 14 days">
+      <ol className="grid grid-cols-7 @min-[46rem]:grid-cols-[repeat(14,minmax(0,1fr))] divide-x divide-dashed divide-bark/40"
+        style={daily.length < 7 ? { gridTemplateColumns: `repeat(${daily.length}, minmax(0,1fr))` } : undefined}
+        aria-label={`Blended daily snowfall, ${range}`}>
         {daily.map((d, i) => {
           const h = Math.min(100, (d.snowfallHiIn / maxSnow) * 100);
           const med = Math.min(100, (d.snowfallIn / maxSnow) * 100);
           const lo = Math.min(100, (d.snowfallLoIn / maxSnow) * 100);
           return (
-            <li key={d.date} className={`px-1.5 py-2 text-center ${i >= 7 ? "border-t border-dashed border-bark/40 md:border-t-0" : ""}`}>
-              <p className="font-mono font-bold text-[10px] uppercase tracking-[0.08em] text-bark">{dowOf(d.date, i)}</p>
-              <p className="font-mono text-[10px] text-bark/80">{dayNum(d.date)}</p>
+            <li key={d.date} className={`min-w-0 px-px py-2 text-center ${i >= 7 ? "border-t border-dashed border-bark/40 @min-[46rem]:border-t-0" : ""}`}>
+              <time dateTime={d.date} aria-label={forecastDate(d.date)} className="block font-mono text-[10px] text-bark">
+                <span className="block font-bold uppercase tracking-[0.08em]">{dowOf(d.date)}</span>
+                {dayNum(d.date)}
+              </time>
               <div className="my-1 flex justify-center">
                 <WeatherIcon condition={d.condition} size={18} />
               </div>
@@ -80,19 +86,19 @@ export function ForecastStrip({ data }: { data: ForecastStripData }) {
                 <div className="absolute inset-x-0 bottom-0 bg-alpen" style={{ height: `${med}%` }} />
                 <div className="absolute inset-x-0 bottom-0 bg-alpen-dk" style={{ height: `${lo}%` }} />
               </div>
-              <p className="mt-1 font-mono font-bold text-[12px] tabular-nums text-alpen-dk">{d.snowfallIn > 0 ? `${d.snowfallIn}″` : "–"}</p>
-              <p className="font-mono text-[10px] tabular-nums text-ink">
-                {d.tempMaxF != null ? `${d.tempMaxF}°` : "–"}
-                <span className="text-bark">{d.tempMinF != null ? `/${d.tempMinF}°` : ""}</span>
+              <p className="mt-1 font-mono text-[11px] font-bold tabular-nums text-alpen-dk @min-[22rem]:text-xs">{d.snowfallIn > 0 ? `${d.snowfallIn}″` : "–"}</p>
+              <p className="font-mono text-[11px] tabular-nums leading-tight text-ink">
+                <span className="block"><span className="sr-only">High </span>{d.tempMaxF != null ? `${d.tempMaxF}°` : "–"}</span>
+                <span className="block text-bark"><span className="sr-only">Low </span>{d.tempMinF != null ? `${d.tempMinF}°` : "–"}</span>
               </p>
-              <p className="font-mono text-[9px] text-bark/80">{d.modelCount}m</p>
+              <p className="mt-1 font-mono text-[10px] text-bark">{d.modelCount}<span aria-hidden>m</span><span className="sr-only"> models</span></p>
             </li>
           );
         })}
       </ol>
 
       <p className="px-4 py-2 border-t border-dashed border-bark/40 text-[11px] text-bark">
-        Each day shows the median forecast. The pale band spans the 25th to 75th percentile across models. Updated every 8 hours.{" "}
+        Each day shows median snow, high and low temperatures (°F) and the number of models (m). The pale band spans the 25th to 75th percentile. Updates are scheduled every 8 hours.{" "}
         <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-ink">
           Weather data by Open-Meteo.com
         </a>{" "}
