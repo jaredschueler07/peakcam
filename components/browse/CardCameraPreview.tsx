@@ -1,5 +1,6 @@
 "use client";
-import { useCallback, useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useCameraPreview } from "@/lib/use-camera-preview";
 import { Camera, ArrowUpRight, Play } from "lucide-react";
 import type { Cam } from "@/lib/types";
 import { cameraPreviews, type CameraPreview } from "@/lib/cam-preview";
@@ -22,32 +23,9 @@ function previewCaption(preview: CameraPreview, hydrated: boolean): string {
 }
 
 export function CardCameraPreview({ cams, resortName, onOpen }: { cams: Cam[]; resortName: string; onOpen: (id?: string) => void }) {
-  const [failed, setFailed] = useState<Set<string>>(() => new Set());
-  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const hydrated = useHydrated();
-  const preview = useMemo(
-    () => cameraPreviews(cams).find((item) => !failed.has(item.src)) ?? null,
-    [cams, failed],
-  );
-  const loading = Boolean(preview && preview.src !== loadedSrc);
-  const markLoaded = useCallback((src: string) => {
-    setLoadedSrc((prev) => (prev === src ? prev : src));
-  }, []);
-  const markFailed = useCallback((src: string) => {
-    setFailed((previous) => {
-      if (previous.has(src)) return previous;
-      return new Set(previous).add(src);
-    });
-  }, []);
-  const previewSrc = preview?.src ?? "";
-  const attachImg = useCallback(
-    (img: HTMLImageElement | null) => {
-      if (!img || !img.complete || !previewSrc) return;
-      if (img.naturalWidth > 0) markLoaded(previewSrc);
-      else markFailed(previewSrc);
-    },
-    [markFailed, markLoaded, previewSrc],
-  );
+  const candidates = useMemo(() => cameraPreviews(cams), [cams]);
+  const { preview, loading, attachImg } = useCameraPreview(candidates);
   const count = `${cams.length} cam${cams.length === 1 ? "" : "s"} available`;
   return (
     <div className="relative aspect-[16/9] overflow-hidden border-b border-ink bg-cream">
@@ -61,9 +39,7 @@ export function CardCameraPreview({ cams, resortName, onOpen }: { cams: Cam[]; r
           <img ref={attachImg} key={preview.src} src={preview.src} alt=""
             loading="lazy" decoding="async"
             // Fill the 16:9 box: crops YouTube's baked letterbox bars and the sides of ultra-wide panoramas instead of letterboxing them.
-            className="relative h-full w-full object-cover"
-            onLoad={() => setLoadedSrc(preview.src)}
-            onError={() => setFailed(previous => new Set(previous).add(preview.src))} />
+            className={`relative h-full w-full object-cover ${hydrated && loading ? "opacity-0" : ""}`} />
         ) : (
           <span className="pc-topo absolute inset-0 flex flex-col items-center justify-center gap-2 bg-cream text-ink">
             <Camera size={30} strokeWidth={1.5} aria-hidden />

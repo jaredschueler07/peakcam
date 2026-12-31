@@ -3,6 +3,8 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import Link from "next/link";
 import { searchResorts } from "@/lib/resort-search";
+import { cameraPreviews } from "@/lib/cam-preview";
+import { useCameraPreview } from "@/lib/use-camera-preview";
 import { useSearchParams } from "next/navigation";
 import { X, Plus, Share2, Camera, ArrowLeft, AlertTriangle } from "lucide-react";
 import { Header } from "@/components/layout/Header";
@@ -53,19 +55,9 @@ function isBestLow(value: number | null, allValues: (number | null)[]): boolean 
   return value === min;
 }
 
-import { cameraPreviews } from "@/lib/cam-preview";
-
 /** Cams are always an array from getAllResorts(), but never trust partial data. */
 function camsOf(resort: ResortWithData) {
   return Array.isArray(resort?.cams) ? resort.cams : [];
-}
-
-function getFirstCamThumbnail(resort: ResortWithData) {
-  const previews = cameraPreviews(camsOf(resort));
-  if (previews.length > 0) {
-    return { type: previews[0].label, url: previews[0].src };
-  }
-  return null;
 }
 
 // ── Resort picker ─────────────────────────────────────────────────────────────
@@ -199,8 +191,8 @@ function ResortColumnHeader({
   offSeason: boolean;
   onRemove: () => void;
 }) {
-  const thumb = getFirstCamThumbnail(resort);
-  const [thumbFailed, setThumbFailed] = useState(false);
+  const candidates = useMemo(() => cameraPreviews(camsOf(resort)), [resort]);
+  const { preview: thumb, attachImg } = useCameraPreview(candidates);
   const activeCamCount = camsOf(resort).filter((c) => c.is_active).length;
 
   return (
@@ -214,17 +206,18 @@ function ResortColumnHeader({
         the placeholder and the loaded image occupy identical space.
       */}
       <div className="relative w-full aspect-video shrink-0 min-h-0 rounded-[14px] overflow-hidden bg-cream border-[1.5px] border-ink shadow-stamp-sm">
-        {thumb && !thumbFailed ? (
+        {thumb ? (
           <Link href={`/resorts/${resort.slug}`} tabIndex={-1} className="absolute inset-0 block">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={thumb.url}
+              ref={attachImg}
+              key={thumb.src}
+              src={thumb.src}
               alt={`${resort.name} webcam`}
               loading="lazy"
               width={320}
               height={180}
               decoding="async"
-              onError={() => setThumbFailed(true)}
               className="absolute inset-0 w-full h-full object-contain"
             />
             <div className="absolute inset-0 bg-ink/30 flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity">

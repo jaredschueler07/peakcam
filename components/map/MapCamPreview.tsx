@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
+import { useCameraPreview } from "@/lib/use-camera-preview";
 import type { Cam } from "@/lib/types";
 import { camDisplayName } from "@/lib/cam-name";
 import { cameraPreviews } from "@/lib/cam-preview";
@@ -56,31 +57,7 @@ export default function MapCamPreview({
     () => pickPreviewCandidates(cams, cacheBust),
     [cams, cacheBust],
   );
-  const [failedSrcs, setFailedSrcs] = useState<Set<string>>(() => new Set());
-  const preview = useMemo(
-    () => candidates.find((c) => !failedSrcs.has(c.src)) ?? null,
-    [candidates, failedSrcs],
-  );
-
-  const markFailed = useCallback((src: string) => {
-    setFailedSrcs((prev) => {
-      if (prev.has(src)) return prev;
-      const next = new Set(prev);
-      next.add(src);
-      return next;
-    });
-  }, []);
-
-  const previewSrc = preview?.src ?? "";
-  const attachImg = useCallback(
-    (img: HTMLImageElement | null) => {
-      if (img && img.complete && img.naturalWidth === 0 && previewSrc) {
-        markFailed(previewSrc);
-      }
-    },
-    [markFailed, previewSrc],
-  );
-
+  const { preview, attachImg } = useCameraPreview(candidates);
   if (!preview) return null;
 
   const camName = camDisplayName(preview.cam);
@@ -101,7 +78,6 @@ export default function MapCamPreview({
         alt={`${camName} webcam at ${resortName}`}
         className="h-24 w-full object-cover transition-transform duration-200 group-hover/cam:scale-[1.03]"
         loading="lazy"
-        onError={() => markFailed(preview.src)}
       />
       {/* What the picture is, not a freshness claim: an operator still's age
           is unknown here, so it says "Still" with no pulsing dot; a player's

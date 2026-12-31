@@ -1,5 +1,60 @@
 import { expect, test, type Page } from "./local-catalog";
 
+// A browser content blocker can finish an image with no pixels and no error
+// event. Reproduce that independently of the engine's route.abort semantics.
+async function blockThumbnailEvents(page: Page) {
+  await page.addInitScript(() => {
+    window.addEventListener("error", (event) => {
+      if (event.target instanceof HTMLImageElement) event.stopImmediatePropagation();
+    }, true);
+  });
+  await page.route("https://i.ytimg.com/**", (route) => route.fulfill({ status: 404, body: "" }));
+}
+
+test("Compare keeps the resort link and camera count when a thumbnail fails silently", async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 850 });
+  await blockThumbnailEvents(page);
+  await page.route("https://example.invalid/breck-main.jpg", (route) => route.fulfill({ status: 404, body: "" }));
+  await page.goto("/compare?resorts=breckenridge");
+  await expect(page.getByText("2 cams", { exact: true })).toBeVisible();
+  await expect(page.getByAltText("Breckenridge webcam")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Breckenridge", exact: true })).toBeVisible();
+});
+
+test("Browse switches to a working still when the first thumbnail fails silently", async ({ page }) => {
+  await blockThumbnailEvents(page);
+  await page.route("https://example.invalid/breck-main.jpg", (route) => route.fulfill({
+    path: "public/images/cam-placeholder.jpg", contentType: "image/jpeg",
+  }));
+  await page.goto("/?q=Breckenridge");
+  const card = page.getByTestId("resort-card");
+  await expect(card).toHaveCount(1);
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.locator("img")).toHaveAttribute("src", "https://example.invalid/breck-main.jpg");
+  await expect.poll(() => card.locator("img").evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await expect(card.getByText(/Loading preview/i)).toHaveCount(0);
+});
+
+test("a stalled visible preview leaves the camera controls usable", async ({ page }) => {
+  let release!: () => void;
+  const stalled = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("https://i.ytimg.com/**", async (route) => {
+    await stalled;
+    await route.abort();
+  });
+  try {
+    await page.goto("/?q=Breckenridge", { waitUntil: "domcontentloaded" });
+    const card = page.getByTestId("resort-card");
+    await expect(card).toHaveCount(1);
+    await card.scrollIntoViewIfNeeded();
+    await expect(card.getByText(/Loading preview/i)).toBeVisible();
+    await expect(card.getByText("Preview unavailable · Open cameras")).toBeVisible();
+    await expect(card.getByRole("button", { name: "Live look", exact: true })).toBeEnabled();
+  } finally {
+    release();
+  }
+});
+
 async function expectPair(page: Page) {
   await expect(page).toHaveURL("/compare?resorts=vail,arapahoe-basin");
   await expect(page).toHaveTitle("Compare 2 Resorts | PeakCam");
