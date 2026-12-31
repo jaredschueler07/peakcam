@@ -148,6 +148,12 @@ body {
   background-size: 160px 160px, auto, auto;
 }
 
+/* Keep the placeholder through hydration and provider retries. With scripts
+   disabled the server-rendered still remains directly visible. */
+@media (scripting: enabled) {
+  .pc-preview-pending { opacity: 0; }
+}
+
 .pc-topo {
   background-color: var(--pc-cream);
   background-image:

@@ -39,7 +39,7 @@ export function CardCameraPreview({ cams, resortName, onOpen }: { cams: Cam[]; r
           <img ref={attachImg} key={preview.src} src={preview.src} alt=""
             loading="lazy" decoding="async"
             // Fill the 16:9 box: crops YouTube's baked letterbox bars and the sides of ultra-wide panoramas instead of letterboxing them.
-            className={`relative h-full w-full object-cover ${hydrated && loading ? "opacity-0" : ""}`} />
+            className={`relative h-full w-full object-cover ${loading ? "pc-preview-pending" : ""}`} />
         ) : (
           <span className="pc-topo absolute inset-0 flex flex-col items-center justify-center gap-2 bg-cream text-ink">
             <Camera size={30} strokeWidth={1.5} aria-hidden />

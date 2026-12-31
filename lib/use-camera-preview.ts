@@ -18,7 +18,7 @@ export function useCameraPreview<T extends { src: string }>(candidates: readonly
     let timeout: number | undefined;
     let active = true;
     function stopWaiting() {
-      window.clearTimeout(check);
+      window.clearInterval(check);
       window.clearTimeout(timeout);
     }
     function cleanup() {
@@ -45,7 +45,9 @@ export function useCameraPreview<T extends { src: string }>(candidates: readonly
         stopWaiting();
         if (!active || !entry?.isIntersecting) return;
         if (img.complete) return settle();
-        check = window.setTimeout(() => { if (img.complete) settle(); }, 400);
+        // A content blocker may finish silently after several seconds.
+        // Only check visible, unsettled requests until the same deadline.
+        check = window.setInterval(() => { if (img.complete) settle(); }, 400);
         timeout = window.setTimeout(settle, 8_000);
       });
       observer.observe(img);

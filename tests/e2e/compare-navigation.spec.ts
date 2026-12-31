@@ -21,6 +21,28 @@ test("Compare keeps the resort link and camera count when a thumbnail fails sile
   await expect(page.getByRole("link", { name: "Breckenridge", exact: true })).toBeVisible();
 });
 
+test("Compare covers the loading frame and reveals the first decoded thumbnail", async ({ page }) => {
+  await page.setViewportSize({ width: 1360, height: 850 });
+  let release!: () => void;
+  const image = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("https://i.ytimg.com/**", async (route) => {
+    await image;
+    await route.fulfill({ path: "public/images/cam-placeholder.jpg", contentType: "image/jpeg" });
+  });
+  try {
+    await page.goto("/compare?resorts=breckenridge", { waitUntil: "domcontentloaded" });
+    const thumb = page.getByAltText("Breckenridge webcam");
+    await expect(thumb).toHaveCSS("opacity", "0");
+    await expect(page.getByText("2 cams", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Breckenridge", exact: true })).toBeVisible();
+    release();
+    await expect(thumb).toHaveCSS("opacity", "1");
+    await expect(page.getByText("2 cams", { exact: true })).toHaveCount(0);
+  } finally {
+    release();
+  }
+});
+
 test("Browse switches to a working still when the first thumbnail fails silently", async ({ page }) => {
   await blockThumbnailEvents(page);
   await page.route("https://example.invalid/breck-main.jpg", (route) => route.fulfill({
@@ -32,6 +54,7 @@ test("Browse switches to a working still when the first thumbnail fails silently
   await card.scrollIntoViewIfNeeded();
   await expect(card.locator("img")).toHaveAttribute("src", "https://example.invalid/breck-main.jpg");
   await expect.poll(() => card.locator("img").evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await expect(card.locator("img")).toHaveCSS("opacity", "1");
   await expect(card.getByText(/Loading preview/i)).toHaveCount(0);
 });
 
@@ -48,6 +71,7 @@ test("a stalled visible preview leaves the camera controls usable", async ({ pag
     await expect(card).toHaveCount(1);
     await card.scrollIntoViewIfNeeded();
     await expect(card.getByText(/Loading preview/i)).toBeVisible();
+    await expect(card.locator("img")).toHaveCSS("opacity", "0");
     await expect(card.getByText("Preview unavailable · Open cameras")).toBeVisible();
     await expect(card.getByRole("button", { name: "Live look", exact: true })).toBeEnabled();
   } finally {

@@ -192,7 +192,7 @@ function ResortColumnHeader({
   onRemove: () => void;
 }) {
   const candidates = useMemo(() => cameraPreviews(camsOf(resort)), [resort]);
-  const { preview: thumb, attachImg } = useCameraPreview(candidates);
+  const { preview: thumb, loading, attachImg } = useCameraPreview(candidates);
   const activeCamCount = camsOf(resort).filter((c) => c.is_active).length;
 
   return (
@@ -206,7 +206,15 @@ function ResortColumnHeader({
         the placeholder and the loaded image occupy identical space.
       */}
       <div className="relative w-full aspect-video shrink-0 min-h-0 rounded-[14px] overflow-hidden bg-cream border-[1.5px] border-ink shadow-stamp-sm">
-        {thumb ? (
+        {(!thumb || loading) && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-bark" aria-hidden={loading || undefined}>
+            <Camera size={18} />
+            <span className="font-mono text-[10.5px] uppercase tracking-[0.12em]">
+              {activeCamCount} cam{activeCamCount !== 1 ? "s" : ""}
+            </span>
+          </div>
+        )}
+        {thumb && (
           <Link href={`/resorts/${resort.slug}`} tabIndex={-1} className="absolute inset-0 block">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -218,19 +226,12 @@ function ResortColumnHeader({
               width={320}
               height={180}
               decoding="async"
-              className="absolute inset-0 w-full h-full object-contain"
+              className={`absolute inset-0 w-full h-full bg-cream object-contain ${loading ? "pc-preview-pending" : ""}`}
             />
             <div className="absolute inset-0 bg-ink/30 flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity">
               <Camera size={20} className="text-cream-50" />
             </div>
           </Link>
-        ) : (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-bark">
-            <Camera size={18} />
-            <span className="font-mono text-[10.5px] uppercase tracking-[0.12em]">
-              {activeCamCount} cam{activeCamCount !== 1 ? "s" : ""}
-            </span>
-          </div>
         )}
       </div>
 
