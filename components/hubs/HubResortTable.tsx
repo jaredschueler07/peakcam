@@ -28,6 +28,9 @@ interface Props {
 }
 
 const num = "font-mono text-[13px] font-bold tabular-nums";
+// The same three tracks align the mobile header and every first line. The
+// second line holds the camera link and rating, in the same DOM reading order.
+const compactRow = "max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_4.75rem_3rem] max-sm:items-start max-sm:gap-y-1 max-sm:px-3 max-sm:py-3 max-sm:[&>*]:p-0";
 
 function Inches({
   value,
@@ -55,7 +58,7 @@ function Inches({
     <span className={`${num} ${strong && value > 0 ? "text-ink" : "text-bark-dk"}`}>
       {formatted ?? `${value}″`}
       {label && (
-        <span title={title} className="ml-1 font-mono text-[10px] font-normal uppercase tracking-[0.06em] text-bark">
+        <span title={title} className="max-sm:block sm:ml-1 font-mono text-[10px] font-normal uppercase tracking-[0.06em] text-bark">
           {label}
           {srNote && <span className="sr-only">{srNote}</span>}
         </span>
@@ -91,17 +94,28 @@ function PlaceCell({ resort, placeColumn, linkedRegionSlugs }: Pick<Props, "plac
 function VerdictCell({ resort, score, basis, offSeason }: { resort: ResortWithData; score?: HeadlineScoreInput; basis: HeadlineKind; offSeason: boolean }) {
   const rating = hubDisplayRating(resort.cond_rating, visibleBaseDepth(resort.snow_report));
   const headline = offSeason ? null : headlineRating({ cond_rating: rating }, score);
-  if (offSeason || basis === "conditions") return <HubRatingPill rating={rating} offSeason={offSeason} />;
+  // On phones the first-line headings stay over the snow columns. Name
+  // the second-line badge in place without relabelling a fallback as a score.
+  const caption = (
+    <span aria-hidden="true" className="mb-0.5 block font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-bark sm:hidden">
+      {headlineCaption(basis)}
+    </span>
+  );
+  if (offSeason || basis === "conditions") return <>{caption}<HubRatingPill rating={rating} offSeason={offSeason} /></>;
+  if (headline?.kind === "conditions") {
+    return <span className="text-xs text-bark-dk sm:whitespace-nowrap">{conditionsText(headline.rating)}</span>;
+  }
   if (!headline) {
     return (
-      <span aria-label="No Snow Score yet" className="font-mono text-[13px] text-bark">
-        —
-      </span>
+      <>
+        {caption}
+        <span aria-label="No Snow Score yet" className="font-mono text-[13px] text-bark">—</span>
+      </>
     );
   }
-  if (headline.kind === "conditions") return <span className="whitespace-nowrap text-xs text-bark-dk">{conditionsText(headline.rating)}</span>;
   return (
     <>
+      {caption}
       <HeadlineChip headline={headline} conditionsRating={rating} />
       {headline.status && <span className="mt-1 block text-xs text-bark">{headlineStatusText(headline.status)}</span>}
     </>
@@ -120,42 +134,44 @@ export function HubResortTable({ resorts, placeColumn, linkedRegionSlugs, now, l
   const basis: HeadlineKind = resorts.some((r) => !isOffSeason(r.lat, now) && headlineRating(r, scores[r.id])?.kind === "score") ? "score" : "conditions";
   return (
     <>
-    <div className="overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp">
-      <table className="w-full min-w-[34rem] text-left text-sm">
-        <thead>
-          <tr className="border-b border-ink/15">
-            <th scope="col" className="pc-eyebrow px-4 py-3">
+    {/* Keep absolutely positioned screen reader notes inside the scrollable table. */}
+    <div role="region" aria-label="Resort conditions and cameras" tabIndex={0} className="relative overflow-x-auto rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp">
+      {/* Preserve table semantics in browsers that drop them for CSS grids. */}
+      <table role="table" className="w-full text-left text-sm max-sm:block sm:min-w-[34rem]">
+        <thead role="rowgroup" className="max-sm:block">
+          <tr role="row" className={`${compactRow} border-b border-ink/15`}>
+            <th role="columnheader" scope="col" className="pc-eyebrow px-4 py-3">
               Resort
             </th>
-            <th scope="col" className="pc-eyebrow hidden px-3 py-3 md:table-cell">
+            <th role="columnheader" scope="col" className="pc-eyebrow hidden px-3 py-3 md:table-cell">
               {placeColumn === "state" ? "State" : "Region"}
             </th>
-            <th scope="col" className="pc-eyebrow px-3 py-3 text-right">
+            <th role="columnheader" scope="col" className="pc-eyebrow px-3 py-3 text-right">
               Base
             </th>
-            <th scope="col" className="pc-eyebrow px-3 py-3 text-right">
+            <th role="columnheader" scope="col" className="pc-eyebrow px-3 py-3 text-right">
               24h
             </th>
-            <th scope="col" className="pc-eyebrow hidden px-3 py-3 text-right sm:table-cell">
+            <th role="columnheader" scope="col" className="pc-eyebrow hidden px-3 py-3 text-right sm:table-cell">
               Lifts
             </th>
-            <th scope="col" className="pc-eyebrow px-3 py-3 text-right">
+            <th role="columnheader" scope="col" className="pc-eyebrow max-sm:sr-only px-3 py-3 text-right">
               Cams
             </th>
-            <th scope="col" className="pc-eyebrow px-4 py-3 text-right">
+            <th role="columnheader" scope="col" className="pc-eyebrow max-sm:sr-only px-4 py-3 text-right">
               {headlineCaption(basis)}
             </th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-ink/10">
+        <tbody role="rowgroup" className="divide-y divide-ink/10 max-sm:block">
           {resorts.map((resort) => {
             const snow = resort.snow_report;
             const base = resortDepthDisplay(snow, now);
             const cams = resort.cams.filter((cam) => cam.is_active).length;
             const resortLifts = lifts[resort.id];
             return (
-              <tr key={resort.id}>
-                <td className="px-4 py-3">
+              <tr key={resort.id} role="row" className={compactRow}>
+                <td role="cell" className="px-4 py-3 max-sm:[overflow-wrap:anywhere]">
                   <Link href={`/resorts/${resort.slug}`} className="font-bold text-ink underline-offset-2 hover:underline">
                     {resort.name}
                   </Link>
@@ -172,10 +188,10 @@ export function HubResortTable({ resorts, placeColumn, linkedRegionSlugs, now, l
                     {placeColumn === "state" ? stateLabel(resort.state) : resort.region}
                   </span>
                 </td>
-                <td className="hidden px-3 py-3 md:table-cell">
+                <td role="cell" className="hidden px-3 py-3 md:table-cell">
                   <PlaceCell resort={resort} placeColumn={placeColumn} linkedRegionSlugs={linkedRegionSlugs} />
                 </td>
-                <td className="whitespace-nowrap px-3 py-3 text-right">
+                <td role="cell" className="whitespace-nowrap px-3 py-3 text-right">
                   <Inches
                     value={base.value}
                     formatted={base.formatted}
@@ -185,31 +201,33 @@ export function HubResortTable({ resorts, placeColumn, linkedRegionSlugs, now, l
                     srNote={base.srNote}
                   />
                 </td>
-                <td className="px-3 py-3 text-right">
+                <td role="cell" className="px-3 py-3 text-right">
                   <Inches value={snow?.new_snow_24h} strong />
                   {base.label === "Resort" && isModelEstimate(snow?.source) && snow?.new_snow_24h != null && (
-                    <>{" "}<ModelBadge short /></>
+                    <>{" "}<ModelBadge short className="max-sm:block" /></>
                   )}
                 </td>
-                <td className={`${num} hidden whitespace-nowrap px-3 py-3 text-right sm:table-cell ${hasOpenLifts(resortLifts) ? "text-ink" : "text-bark"}`}>
+                <td role="cell" className={`${num} hidden whitespace-nowrap px-3 py-3 text-right sm:table-cell ${hasOpenLifts(resortLifts) ? "text-ink" : "text-bark"}`}>
                   {liftsCellText(resortLifts) ?? "—"}
                 </td>
-                <td className="px-3 py-3 text-right">
+                <td role="cell" className="self-center px-3 py-3 sm:text-right">
                   {cams > 0 ? (
                     <Link
                       href={`/resorts/${resort.slug}#cameras`}
-                      className={`${num} whitespace-nowrap text-forest underline-offset-2 hover:underline`}
-                      aria-label={`${cams} ${cams === 1 ? "cam" : "cams"} at ${resort.name}`}
+                      className={`${num} whitespace-nowrap text-forest underline-offset-2 hover:underline max-sm:inline-block max-sm:min-h-11 max-sm:min-w-11 max-sm:py-3 max-sm:underline`}
                     >
                       {cams}
+                      <span className="sm:sr-only"> {cams === 1 ? "cam" : "cams"}</span>
+                      <span className="sr-only"> at {resort.name}</span>
                     </Link>
                   ) : (
                     <span aria-label="No cams" className={`${num} text-bark`}>
-                      —
+                      <span className="sm:hidden">No cams</span>
+                      <span className="hidden sm:inline">—</span>
                     </span>
                   )}
                 </td>
-                <td className="px-4 py-3 text-right">
+                <td role="cell" className="col-span-2 self-center px-4 py-3 text-right">
                   <VerdictCell resort={resort} score={scores[resort.id]} basis={basis} offSeason={isOffSeason(resort.lat, now)} />
                 </td>
               </tr>

@@ -23,7 +23,7 @@ export function HubIndexSection({ id, title, blurb, cards }: { id: string; title
         </h2>
         {blurb && <p className="text-sm text-bark">{blurb}</p>}
       </div>
-      <ul className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {cards.map(({ hub, count, cams }) => (
           <li key={hub.slug}>
             <Link
@@ -31,10 +31,10 @@ export function HubIndexSection({ id, title, blurb, cards }: { id: string; title
               className="group flex items-start justify-between gap-3 rounded-[18px] border-[1.5px] border-ink bg-cream-50 px-4 py-3 shadow-stamp-sm
                          transition-[transform,box-shadow] duration-100 hover:-translate-x-[1px] hover:-translate-y-[1px] hover:shadow-stamp"
             >
-              <span className="min-w-0">
-                <span className="block truncate font-display text-lg font-bold leading-tight text-ink group-hover:underline">{hub.label}</span>
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <span className="block font-display text-lg font-bold leading-tight text-ink group-hover:underline">{hub.label}</span>
                 {hub.kind === "region" && (
-                  <span className="mt-0.5 block truncate text-xs text-bark">{hub.stateCodes.map(stateLabel).join(" · ")}</span>
+                  <span className="mt-0.5 block text-xs text-bark">{hub.stateCodes.map(stateLabel).join(" · ")}</span>
                 )}
               </span>
               <span className="shrink-0 text-right font-mono text-xs font-bold text-bark">

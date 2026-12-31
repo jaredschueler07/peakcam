@@ -45,7 +45,7 @@ export function HubFeaturedCam({ cam, resortSlug, resortName, resortUrl }: Props
   };
 
   return (
-    <div className="relative aspect-video overflow-hidden rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp">
+    <div className="@container relative aspect-video w-full min-h-40 overflow-hidden rounded-[18px] border-[1.5px] border-ink bg-cream-50 shadow-stamp">
       {loaded ? (
         <>
           <CamEmbed cam={cam} resortSlug={resortSlug} variant="tile" resortUrl={resortUrl} surface={SURFACE} />
@@ -64,7 +64,7 @@ export function HubFeaturedCam({ cam, resortSlug, resortName, resortUrl }: Props
         <button
           type="button"
           onClick={handleLoad}
-          className="pc-grain group absolute inset-0 flex w-full flex-col items-center justify-center gap-3 bg-cream px-4 text-center overflow-hidden"
+          className="pc-grain group absolute inset-0 flex w-full flex-col items-center justify-center gap-2 overflow-hidden bg-cream px-3 text-center @min-[24rem]:gap-3"
         >
           {showPoster && (
             <>
@@ -85,14 +85,14 @@ export function HubFeaturedCam({ cam, resortSlug, resortName, resortUrl }: Props
               />
             </>
           )}
-          <span className="relative z-10 inline-flex items-center justify-center rounded-full border-[1.5px] border-ink bg-cream-50 p-3 shadow-stamp-sm">
+          <span className="relative z-10 hidden items-center justify-center rounded-full border-[1.5px] border-ink bg-cream-50 p-3 shadow-stamp-sm @min-[24rem]:inline-flex">
             <Camera className="text-ink" size={28} strokeWidth={2} aria-hidden />
           </span>
-          <span className="relative z-10 min-w-0">
-            <span className={`block truncate font-display text-xl font-black leading-tight ${showPoster ? "text-cream-50 drop-shadow-sm" : "text-ink"}`}>
+          <span className="relative z-10 w-full [overflow-wrap:anywhere]">
+            <span className={`line-clamp-2 font-display text-lg font-black leading-tight @min-[24rem]:text-xl ${showPoster ? "text-cream-50 drop-shadow-sm" : "text-ink"}`}>
               {resortName}
             </span>
-            <span className={`mt-0.5 block truncate text-sm ${showPoster ? "text-cream-50/90" : "text-bark"}`}>
+            <span className={`mt-0.5 line-clamp-2 text-sm ${showPoster ? "text-cream-50" : "text-bark"}`}>
               {name}
               {elevation ? ` · ${elevation}` : ""}
             </span>

@@ -105,9 +105,10 @@ test("the hub table's rating column is headed Conditions", () => {
   );
   const headers = [...html.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/g)].map((m) => visibleText(m[1]));
   assert.deepEqual(headers, ["Resort", "Region", "Base", "24h", "Lifts", "Cams", "Conditions"]);
-  // The cell under it is the bare word.
+  // On small screens the second line repeats the heading above the bare chip.
   const lastCell = [...html.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].at(-1)![1];
-  assert.equal(visibleText(lastCell), "Fair");
+  assert.match(lastCell, /<span aria-hidden="true" class="[^"]*sm:hidden">Conditions<\/span>/);
+  assert.equal(visibleText(lastCell), "Conditions Fair");
 });
 
 test("the hub summary's best-rating stat is labelled Best conditions", () => {

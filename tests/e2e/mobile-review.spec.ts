@@ -33,6 +33,59 @@ test.describe("mobile layout and navigation", () => {
     await expect(page.locator("#cameras h2")).toBeInViewport();
   });
 
+  test("webcam directory shows complete place names and counts on small screens", async ({ page }) => {
+    await page.goto("/ski-cams");
+    const cards = page.locator("main section[aria-labelledby^='hubs-'] li a");
+    await expect(cards.filter({ hasText: "Newfoundland and Labrador" })).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    // The body clips horizontal overflow, so scrollWidth alone can look fine.
+    const clipped = await cards.evaluateAll(links => links.filter(link => {
+      const card = link.getBoundingClientRect();
+      const section = link.closest("section")!.getBoundingClientRect();
+      return card.left < section.left - 1 || card.right > section.right + 1 ||
+        Array.from(link.querySelectorAll("span")).some(span => span.scrollWidth > span.clientWidth + 1);
+    }).map(link => link.textContent));
+    expect(clipped).toEqual([]);
+  });
+
+  for (const width of [320, 768]) {
+    test(`regional webcam cards and the resort table fit at ${width}px`, async ({ page, browserName }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/ski-cams/british-columbia");
+      const cams = page.getByRole("region", { name: "Featured cams" });
+      const actions = cams.getByText(/^Load (live )?feed$/);
+      await expect(actions.first()).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      expect(await actions.evaluateAll(labels => labels.every(label => {
+        const button = label.closest("button")!;
+        return button.scrollHeight <= button.clientHeight + 1 && button.scrollWidth <= button.clientWidth + 1;
+      }))).toBe(true);
+      expect(await cams.locator("li p").evaluateAll(captions => captions.every(caption =>
+        Array.from(caption.children).every(el => el.scrollWidth <= el.clientWidth + 1)
+      ))).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      const table = page.getByRole("region", { name: "Resort conditions and cameras", exact: true });
+      await table.focus();
+      await expect(table).toBeFocused();
+      await expect(table.getByRole("columnheader", { name: "24h" })).toBeVisible();
+      const row = table.getByRole("row").filter({ has: page.getByRole("link", { name: /cams? at / }) }).first();
+      const camLink = row.getByRole("link", { name: /^\d+ cams? at .+/ });
+      await expect(camLink).toBeVisible();
+      if (width === 320) expect((await camLink.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect(await table.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await row.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+      const links = row.getByRole("link");
+      await links.first().focus();
+      // WebKit includes links in keyboard navigation with Option-Tab. The
+      // optional region link sits between the resort and its cameras.
+      for (let i = 1; i < await links.count(); i++) {
+        await page.keyboard.press(browserName === "webkit" ? "Alt+Tab" : "Tab");
+      }
+      await expect(camLink).toBeFocused();
+      await expect(camLink).toBeInViewport({ ratio: 1 });
+    });
+  }
+
   test("comparison shows two complete value columns", async ({ page }) => {
     await page.goto("/compare?resorts=vail,breckenridge");
     const comparison = page.getByRole("region", { name: "Mobile resort comparison" });

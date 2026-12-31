@@ -83,7 +83,7 @@ function text(html: string): string {
 /** The table: its last header, and each row's resort name with its last cell's markup. */
 function table(html: string): { header: string; cells: { name: string; html: string; text: string }[] } {
   const body = html.match(/<table[\s\S]*?<\/table>/)![0];
-  const rows = [...body.match(/<tbody[\s\S]*<\/tbody>/)![0].matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map((m) => m[1]);
+  const rows = [...body.match(/<tbody[\s\S]*<\/tbody>/)![0].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => m[1]);
   return {
     header: text([...body.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/g)].at(-1)![1]),
     cells: rows.map((row) => {
@@ -155,9 +155,10 @@ test("the table's last column is the Snow Score, deepest base first as before", 
   assert.deepEqual(
     cells.map((cell) => [cell.name, cell.text]),
     [
-      ["Alta", "72 GOOD"],
-      ["Snowbird", "81 GREAT"],
-      ["Brighton", "62 GOOD"],
+      // The mobile row repeats its header alongside the chip.
+      ["Alta", "Snow Score 72 GOOD"],
+      ["Snowbird", "Snow Score 81 GREAT"],
+      ["Brighton", "Snow Score 62 GOOD"],
       // No usable score: the fallback says which rating it is, and is not a chip.
       ["Brian Head", "Conditions: Fair"],
     ],
@@ -189,7 +190,7 @@ test("the About text counts the Snow Score's words, not the conditions rating's"
 test("a score that counted a mountain that is not open says so in the table and the tile", async (t) => {
   const scores = scoreIndex({ alta: [72, "good"], snowbird: [81, "great", { status: { value: "PRE_SEASON", source: "profile" } }] });
   const html = await page(t, "utah", UTAH, async () => scores);
-  assert.equal(table(html).cells[1].text, "81 GREAT Pre-season");
+  assert.equal(table(html).cells[1].text, "Snow Score 81 GREAT Pre-season");
   // The tile is the table's highest number, with the same note beside it.
   assert.equal(tile(html).text, "81 GREAT Pre-season Snowbird");
 });
@@ -198,10 +199,10 @@ test("a row with no base depth shows its score, and no conditions rating when it
   const resorts = [resort("alta", "Alta", 40), resort("snowbird", "Snowbird", null), resort("brighton", "Brighton", null)];
   const { cells } = table(await page(t, "utah", resorts, async () => scoreIndex({ alta: [72, "good"], snowbird: [58, "good"] })));
   const byName = Object.fromEntries(cells.map((cell) => [cell.name, cell]));
-  assert.equal(byName.Snowbird.text, "58 GOOD");
+  assert.equal(byName.Snowbird.text, "Snow Score 58 GOOD");
   // The engine rates a missing depth "poor"; lib/hub-lifts.ts hubDisplayRating keeps that off the table, tooltip included.
   assert.doesNotMatch(byName.Snowbird.html, /Conditions rating from today/);
-  assert.equal(byName.Brighton.text, "—");
+  assert.equal(byName.Brighton.text, "Snow Score —");
   assert.match(byName.Brighton.html, /aria-label="No Snow Score yet"/);
   // The tile above the table follows the same rule when that resort has the top score.
   const top = tile(await page(t, "utah", resorts, async () => scoreIndex({ alta: [55, "good"], snowbird: [58, "good"] })));
@@ -224,7 +225,7 @@ test("with no scores the hub shows the conditions rating under its own name, eve
     const html = await page(t, "utah", resorts, scores);
     const { header, cells } = table(html);
     assert.equal(header, "Conditions");
-    assert.deepEqual(cells.map((cell) => cell.text), ["Fair", "Great"]);
+    assert.deepEqual(cells.map((cell) => cell.text), ["Conditions Fair", "Conditions Great"]);
     assert.deepEqual([tile(html).label, tile(html).text], ["Best conditions", "Great"]);
     assert.deepEqual(featured(html).slugs, ["snowbird", "alta"]);
     assert.match(featured(html).text, /best-rated resorts that have one/);
@@ -242,7 +243,7 @@ test("an off-season hub shows no verdict, whatever its resorts score", async (t)
   const html = await page(t, "chile", resorts, async () => scoreIndex({ "la-parva": [12, "poor"], portillo: [37, "fair"] }));
   const { header, cells } = table(html);
   assert.equal(header, "Conditions");
-  assert.deepEqual(cells.map((cell) => cell.text), ["Off-season", "Off-season"]);
+  assert.deepEqual(cells.map((cell) => cell.text), ["Conditions Off-season", "Conditions Off-season"]);
   assert.deepEqual([tile(html).label, tile(html).text], ["Best conditions", "Off-season"]);
   // The closed resort with the higher score does not jump the curated order.
   assert.deepEqual(featured(html).slugs, ["la-parva", "portillo"]);

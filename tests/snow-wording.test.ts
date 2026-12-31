@@ -196,7 +196,7 @@ test("the hub table marks a model row beside the resort name", () => {
       now: new Date(2026, 11, 9, 12),
     }),
   );
-  const firstCells = [...html.matchAll(/<tr><td\b[^>]*>([\s\S]*?)<\/td>/g)].map((m) => visibleText(m[1]));
+  const firstCells = [...html.matchAll(/<tr\b[^>]*><td\b[^>]*>([\s\S]*?)<\/td>/g)].map((m) => visibleText(m[1]));
   assert.deepEqual(firstCells, ["Alta Mountains", `Shames Mountain ${MARK} Mountains`]);
 });
 
