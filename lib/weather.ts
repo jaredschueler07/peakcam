@@ -418,6 +418,7 @@ export function bucketIntoPeriods(hourly: HourlyWeather[]): ForecastPeriod[] {
       day,
       date,
       period,
+      hoursCovered: new Set(items.map(it => it.time.trim().slice(0, 13))).size,
       condition: dominantCondition,
       highTemp: Math.max(...items.map((it) => it.temperature)),
       lowTemp: Math.min(...items.map((it) => it.temperature)),
@@ -452,12 +453,18 @@ export function applyBlendToPeriods(periods: ForecastPeriod[], blendByDate: Snow
     if (!byDate.has(p.date)) byDate.set(p.date, []);
     byDate.get(p.date)!.push(p);
   }
-  const scaled = new Map<ForecastPeriod, number>();
+  const scaled = new Map<ForecastPeriod, ForecastPeriod>();
   for (const [date, group] of byDate) {
     const target = blendByDate[date];
     if (target == null || !Number.isFinite(target)) continue;
     const keywordTotal = group.reduce((s, p) => s + p.snowInches, 0);
     const targetTenths = Math.round(target * 10);
+    // Keep the existing additive split for calculations. A partial day
+    // (often just tonight) or a day with no timing evidence cannot support
+    // attributing the full daily amount to the periods still visible.
+    const timed = keywordTotal > 0 && new Set(group.map(p => p.period)).size === 3 &&
+      group.every(p => p.hoursCovered === 6);
+    const dailySnowInches = !timed && targetTenths > 0 ? targetTenths / 10 : undefined;
     const exactTenths = group.map((p) => {
       const share = keywordTotal > 0 ? p.snowInches / keywordTotal : 1 / group.length;
       return targetTenths * share;
@@ -472,7 +479,7 @@ export function applyBlendToPeriods(periods: ForecastPeriod[], blendByDate: Snow
         tenths[order[k].idx] += 1;
       }
     }
-    group.forEach((p, idx) => scaled.set(p, tenths[idx] / 10));
+    group.forEach((p, idx) => scaled.set(p, { ...p, snowInches: tenths[idx] / 10, dailySnowInches }));
   }
-  return periods.map((p) => (scaled.has(p) ? { ...p, snowInches: scaled.get(p)! } : p));
+  return periods.map(p => scaled.get(p) ?? p);
 }

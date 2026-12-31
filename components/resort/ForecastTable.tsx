@@ -53,7 +53,7 @@ export function ForecastTable({ periods }: ForecastTableProps) {
   }
 
   // Max snow for scaling bars
-  const maxSnow = Math.max(1, ...periods.map((p) => p.snowInches));
+  const maxSnow = Math.max(1, ...periods.map((p) => p.dailySnowInches == null ? p.snowInches : 0));
 
   return (
     <div className="bg-cream-50 border-[1.5px] border-ink rounded-[18px] shadow-stamp overflow-hidden">
@@ -113,27 +113,32 @@ export function ForecastTable({ periods }: ForecastTableProps) {
                     <PeriodWind p={p} />
                   </td>
 
-                  {/* Snow bar */}
-                  <td className="px-3 py-2.5">
-                    {p.snowInches > 0 ? (
-                      <div className="flex items-center gap-2">
-                        <div className="flex-1 h-3 bg-cream-dk border-[1.5px] border-ink rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-alpen transition-all duration-300"
-                            style={{
-                              width: `${Math.min((p.snowInches / maxSnow) * 100, 100)}%`,
-                              opacity: snowBarOpacity(p.snowInches),
-                            }}
-                          />
+                  {p.dailySnowInches == null ? (
+                    <td className="px-3 py-2.5">
+                      {p.snowInches > 0 ? (
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-3 bg-cream-dk border-[1.5px] border-ink rounded-full overflow-hidden">
+                            <div
+                              className="h-full bg-alpen transition-all duration-300"
+                              style={{
+                                width: `${Math.min((p.snowInches / maxSnow) * 100, 100)}%`,
+                                opacity: snowBarOpacity(p.snowInches),
+                              }}
+                            />
+                          </div>
+                          <span className="font-mono font-bold text-alpen-dk text-[12px] min-w-8 text-right tabular-nums">
+                            {p.snowInches}″
+                          </span>
                         </div>
-                        <span className="font-mono font-bold text-alpen-dk text-[12px] min-w-8 text-right tabular-nums">
-                          {p.snowInches}″
-                        </span>
-                      </div>
-                    ) : (
-                      <span className="font-mono text-bark text-[11px]">&mdash;</span>
-                    )}
-                  </td>
+                      ) : (
+                        <span className="font-mono text-bark text-[11px]">&mdash;</span>
+                      )}
+                    </td>
+                  ) : pi === 0 && (
+                    <td rowSpan={dayGroup.periods.length} className="px-3 py-2.5 text-xs text-bark">
+                      <strong className="font-mono text-alpen-dk">{p.dailySnowInches}″</strong> full day
+                    </td>
+                  )}
 
                   {/* Short forecast */}
                   <td className="px-3 py-2.5 text-[13px] text-ink max-w-[220px] [overflow-wrap:anywhere]">
@@ -150,11 +155,16 @@ export function ForecastTable({ periods }: ForecastTableProps) {
       <div className="md:hidden divide-y divide-dashed divide-bark/40">
         {days.map((dayGroup, di) => (
           <div key={dayGroup.date ?? dayGroup.day} className={di > 0 ? "border-t-[1.5px] border-dashed border-bark" : ""}>
-            <div className="px-4 py-2 bg-cream border-b border-dashed border-bark/40">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 px-4 py-2 bg-cream border-b border-dashed border-bark/40">
               <span className="font-display font-black text-ink text-[15px]">
                 {dayGroup.day}
               </span>
-              {dayGroup.date && <time className="ml-2 text-sm text-bark" dateTime={dayGroup.date}>{forecastDate(dayGroup.date)}</time>}
+              {dayGroup.date && <time className="text-sm text-bark" dateTime={dayGroup.date}>{forecastDate(dayGroup.date)}</time>}
+              {dayGroup.periods[0].dailySnowInches != null && (
+                <span className="ml-auto text-xs text-bark">
+                  <strong className="font-mono text-alpen-dk">{dayGroup.periods[0].dailySnowInches}″</strong> full day
+                </span>
+              )}
             </div>
             {dayGroup.periods.map((p) => (
               <div
@@ -171,7 +181,7 @@ export function ForecastTable({ periods }: ForecastTableProps) {
                       <span className="sr-only">High </span>{Math.round(p.highTemp)}°F
                     </span>
                     <PeriodWind p={p} />
-                    {p.snowInches > 0 && (
+                    {p.dailySnowInches == null && p.snowInches > 0 && (
                       <span className="font-mono font-bold text-alpen-dk text-[12px] tabular-nums">
                         <span className="sr-only">Snow </span>{p.snowInches}″
                       </span>

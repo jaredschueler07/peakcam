@@ -722,7 +722,7 @@ export function ResortDetailPage({ resort, weather, forecastPeriods, forecastStr
             <ForecastTable periods={forecastPeriods} />
             <p className="text-bark text-xs mt-2">
               {forecastStrip
-                ? `Snow amounts use the PeakCam blend where available (Open-Meteo, CC BY 4.0). The hourly weather feed from ${isUS ? "the National Weather Service" : "Open-Meteo"} supplies the outlook, temperatures and wind.`
+                ? `Snow estimates use the PeakCam blend where available (Open-Meteo, CC BY 4.0). Full-day totals include earlier hours. Timing, temperatures and wind come from ${isUS ? "the National Weather Service" : "Open-Meteo"}.`
                 : isUS
                   ? "National Weather Service · Snow amounts are estimates from the forecast wording."
                   : "Weather data by Open-Meteo.com (CC BY 4.0)"}

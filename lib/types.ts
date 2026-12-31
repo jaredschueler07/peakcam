@@ -403,6 +403,10 @@ export interface ForecastPeriod {
   shortForecast: string;   // most representative
   /** YYYY-MM-DD on the resort's wall clock, so a daily blend can be applied to the day's periods. */
   date?: string;
+  /** Number of distinct local hours in this six-hour period. */
+  hoursCovered?: number;
+  /** Show once per day in place of period estimates when the timing is unknown. */
+  dailySnowInches?: number;
 }
 
 // ── Dashboard & Favorites ────────────────────────────────────
