@@ -111,8 +111,9 @@ export function PeakHero({ resortCount, freshness }: PeakHeroProps) {
             Where&rsquo;s it good?
           </h1>
 
+          {/* On narrow phones the dated report takes this space when present. */}
           <p
-            className="text-base md:text-lg text-bark font-medium mb-0 md:mb-12 max-w-xl mx-auto motion-safe:animate-hero-fade-3"
+            className={`${freshness?.segments.length ? "hidden sm:block" : ""} text-base md:text-lg text-bark font-medium mb-0 md:mb-12 max-w-xl mx-auto motion-safe:animate-hero-fade-3`}
           >
             Live webcams and real snow reports from the Rockies to the Andes.
             Pick a mountain before you leave.

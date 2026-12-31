@@ -249,7 +249,7 @@ export function SnowCamCard({
           </div>
           <div className="text-right shrink-0">
             {snow && snow.new_snow_24h != null && snow.new_snow_24h > 0 && (
-              <div className="font-display font-black text-alpen text-lg leading-none tabular-nums">
+              <div className="font-display font-black text-alpen-dk text-lg leading-none tabular-nums">
                 {snow.new_snow_24h}″
               </div>
             )}

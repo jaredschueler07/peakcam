@@ -28,7 +28,7 @@ export function CamCaption({ cam }: { cam: Cam }) {
     <p className="text-bark text-xs mt-1.5 px-1">
       {label}
       {elevation && (
-        <span className={label ? "ml-1.5 text-bark/60" : "text-bark/60"}>
+        <span className={label ? "ml-1.5 text-bark" : "text-bark"}>
           {label ? "· " : ""}
           {elevation}
         </span>
@@ -61,7 +61,8 @@ export function CamPlayer({
   const elevation = camElevationFt(cam.elevation);
   const [stillFailed, setStillFailed] = useState(false);
   const onStill = !stillFailed;
-  const { text: pillText, claimLive } = camPlayPrompt(camLive(cam), false);
+  const health = camLive(cam);
+  const { text: pillText, claimLive } = camPlayPrompt(health, stillFailed && health !== false);
   const titleClass = onStill ? "text-cream-50 drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]" : "text-ink";
   const subClass = onStill ? "text-cream-50/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.7)]" : "text-bark";
   const pillClass = onStill ? "border-cream-50/80 bg-ink/50 text-cream-50" : "border-forest text-forest";
@@ -129,8 +130,8 @@ export function CamPlayer({
             itemId={cam.id}
             itemType="cam"
             label={cam.name}
-            variant="ghost"
-            className="bg-cream-50/75 backdrop-blur-sm"
+            variant="outline"
+            className="h-11 w-11"
             source="cam_save"
             authHeading={`Save ${label}.`}
             authNote="A free account keeps your saved cameras and mountains on every device."
@@ -190,8 +191,8 @@ export function CamPlayer({
             itemId={cam.id}
             itemType="cam"
             label={cam.name}
-            variant="ghost"
-            className="bg-cream-50/75 backdrop-blur-sm"
+            variant="outline"
+            className="h-11 w-11"
             source="cam_save"
             authHeading={`Save ${label}.`}
             authNote="A free account keeps your saved cameras and mountains on every device."
@@ -256,8 +257,8 @@ export function CamPlayer({
           itemId={cam.id}
           itemType="cam"
           label={cam.name}
-          variant="ghost"
-          className="bg-cream-50/75 backdrop-blur-sm"
+          variant="outline"
+          className="h-11 w-11"
           source="cam_save"
           authHeading={`Save ${label}.`}
           authNote="A free account keeps your saved cameras and mountains on every device."

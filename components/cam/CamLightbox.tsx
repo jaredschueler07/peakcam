@@ -22,6 +22,7 @@ export function CamLightbox({ cams, initialIndex, resortSlug, resortName, resort
   const [index, setIndex] = useState(() => Math.max(0, Math.min(initialIndex, cams.length - 1)));
   const dialogRef = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const detailsRef = useRef<HTMLAnchorElement>(null);
   const cam = cams[Math.min(index, cams.length - 1)];
   const prev = () => setIndex(i => (i - 1 + cams.length) % cams.length);
   const next = () => setIndex(i => (i + 1) % cams.length);
@@ -51,6 +52,16 @@ export function CamLightbox({ cams, initialIndex, resortSlug, resortName, resort
       onCancel={event => { event.preventDefault(); onClose(); }}
       onClick={event => { if (event.target === event.currentTarget) onClose(); }}
       onKeyDown={event => {
+        // A native modal makes the page inert, but a backward tab from the
+        // first control can still land in the browser chrome.
+        if (event.key === "Tab" && !event.altKey && !event.ctrlKey && !event.metaKey) {
+          const boundary = event.shiftKey ? closeRef.current : detailsRef.current;
+          const target = event.shiftKey ? detailsRef.current : closeRef.current;
+          if (event.target === boundary && target) {
+            event.preventDefault();
+            target.focus();
+          }
+        }
         if (event.key === "ArrowLeft") { event.preventDefault(); prev(); }
         if (event.key === "ArrowRight") { event.preventDefault(); next(); }
       }}
@@ -79,7 +90,7 @@ export function CamLightbox({ cams, initialIndex, resortSlug, resortName, resort
           <button type="button" onClick={next} disabled={cams.length < 2} aria-label="Next cam" className="grid h-11 w-11 place-items-center rounded-full border border-ink/30 disabled:opacity-30 focus-visible:ring-2 focus-visible:ring-alpen"><ChevronRight size={19} aria-hidden /></button>
         </div>
         {cameraUrl && !externalOnly && <a href={cameraUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-1 text-xs font-bold underline underline-offset-4">Open original <ExternalLink size={12} aria-hidden /></a>}
-        <Link href={`/resorts/${resortSlug}`} className="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-alpen-dk underline underline-offset-4">Resort details <ExternalLink size={13} aria-hidden /></Link>
+        <Link ref={detailsRef} href={`/resorts/${resortSlug}`} className="inline-flex min-h-11 items-center gap-1 text-sm font-bold text-alpen-dk underline underline-offset-4">Resort details <ExternalLink size={13} aria-hidden /></Link>
         <p className="w-full font-mono text-[10px] text-bark">{cam.embed_type === "image" ? "Camera still · Capture time is provided by the camera operator when available." : "Feed provided by the camera operator. Availability may change."}</p>
       </div>
     </dialog>, document.body,

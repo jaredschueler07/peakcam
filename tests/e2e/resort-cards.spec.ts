@@ -44,10 +44,12 @@ test("camera quick view loads on demand, switches one feed, and restores focus a
   await dialog.getByRole("button", { name: "Next cam" }).click();
   await expect(dialog.locator("iframe")).toHaveCount(1);
   await expect(dialog.locator("iframe")).not.toHaveAttribute("src", firstSource!);
-  // Native modal makes the resort grid inert and keeps tab navigation inside.
+  // Tab across both ends of the modal, including browsers with focusable chrome.
   await dialog.getByRole("button", { name: "Close camera preview" }).focus();
   await page.keyboard.press("Shift+Tab");
-  expect(await page.evaluate(() => Boolean(document.activeElement?.closest("dialog")))).toBe(true);
+  await expect(dialog.getByRole("link", { name: "Resort details" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(dialog.getByRole("button", { name: "Close camera preview" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(page.locator("iframe")).toHaveCount(0);
@@ -57,8 +59,9 @@ test("camera quick view loads on demand, switches one feed, and restores focus a
 });
 
 test("failed provider thumbnails preserve the camera count and quick-view action", async ({ page }) => {
-  await page.route("https://player.brownrice.com/snapshot/**", route => route.abort());
-  await page.goto("/");
+  await page.route("https://player.brownrice.com/snapshot/**", route => route.fulfill({ status: 404, body: "" }));
+  // Keep the failed lazy images in view as the full catalog hydrates.
+  await page.goto("/?q=Vail");
   const card = page.locator('[data-resort-slug="vail"]');
   await card.scrollIntoViewIfNeeded();
   await expect(card.getByText("Preview unavailable · Open cameras")).toBeVisible();
@@ -92,10 +95,12 @@ for (const width of [390, 320]) {
   });
 }
 
-test("a webcam still that 404s keeps its tile and stops calling it live", async ({ page }) => {
+test("a failed local placeholder keeps its tile and does not fetch external images before a tap", async ({ page }) => {
   // Fulfilled at once, so the error fires before React hydrates the
   // server-rendered <img>: the case an onError handler alone never sees.
-  await page.route("**/player/snapshot.php**", route => route.fulfill({ status: 404, contentType: "text/html", body: "" }));
+  const snapshots: string[] = [];
+  await page.route("**/player/snapshot.php**", route => { snapshots.push(route.request().url()); return route.abort(); });
+  await page.route("**/images/cam-placeholder.jpg", route => route.fulfill({ status: 404, contentType: "text/html", body: "" }));
   await page.goto("/resorts/ski-portillo/webcams");
   const summary = await page.getByTestId("webcams-summary").textContent();
   const listed = Number(summary?.match(/^(\d+) webcams? at/)?.[1]);
@@ -104,9 +109,7 @@ test("a webcam still that 404s keeps its tile and stops calling it live", async 
   await expect(tiles).toHaveCount(listed);
   await expect(tiles.first().getByText("Preview unavailable · Tap to try")).toBeVisible();
   await expect(tiles.first().getByText(/Tap to load live cam/)).toHaveCount(0);
-  // No broken image is left under the tile's text, and no tile was dropped.
-  await expect
-    .poll(() => tiles.locator('img[src*="snapshot.php"]').evaluateAll(imgs => imgs.filter(img => (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth === 0).length))
-    .toBe(0);
+  await expect(tiles.first().locator('img[src*="cam-placeholder"]')).toHaveCount(0);
+  expect(snapshots).toEqual([]);
   await expect(tiles).toHaveCount(listed);
 });
