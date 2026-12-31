@@ -291,7 +291,11 @@ export function serializeSeason(resort: ResortWithData, options: SerializeOption
     operatingStatus: state.operatingStatus,
     statusBasis: state.basis,
     openedOn: state.openedOn,
+    // Migration 046: an open-by day (first day unknown) is never served as the opening day.
+    ...(state.openedBy ? { openedBy: state.openedBy } : {}),
     projectionPassed: state.projectionPassed,
+    // Only present once migration 046 can say so; absent (not false) before it, like the other late fields.
+    ...(state.openingUnverified ? { openingUnverified: true } : {}),
     openDate,
     openDateKind,
     closingDate: row?.closing_date ?? null,
