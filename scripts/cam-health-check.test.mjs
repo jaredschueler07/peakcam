@@ -29,6 +29,15 @@ import {
   BROWNRICE_INVALID_NAME,
   createBigWhiteLoader,
   checkCamOnce,
+  youtubeStreamEnd,
+  PUBLISHED_STREAM_HOURS,
+  OPEN_GRACE_MINUTES,
+  END_TOLERANCE_MINUTES,
+  camstreamerEmbedId,
+  publishedHoursFor,
+  zonedParts,
+  zonedWallTimeToUtc,
+  isKnownOffHoursEnd,
 } from "./cam-health-check.mjs";
 import { BIG_WHITE_PAGE } from "../lib/big-white.mjs";
 // tsx hands a .ts module to an .mjs importer through CJS interop, so the named
@@ -1001,4 +1010,230 @@ test("big-white: reads at most 16 image bytes across split chunks, cancels promp
   assert.strictEqual(errRes.retryable, undefined);
   assert.strictEqual(errPulls, 0);
   assert.strictEqual(errCancelled, true);
+});
+
+// ─── Published stream hours (Sunrise Park, 2026-12-15) ──────────────────
+// Watch-page slices read 2026-12-15 from the Sunrise Park channel, trimmed to
+// the fields the parsers read (ids in the comments). The official page says
+// both cams stream 6:30 am to 6:30 pm; Arizona keeps no daylight saving time.
+
+const SUNRISE = {
+  // q2KtNxxgEuc — "Sunrise Base Live", 2026-12-14, a full day ending at the 18:30 close
+  baseEndedAtClose: 'var ytInitialPlayerResponse = {"playabilityStatus":{"status":"OK","playableInEmbed":true},"videoDetails":{"videoId":"q2KtNxxgEuc","isLiveContent":true},"microformat":{"playerMicroformatRenderer":{"liveBroadcastDetails":{"isLiveNow":false,"startTimestamp":"2026-12-14T13:30:14+00:00","endTimestamp":"2026-12-15T01:30:09+00:00"}}}};',
+  // wByG5PuDX1Y — "Sunrise Base Live", 2026-12-15, broadcasting (endTimestamp is the schedule)
+  baseLive: 'var ytInitialPlayerResponse = {"playabilityStatus":{"status":"OK","playableInEmbed":true},"videoDetails":{"videoId":"wByG5PuDX1Y","isLiveContent":true,"isLive":true},"microformat":{"playerMicroformatRenderer":{"liveBroadcastDetails":{"isLiveNow":true,"startTimestamp":"2026-12-15T13:30:15+00:00","endTimestamp":"2026-12-16T01:30:00+00:00"}}}};',
+  // PS8GeFbGbaM — "Sunrise Peak Live", 2026-12-09, stopped mid-morning; no peak stream since
+  peakEndedEarly: 'var ytInitialPlayerResponse = {"playabilityStatus":{"status":"OK","playableInEmbed":true},"videoDetails":{"videoId":"PS8GeFbGbaM","isLiveContent":true},"microformat":{"playerMicroformatRenderer":{"liveBroadcastDetails":{"isLiveNow":false,"startTimestamp":"2026-12-09T13:30:16+00:00","endTimestamp":"2026-12-09T17:18:55+00:00"}}}};',
+};
+const BASE_EMBED = "https://camstreamer.com/embed/yPpbEyLAB0qTEviDanrvK7qV2jmPqxfh8DtYYF6K";
+const PEAK_EMBED = "https://camstreamer.com/embed/R71P21FF2bgBuDND103MQxOHShh6dAEZtC5hDAWA";
+const SUNRISE_LAT = 33.9734;
+
+// What checkCamOnce returns for a camstreamer embed whose served stream is dead.
+const endedCheck = (streamEndedAt, youtubeReason = YOUTUBE_ENDED) => ({
+  ok: false,
+  status: 200,
+  error: `camstreamer → ${youtubeReason} (x)`,
+  retryable: false,
+  youtubeDead: true,
+  youtubeProbed: true,
+  youtubeReason,
+  streamEndedAt,
+});
+const at = (iso) => new Date(iso);
+const counts = (check, embed, iso) => countsTowardDisable(check, SUNRISE_LAT, at(iso), publishedHoursFor(embed));
+
+test("youtubeStreamEnd: the end of a finished stream; null while broadcasting or when absent", () => {
+  assert.strictEqual(youtubeStreamEnd(SUNRISE.baseEndedAtClose), "2026-12-15T01:30:09+00:00");
+  assert.strictEqual(youtubeStreamEnd(SUNRISE.peakEndedEarly), "2026-12-09T17:18:55+00:00");
+  assert.strictEqual(youtubeStreamEnd(SUNRISE.baseLive), null, "a live stream's endTimestamp is only its schedule");
+  assert.strictEqual(youtubeStreamEnd(YT.removed), null);
+  assert.strictEqual(youtubeStreamEnd(YT.recording), "2026-10-20T23:01:00+00:00");
+  for (const bad of [undefined, null, "", "<html>"]) assert.strictEqual(youtubeStreamEnd(bad), null);
+});
+
+test("youtubeLiveness verdicts on the Sunrise pages are unchanged: ended is dead, broadcasting is live", () => {
+  assert.deepStrictEqual(youtubeLiveness(SUNRISE.baseEndedAtClose), { verdict: "dead", reason: YOUTUBE_ENDED });
+  assert.deepStrictEqual(youtubeLiveness(SUNRISE.peakEndedEarly), { verdict: "dead", reason: YOUTUBE_ENDED });
+  assert.deepStrictEqual(youtubeLiveness(SUNRISE.baseLive), { verdict: "live", reason: null });
+});
+
+test("publishedHoursFor: only the two Sunrise camstreamer embeds have published hours", () => {
+  assert.strictEqual(camstreamerEmbedId(BASE_EMBED), "yPpbEyLAB0qTEviDanrvK7qV2jmPqxfh8DtYYF6K");
+  assert.strictEqual(publishedHoursFor(BASE_EMBED).label, "Sunrise Park — Sunrise Base Live");
+  assert.strictEqual(publishedHoursFor(PEAK_EMBED).label, "Sunrise Park — Sunrise Peak Live");
+  assert.strictEqual(publishedHoursFor(BASE_EMBED.replace("://", "://www.")).camstreamerId, publishedHoursFor(BASE_EMBED).camstreamerId);
+  for (const url of [
+    "https://www.youtube.com/embed/VX29Awryg30", // retired Sunrise rows: not covered
+    "https://www.youtube.com/embed/mCbHN6zvhpk",
+    "https://camstreamer.com/embed/someOtherCam",
+    "https://camstreamer.com/live/stream/12345",
+    "https://example.com/embed/yPpbEyLAB0qTEviDanrvK7qV2jmPqxfh8DtYYF6K",
+    null,
+    "not a url",
+  ]) {
+    assert.strictEqual(publishedHoursFor(url), null, String(url));
+  }
+  for (const h of PUBLISHED_STREAM_HOURS) {
+    assert.ok(Object.isFrozen(h) && Object.isFrozen(h.months));
+    assert.match(h.open, /^\d{2}:\d{2}$/);
+    assert.match(h.close, /^\d{2}:\d{2}$/);
+    assert.ok(new Intl.DateTimeFormat("en-US", { timeZone: h.timeZone }));
+  }
+});
+
+test("time zones: Arizona stays at UTC-7 all year while Central moves, so the 06:00 Central run is 05:00 or 04:00 in Arizona", () => {
+  // Winter: 06:00 CST = 12:00Z = 05:00 MST.
+  assert.strictEqual(zonedParts(at("2026-12-15T12:00:00Z"), "America/Chicago").minutes, 6 * 60);
+  assert.strictEqual(zonedParts(at("2026-12-15T12:00:00Z"), "America/Phoenix").minutes, 5 * 60);
+  // Summer time: 06:00 CDT = 11:00Z = 04:00 MST.
+  assert.strictEqual(zonedParts(at("2027-04-05T11:00:00Z"), "America/Chicago").minutes, 6 * 60);
+  assert.strictEqual(zonedParts(at("2027-04-05T11:00:00Z"), "America/Phoenix").minutes, 4 * 60);
+  // 18:30 in Phoenix is 01:30Z the next day, in January and in July alike.
+  assert.strictEqual(zonedWallTimeToUtc(2027, 1, 15, 18 * 60 + 30, "America/Phoenix"), Date.parse("2027-01-16T01:30:00Z"));
+  assert.strictEqual(zonedWallTimeToUtc(2027, 7, 15, 18 * 60 + 30, "America/Phoenix"), Date.parse("2027-07-16T01:30:00Z"));
+  // A zone that does observe DST.
+  assert.strictEqual(zonedWallTimeToUtc(2027, 1, 15, 6 * 60, "America/Chicago"), Date.parse("2027-01-15T12:00:00Z"));
+  assert.strictEqual(zonedWallTimeToUtc(2027, 7, 15, 6 * 60, "America/Chicago"), Date.parse("2027-07-15T11:00:00Z"));
+});
+
+test("off-hours: the 2026-12-15 run saw Base serving yesterday's stream that ended at the 18:30 close — not counted", () => {
+  // Base checked 12:08:44Z = 05:08 Arizona; its stream ended 2026-12-15 01:30:09Z = 18:30 on Dec 14.
+  const check = endedCheck(youtubeStreamEnd(SUNRISE.baseEndedAtClose));
+  assert.strictEqual(counts(check, BASE_EMBED, "2026-12-15T12:08:44Z"), false);
+  assert.strictEqual(isKnownOffHoursEnd(check, publishedHoursFor(BASE_EMBED), at("2026-12-15T12:08:44Z")), true);
+});
+
+test("off-hours: Peak's stream stopped mid-morning on Dec 9, so it still counts at the same hour — a real outage stays visible", () => {
+  const check = endedCheck(youtubeStreamEnd(SUNRISE.peakEndedEarly));
+  assert.strictEqual(counts(check, PEAK_EMBED, "2026-12-15T12:12:37Z"), true);
+  assert.strictEqual(counts(check, PEAK_EMBED, "2026-12-10T12:12:37Z"), true, "the morning after it stopped");
+  assert.strictEqual(counts(check, PEAK_EMBED, "2026-12-15T16:03:00Z"), true, "in hours");
+});
+
+test("off-hours: a skipped day counts — the served stream ended at the close two days ago", () => {
+  assert.strictEqual(counts(endedCheck("2026-12-14T01:30:07+00:00"), BASE_EMBED, "2026-12-15T12:08:44Z"), true);
+});
+
+test("in hours: an ended stream counts, whatever time it ended", () => {
+  // 16:03Z = 09:03 Arizona: the embed should be serving today's live stream.
+  assert.strictEqual(counts(endedCheck("2026-12-15T01:30:09+00:00"), BASE_EMBED, "2026-12-15T16:03:00Z"), true);
+  assert.strictEqual(counts(endedCheck("2026-12-15T15:00:00+00:00"), BASE_EMBED, "2026-12-15T16:03:00Z"), true);
+  // Just before the close: still in hours.
+  assert.strictEqual(counts(endedCheck("2026-12-15T01:30:09+00:00"), BASE_EMBED, "2026-12-16T01:29:00Z"), true);
+});
+
+test("opening grace: yesterday's stream is not counted until 15 minutes after the 06:30 opening", () => {
+  assert.strictEqual(OPEN_GRACE_MINUTES, 15);
+  const check = endedCheck("2026-12-15T01:30:09+00:00");
+  assert.strictEqual(counts(check, BASE_EMBED, "2026-12-15T13:35:00Z"), false, "06:35");
+  assert.strictEqual(counts(check, BASE_EMBED, "2026-12-15T13:44:59Z"), false, "06:44");
+  assert.strictEqual(counts(check, BASE_EMBED, "2026-12-15T13:45:00Z"), true, "06:45");
+});
+
+test("after the close: today's stream that ended at 18:30 is not counted; one that ended early is", () => {
+  // 03:00Z on Dec 16 = 20:00 on Dec 15 in Arizona.
+  assert.strictEqual(counts(endedCheck("2026-12-16T01:30:00+00:00"), BASE_EMBED, "2026-12-16T03:00:00Z"), false);
+  assert.strictEqual(counts(endedCheck("2026-12-15T23:00:00+00:00"), BASE_EMBED, "2026-12-16T03:00:00Z"), true);
+  // Tolerance either side of the close.
+  assert.strictEqual(END_TOLERANCE_MINUTES, 20);
+  assert.strictEqual(counts(endedCheck("2026-12-16T01:10:00+00:00"), BASE_EMBED, "2026-12-16T03:00:00Z"), false, "20 min early");
+  assert.strictEqual(counts(endedCheck("2026-12-16T01:09:00+00:00"), BASE_EMBED, "2026-12-16T03:00:00Z"), true, "21 min early");
+});
+
+test("daylight saving time: the 06:00 Central run (04:00 Arizona in summer time) gets the same answer on both sides of each change", () => {
+  // Spring forward 2027-03-14 (Central only): 06:00 CDT = 11:00Z.
+  assert.strictEqual(counts(endedCheck("2027-03-14T01:30:05+00:00"), BASE_EMBED, "2027-03-14T11:00:00Z"), false);
+  assert.strictEqual(counts(endedCheck("2027-03-13T01:30:05+00:00"), BASE_EMBED, "2027-03-13T12:00:00Z"), false, "day before, 06:00 CST");
+  assert.strictEqual(counts(endedCheck("2027-04-05T01:30:05+00:00"), BASE_EMBED, "2027-04-05T11:00:00Z"), false, "April, 04:00 Arizona");
+  // Fall back 2027-11-07: 06:00 CST = 12:00Z.
+  assert.strictEqual(counts(endedCheck("2027-11-07T01:30:05+00:00"), BASE_EMBED, "2027-11-07T12:00:00Z"), false);
+  assert.strictEqual(counts(endedCheck("2027-11-06T01:30:05+00:00"), BASE_EMBED, "2027-11-06T11:00:00Z"), false, "day before, 06:00 CDT");
+  // A real outage stays visible across the change.
+  assert.strictEqual(counts(endedCheck("2027-03-12T18:00:00+00:00"), BASE_EMBED, "2027-03-14T11:00:00Z"), true);
+});
+
+test("seasons: hours apply only in the listed months, read in Arizona time; outside them the row is judged as before", () => {
+  assert.deepStrictEqual([...publishedHoursFor(BASE_EMBED).months], [11, 12, 1, 2, 3, 4]);
+  // July: the winter page's hours are not known to hold, so the failure counts.
+  assert.strictEqual(counts(endedCheck("2027-07-10T01:30:00+00:00"), BASE_EMBED, "2027-07-10T11:00:00Z"), true);
+  // 03:00Z on May 1 is still April 30 in Arizona: in a listed month.
+  assert.strictEqual(counts(endedCheck("2027-05-01T01:30:00+00:00"), BASE_EMBED, "2027-05-01T03:00:00Z"), false);
+  // Same pair a day later: May 1 in Arizona, not listed.
+  assert.strictEqual(counts(endedCheck("2027-05-02T01:30:00+00:00"), BASE_EMBED, "2027-05-02T03:00:00Z"), true);
+  // The off-season rule for seasonal darkness is untouched by the hours.
+  const noStream = { ok: false, error: IPCAMLIVE_NO_STREAM, noStream: true };
+  assert.strictEqual(countsTowardDisable(noStream, -32.83, at("2026-11-15T12:00:00Z"), null), false);
+  assert.strictEqual(countsTowardDisable(noStream, SUNRISE_LAT, at("2026-12-15T12:00:00Z"), publishedHoursFor(BASE_EMBED)), true);
+});
+
+test("other failures count at any hour: a removed, private or unembeddable stream, a missing end time, a cam with no hours", () => {
+  const when = "2026-12-15T12:08:44Z";
+  for (const reason of [YOUTUBE_UNAVAILABLE, YOUTUBE_LOGIN_REQUIRED, YOUTUBE_NOT_EMBEDDABLE, YOUTUBE_NOT_LIVE]) {
+    assert.strictEqual(counts(endedCheck("2026-12-15T01:30:09+00:00", reason), BASE_EMBED, when), true, reason);
+  }
+  for (const end of [null, undefined, "", "yesterday"]) {
+    assert.strictEqual(counts(endedCheck(end), BASE_EMBED, when), true, String(end));
+  }
+  // Same check on a camstreamer embed with no published hours.
+  assert.strictEqual(countsTowardDisable(endedCheck("2026-12-15T01:30:09+00:00"), SUNRISE_LAT, at(when), null), true);
+  assert.strictEqual(counts(endedCheck("2026-12-15T01:30:09+00:00"), "https://camstreamer.com/embed/someOtherCam", when), true);
+  // A plain HTTP failure on the embed itself, or a healthy check.
+  assert.strictEqual(counts({ ok: false, status: 404 }, BASE_EMBED, when), true);
+  assert.strictEqual(isKnownOffHoursEnd({ ok: true }, publishedHoursFor(BASE_EMBED), at(when)), false);
+});
+
+test("an uncounted off-hours check writes last_checked_at only: no counter change, no disable and no recovery", () => {
+  const counted = { countFailure: false };
+  const active = computeCamUpdate(cam({ consecutive_failures: 2 }), false, counted);
+  assert.deepStrictEqual(Object.keys(active.body), ["last_checked_at"]);
+  assert.strictEqual(active.transition, null);
+  // An auto-disabled row stays disabled until a healthy (in-hours) check.
+  const disabled = computeCamUpdate(cam({ is_active: false, auto_disabled: true, consecutive_failures: 3 }), false, counted);
+  assert.deepStrictEqual(Object.keys(disabled.body), ["last_checked_at"]);
+  assert.strictEqual(disabled.transition, null);
+  // Three mornings like 2026-12-13..15 no longer disable an active Base row.
+  let row = cam();
+  for (const [end, when] of [
+    ["2026-12-13T01:30:08+00:00", "2026-12-13T12:08:00Z"],
+    ["2026-12-14T01:30:07+00:00", "2026-12-14T12:08:00Z"],
+    ["2026-12-15T01:30:09+00:00", "2026-12-15T12:08:44Z"],
+  ]) {
+    const countFailure = counts(endedCheck(end), BASE_EMBED, when);
+    const { body } = computeCamUpdate(row, false, { countFailure });
+    row = { ...row, ...body };
+  }
+  assert.strictEqual(row.is_active, true);
+  assert.strictEqual(row.auto_disabled, false);
+  assert.strictEqual(row.consecutive_failures, 0);
+});
+
+test("an off-hours end leaves last_probe_ok alone, so the site keeps showing a working Base cam", () => {
+  const offHours = { countFailure: false, offHours: true };
+  // Active Base row that last passed: three off-hours mornings change nothing the site reads.
+  let row = cam({ last_probe_ok: true, last_checked_at: "2026-12-12T12:08:00Z" });
+  for (const [end, when] of [
+    ["2026-12-13T01:30:08+00:00", "2026-12-13T12:08:00Z"],
+    ["2026-12-14T01:30:07+00:00", "2026-12-14T12:08:00Z"],
+    ["2026-12-15T01:30:09+00:00", "2026-12-15T12:08:44Z"],
+  ]) {
+    const check = endedCheck(end);
+    assert.strictEqual(isKnownOffHoursEnd(check, publishedHoursFor(BASE_EMBED), at(when)), true);
+    const countFailure = counts(check, BASE_EMBED, when);
+    const { body, transition } = computeProbePatch(row, false, { countFailure, offHours: true });
+    assert.deepStrictEqual(Object.keys(body), ["last_checked_at"]);
+    assert.strictEqual(transition, null);
+    row = { ...row, ...body };
+  }
+  assert.strictEqual(row.last_probe_ok, true);
+  assert.strictEqual(row.is_active, true);
+  assert.strictEqual(row.consecutive_failures, 0);
+  // A seasonal (not off-hours) uncounted failure still marks the probe failed, as on main.
+  assert.strictEqual(computeProbePatch(cam(), false, { countFailure: false }).body.last_probe_ok, false);
+  // A real failure at Sunrise (Peak, ended mid-day Dec 9) is not off-hours and still writes false.
+  const peak = endedCheck("2026-12-09T17:18:55+00:00");
+  assert.strictEqual(isKnownOffHoursEnd(peak, publishedHoursFor(PEAK_EMBED), at("2026-12-15T12:08:44Z")), false);
+  assert.strictEqual(computeProbePatch(cam(), false, { countFailure: true, offHours: false }).body.last_probe_ok, false);
+  // A healthy probe still records true.
+  assert.strictEqual(computeProbePatch(cam({ last_probe_ok: false }), true, offHours).body.last_probe_ok, true);
 });
