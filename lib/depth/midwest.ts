@@ -105,21 +105,26 @@ const welch: PageParser = (text, fetchedAt) => {
 };
 
 const brule: PageParser = (text, fetchedAt, head) => {
-  // The full snow report sometimes covers two days. Require the article's
-  // precise timestamp to agree with BOTH the visible report and update badge.
+  // The operator repeats a one-, two- or three-day date above the totals and
+  // weather. A later day in that list must never extend the report's lifetime.
   if (!fetchedAt || !Number.isFinite(fetchedAt.getTime()) || text.match(/\bSnowbase\b/gi)?.length !== 1 ||
-      text.match(/\bBase Depth\b/gi)?.length !== 1 || text.match(/\bUPDATE:/gi)?.length !== 1) return null;
+      text.match(/\bBase Depth\b/gi)?.length !== 1 || text.match(/\bUPDATE:/gi)?.length !== 1 ||
+      text.match(/\bSki Brule Snow & Weather Update \|/gi)?.length !== 1 ||
+      text.match(/\bSnow Conditions Updated\b/gi)?.length !== 1 ||
+      /\b(?:Closed for the season|0 of \d+ Trails Open)\b/i.test(text)) return null;
   const stamps = [...head.matchAll(/<meta property="article:modified_time" content="([^"]+)"/gi)];
   const ms = stamps.length === 1 ? parseStrictIsoTimestamp(stamps[0][1]) : null;
   const badge = /Snow Conditions Updated (\d{1,2}) (hour|minute)s? ago\b/i.exec(text);
-  const date = /UPDATE: (([A-Za-z]+) (\d{1,2})(?: & (\d{1,2}))?, (\d{4})) \| Ski Brule/i.exec(text);
+  const date = /UPDATE: (([A-Za-z]+) (\d{1,2}(?:(?:, \d{1,2})? & \d{1,2})?), (\d{4})) \| Ski Brule/i.exec(text);
   if (ms === null || !badge || !date || !text.includes(`Ski Brule Snow & Weather Update | ${date[1]} `)) return null;
   const unit = badge[2].toLowerCase() === "hour" ? 3_600_000 : 60_000;
   // Badge text rounds to the nearest whole minute/hour (e.g. 7h55m → 8).
   const age = fetchedAt.getTime() - ms;
   if (age < 0 || Math.round(age / unit) !== +badge[1]) return null;
-  if (date[4] && +date[4] !== +date[3] + 1) return null;
-  if (![date[3], date[4]].some((day) => day && centralDate.format(ms) === `${date[2]} ${day}, ${date[5]}`)) return null;
+  const [, , month, list, year] = date;
+  const days = list.split(/, | & /);
+  if (days.some((day, i) => +day !== +days[0] + i || !localReportTime(`${month} ${day}, ${year} at 12:00 PM`, CENTRAL))) return null;
+  if (!days.some((day) => centralDate.format(ms) === `${month} ${day}, ${year}`)) return null;
   const summary = /\bNew Snow (.{1,30}?) Base Depth\b/i.exec(text);
   const base = /\bSnowbase (.{1,30}?) Weather\b/i.exec(text);
   return base && summary && base[1] === summary[1] ? depth(base[1], new Date(ms).toISOString()) : null;

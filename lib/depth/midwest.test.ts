@@ -121,3 +121,27 @@ test("Ski Brule requires matching ranges, dated report and publication time supp
   ]);
   assert.equal(bySlug.get("ski-brule")!.parse(pages["ski-brule"]), null);
 });
+
+test("Ski Brule accepts matching consecutive three-day reports and keeps the actual publication time", () => {
+  const parse = bySlug.get("ski-brule")!.parse;
+  const fetched = new Date("2026-12-31T01:05:00Z");
+  const report = pages["ski-brule"]
+    .replace("8 hours ago", "11 hours ago")
+    .replace("2026-12-29T14:09:13", "2026-12-30T14:00:06")
+    .replace(/28 &(?:amp;)? 29/g, "28, 29 &amp; 30");
+  const expected = { minIn: 36, maxIn: 60, observedAt: "2026-12-30T14:00:06.000Z", label: "Base" };
+  assert.deepEqual(parse(report, fetched), expected);
+  assert.deepEqual(parse(report.replace(/28, 29 &amp; 30/g, "30"), fetched), expected);
+  for (const invalid of ["27, 29 & 30", "28, 30 & 31", "30, 30 & 31", "30, 31 & 32", "27, 28 & 29", "27, 28, 29 & 30"]) {
+    assert.equal(parse(report.replace(/28, 29 &amp; 30/g, invalid), fetched), null, invalid);
+  }
+  for (const invalid of [
+    report.replace("28, 29 &amp; 30", "29 &amp; 30"),
+    report.replace("11 hours ago", "5 hours ago"),
+    report.replace("Snowbase 36", "Snowbase 34"),
+    report.replace("Base Depth Surface", "Base Depth Lifts & Trails 0 of 17 Trails Open"),
+    report.replace("Surface", "Surface Closed for the season"),
+    report.replace("Welcome!", "Ski Brule Snow & Weather Update | December 27, 2026"),
+  ]) assert.equal(parse(invalid, fetched), null);
+  assert.equal(parse(report, new Date("2026-12-30T13:30:00Z")), null);
+});
