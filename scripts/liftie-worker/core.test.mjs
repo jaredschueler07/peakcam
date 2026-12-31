@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { classifyResponse, cleanLifts, futureOpening, isSafeResortId, productToken, requestPlan, robotsAllows, robotsDecision } from "./core.mjs";
+import { classifyResponse, cleanLifts, futureOpening, isSafeResortId, productToken, requestPlan, robotsAllows, robotsDecision, sameSiteRedirect } from "./core.mjs";
 import { VENDOR, loadLiftie, parseOperatorBody } from "./parse.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -185,4 +185,19 @@ test("operator assignments accept JSON data only and ignore surrounding statemen
     const invalid = '<script>' + assignment + ' = {lifts: []};</script>';
     assert.deepEqual(await parseOperatorBody(liftie, id, "html", invalid), {});
   }
+});
+
+test("sameSiteRedirect: http to https, apex to www and api to www stay on the operator's site", () => {
+  assert.equal(sameSiteRedirect("http://www.bigwhite.com/lifts", "https://www.bigwhite.com/lifts")?.href, "https://www.bigwhite.com/lifts");
+  assert.equal(sameSiteRedirect("https://mountsnow.com/a", "https://www.mountsnow.com/a")?.href, "https://www.mountsnow.com/a");
+  assert.equal(sameSiteRedirect("https://api.eldora.com/robots.txt", "https://www.eldora.com/robots.txt")?.href, "https://www.eldora.com/robots.txt");
+  assert.equal(sameSiteRedirect("https://a.example/x", "/y")?.href, "https://a.example/y");
+});
+
+test("sameSiteRedirect: other sites, plain http, ports, credentials, addresses and shared suffixes are refused", () => {
+  for (const to of ["https://evil.example/", "https://eldora.com.evil.example/", "http://www.eldora.com/", "https://www.eldora.com:8443/", "https://u:p@www.eldora.com/", "https://127.0.0.1/", "https://[::1]/", "file:///etc/passwd", "https://", null]) {
+    assert.equal(sameSiteRedirect("https://www.eldora.com/x", to), null, String(to));
+  }
+  assert.equal(sameSiteRedirect("https://10.0.0.1/", "https://9.9.0.1/"), null);
+  assert.equal(sameSiteRedirect("https://a.co.uk/", "https://b.co.uk/"), null);
 });

@@ -963,8 +963,11 @@ so the sync now runs them itself:
   PeakCam's JSON-only readers for Alta and the Vail family. Changes to the vendored
   definitions or parsers require rebuilding the image.
 - The downloader runs in a Node process with restricted file access and no database
-  credentials. Each accepted operator response is limited to 4 MiB. Redirects fail
-  closed. Review the canonical URL for a provider if it stops returning data.
+  credentials. Each accepted operator response is limited to 4 MiB. A GET may
+  follow up to five redirects, only over HTTPS within the operator's own site (for example
+  apex to www), and a page's new address is checked against that host's `robots.txt` first.
+  Every other redirect fails closed as `network` with "Redirect blocked". Review the
+  canonical URL for a provider if it stops returning data.
 - Build the parser on the operations host before restarting the job. Use a Docker
   engine accessible to the scheduled user. Check the image ID and set
   `PEAKCAM_PARSER_IMAGE` in the job environment to the resulting `sha256:…` value.
