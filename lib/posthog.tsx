@@ -85,6 +85,9 @@ export function PostHogProvider({ children }: { children: React.ReactNode }) {
       person_profiles: "never",
       autocapture: false,
       disable_session_recording: true,
+      // PeakCam uses manual events. Flag and remote config requests bypass
+      // the URL redaction in before_send.
+      advanced_disable_flags: true,
       // Strips alert manage_tokens and Supabase auth codes out of every
       // captured property, including the URL properties PostHog attaches
       // automatically (pageleave, web vitals). `before_send`

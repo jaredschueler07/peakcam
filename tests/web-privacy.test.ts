@@ -36,3 +36,11 @@ test("PostHog does not resume identified profiles, collect page text or send sig
   assert.match(provider, /disable_session_recording: true/);
   assert.doesNotMatch(provider + readFileSync("components/auth/AuthForm.tsx", "utf8"), /PostHogAuthSync|\.identify\(|email_domain/);
 });
+
+test("PostHog skips remote configuration and sanitizes outgoing events", () => {
+  const provider = readFileSync("lib/posthog.tsx", "utf8");
+  const options = provider.match(/^\s*posthog\.init\(POSTHOG_KEY, \{([\s\S]*?)^\s*\}\);/m)?.[1];
+  assert.ok(options, "expected PostHog initialization options");
+  assert.match(options, /^\s*advanced_disable_flags: true,/m);
+  assert.match(options, /^\s*before_send: sanitizeCaptureEvent,/m);
+});
