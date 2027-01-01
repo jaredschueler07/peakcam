@@ -31,7 +31,11 @@ function SignIn() {
   // A request-rendered page can skip Suspense's static fallback. Keep the
   // controls disabled in either case until the first tap can change modes.
   if (!hydrated) return <AuthFormFallback />;
-  const initialError = failed
+  // Supabase gives a used link and an expired one the same answer, so the copy
+  // covers both. Most people here have confirmed already and only need to sign in.
+  const initialError = failed && reason === "verify_failed"
+    ? "That confirmation link was already used or has expired. If you’ve confirmed your email, sign in below. If not, resend the confirmation."
+    : failed
     ? "That sign-in link expired or couldn’t be opened in this browser. Please request a new link."
     : oauthFailed ? authErrorMessage({ code: reason }) : null;
   return <>
