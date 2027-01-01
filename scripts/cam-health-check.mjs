@@ -18,8 +18,8 @@
  *               IMAGE_STALE_DAYS when the server sends one
  *   camstreamer the YouTube stream its embed page currently serves; outside
  *               the hours an operator publishes for that embed
- *               (PUBLISHED_STREAM_HOURS), yesterday's stream that ended at
- *               the scheduled close is recorded but not counted
+ *               (PUBLISHED_STREAM_HOURS), record the last scheduled close
+ *               without a strike and skip today's confirmed pre-opening schedule
  *   ipcamlive   the provider's stream-state endpoint
  *   brownrice   the snapshot must not say "Invalid webcam name", then the
  *               HTTP status of the embed page. Known false positives
@@ -196,6 +196,10 @@ export const DISABLE_THRESHOLD = 3;
 
 /** Pause after a check that loaded a YouTube watch page. */
 const YOUTUBE_PACE_MS = 1000;
+
+export function probeDelayMs(check) {
+  return check.youtubeProbed ? YOUTUBE_PACE_MS : 150;
+}
 
 /**
  * Pure state transition for one cam's health check result.
@@ -580,8 +584,7 @@ async function probeWetmet(embedUrl, timeout, fetchImpl) {
  * Brownrice stream name that is gone or a still that stopped updating, at a
  * resort that is out of season, is recorded and left alone. A dead YouTube id
  * is dead in any season (the id never comes back; a new stream gets a new
- * one), so it always counts — and so does a camstreamer embed, which is
- * judged as YouTube.
+ * one). A camstreamer embed can rotate ids during its published hours.
  */
 export function countsTowardDisable(check, lat, date, hours = null) {
   if (!check || check.ok) return true;
@@ -594,23 +597,12 @@ export function countsTowardDisable(check, lat, date, hours = null) {
 // ─── Published stream hours ─────────────────────────────────────────────
 //
 // Some operators stream only part of the day and say so on their own page.
-// Sunrise Park (2026-12-15): "The live feed above starts at 6:30 am each day
-// and runs until 6:30 pm", Arizona time. Each day is a new YouTube stream, and
-// between 18:30 and 06:30 the camstreamer embed serves the day's ended stream.
-// The job runs once a day at 06:00 Central (05:00 Arizona in winter, 04:00 in
-// summer, because Arizona keeps no daylight saving time), so it only ever saw
-// that ended stream and disabled the Base cam after three mornings, though it
-// had streamed every day.
-//
-// The rule is narrow on purpose. Outside the published hours, a camstreamer
-// "stream ended" is not counted only when the stream it serves ended at the
-// most recent scheduled close (within END_TOLERANCE). A stream that stopped
-// mid-day, or a cam that skipped a whole day, still ends somewhere else and
-// counts as before, so a real outage stays visible within the usual three
-// runs. Inside the hours everything counts as before. A removed, private or
-// unembeddable stream counts at any hour. Hours apply only in the months
-// listed (in the cam's own time zone); outside them the row is judged as
-// before, because nobody has checked that season's schedule.
+// Sunrise Park (checked 2027-01-01) lists 06:30–18:30 Arizona time. The
+// daily 06:00 Central job visits at 05:00 or 04:00 Arizona. It can find the
+// previous stream that ended at the last close, or today's upcoming stream.
+// The former is recorded without a strike. The latter is skipped entirely
+// only with a matching primary player and both exact scheduled times.
+// Neither observation proves in-hours playback or clears earlier failures.
 
 /** Each entry is one camstreamer embed and the operator's published hours. */
 export const PUBLISHED_STREAM_HOURS = Object.freeze([
@@ -621,7 +613,7 @@ export const PUBLISHED_STREAM_HOURS = Object.freeze([
     open: "06:30",
     close: "18:30",
     months: Object.freeze([11, 12, 1, 2, 3, 4]),
-    source: "https://sunrise.ski/winter/trails-and-camera/ (read 2026-12-15)",
+    source: "https://sunrise.ski/winter/trails-and-camera/ (read 2027-01-01)",
   }),
   Object.freeze({
     camstreamerId: "R71P21FF2bgBuDND103MQxOHShh6dAEZtC5hDAWA",
@@ -630,7 +622,7 @@ export const PUBLISHED_STREAM_HOURS = Object.freeze([
     open: "06:30",
     close: "18:30",
     months: Object.freeze([11, 12, 1, 2, 3, 4]),
-    source: "https://sunrise.ski/winter/trails-and-camera/ (read 2026-12-15)",
+    source: "https://sunrise.ski/winter/trails-and-camera/ (read 2027-01-01)",
   }),
 ]);
 
@@ -686,6 +678,48 @@ export function zonedWallTimeToUtc(year, month, day, minutes, timeZone) {
   let t = wall - offsetAt(wall);
   t = wall - offsetAt(t);
   return t;
+}
+
+// Only accept an exact instant with an explicit zone. Date.parse alone
+// accepts a host-local time, rolls over impossible dates and drops sub-ms digits.
+function matchesScheduleTime(value, expected) {
+  if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:00(?:\.0+)?(?:Z|[+-]\d\d:\d\d)$/.test(value)) return false;
+  if (Date.parse(value) !== expected) return false;
+  const wall = value.slice(0, 19);
+  const date = new Date(wall + "Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(wall);
+}
+
+// An upcoming stream also says LIVE_STREAM_OFFLINE. Read only its primary
+// player object so unrelated clips elsewhere on the page cannot earn a skip.
+function scheduledBeforeOpening(html, videoId, hours, now) {
+  const { year, month, day, minutes } = zonedParts(now, hours.timeZone);
+  const open = hhmm(hours.open);
+  // Unlike a past close, this broadcast belongs to today. No opening grace.
+  if (!hours.months.includes(month) || minutes >= open) return false;
+
+  // Conflicting assignments can also use window["ytInitialPlayerResponse"].
+  if (/\[\s*["']ytInitialPlayerResponse["']\s*\]\s*=/.test(html)) return false;
+  const assignment = /\bytInitialPlayerResponse\s*=\s*/g;
+  const match = assignment.exec(html);
+  if (!match || html.slice(match.index - 4, match.index) !== "var ") return false;
+  const start = assignment.lastIndex;
+  const end = html.indexOf("</script>", start);
+  if (end < 0 || assignment.test(html)) return false;
+  let player;
+  try {
+    player = JSON.parse(html.slice(start, end).trim().replace(/;$/, ""));
+  } catch {
+    return false;
+  }
+  const status = player?.playabilityStatus;
+  const video = player?.videoDetails;
+  const broadcast = player?.microformat?.playerMicroformatRenderer?.liveBroadcastDetails;
+  return status?.status === "LIVE_STREAM_OFFLINE" && status.playableInEmbed === true &&
+    video?.videoId === videoId && video.isUpcoming === true && video.isLiveContent === true &&
+    video.isPrivate === false && video.isLive !== true && broadcast?.isLiveNow === false &&
+    matchesScheduleTime(broadcast.startTimestamp, zonedWallTimeToUtc(year, month, day, open, hours.timeZone)) &&
+    matchesScheduleTime(broadcast.endTimestamp, zonedWallTimeToUtc(year, month, day, hhmm(hours.close), hours.timeZone));
 }
 
 /**
@@ -1042,7 +1076,15 @@ export async function checkCamOnce(cam, timeout, { fetchImpl = fetch, loadBigWhi
     // or no readable verdict keeps the HTTP result and counts nothing.
     const videoId = youtubeIdFromEmbedPage(resp.url, body);
     if (!videoId) return { ok, status: resp.status, livenessUnknown: true, youtubeProbed: true };
-    const live = await probeYoutubeLiveness(videoId, timeout);
+    const live = await probeYoutubeLiveness(videoId, timeout, {
+      fetchImpl, hours: publishedHoursFor(cam.embed_url), now,
+    });
+    if (live.verdict === "scheduled") {
+      return {
+        ok: false, status: resp.status, inconclusive: true, retryable: false, youtubeProbed: true,
+        error: "camstreamer: scheduled before opening",
+      };
+    }
     if (live.verdict === "dead") {
       return {
         ok: false,
@@ -1062,10 +1104,6 @@ export async function checkCamOnce(cam, timeout, { fetchImpl = fetch, loadBigWhi
 }
 
 /**
- * One GET of the watch page → youtubeLiveness(). Never throws and never
- * reports a failure of its own: any trouble is { verdict: "unknown" }.
- */
-/**
  * Pure. When the watch page is a live stream that is no longer broadcasting,
  * the instant it ended (ISO string from liveBroadcastDetails.endTimestamp);
  * null otherwise. A stream that is still live also carries an endTimestamp
@@ -1081,16 +1119,21 @@ export function youtubeStreamEnd(html) {
   return end[1];
 }
 
-async function probeYoutubeLiveness(videoId, timeout) {
+// A single GET. Only listed camstreamer embeds can return "scheduled".
+async function probeYoutubeLiveness(videoId, timeout, { fetchImpl = fetch, hours, now } = {}) {
   try {
-    const resp = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`, {
+    const resp = await fetchImpl(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`, {
       headers: YOUTUBE_HEADERS,
       redirect: "follow",
       signal: AbortSignal.timeout(timeout),
     });
     const html = await resp.text();
     if (!resp.ok) return { verdict: "unknown", reason: null };
-    return { ...youtubeLiveness(html), endedAt: youtubeStreamEnd(html) };
+    const live = youtubeLiveness(html);
+    if (hours && live.reason === YOUTUBE_ENDED && scheduledBeforeOpening(html, videoId, hours, now())) {
+      return { verdict: "scheduled" };
+    }
+    return { ...live, endedAt: youtubeStreamEnd(html) };
   } catch {
     return { verdict: "unknown", reason: null };
   }
@@ -1179,7 +1222,7 @@ async function main() {
     if (check.inconclusive) {
       inconclusiveCount++;
       console.log(`  SKIP [${type}] ${cam.name} — ${check.error || "inconclusive"}`);
-      await sleep(150);
+      await sleep(probeDelayMs(check));
       continue;
     }
 
@@ -1241,7 +1284,7 @@ async function main() {
 
     // Rate-limit courtesy. A check that loaded a YouTube watch page waits
     // longer: a few hundred of those a run, about one a second.
-    await sleep(check.youtubeProbed ? YOUTUBE_PACE_MS : 150);
+    await sleep(probeDelayMs(check));
   }
 
   // ─── Summary ────────────────────────────────────────────────────────

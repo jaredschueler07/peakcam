@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert";
+import { readFileSync } from "node:fs";
 import {
   CAMS_PAGE_SIZE,
   fetchAllPaged,
@@ -29,6 +30,7 @@ import {
   BROWNRICE_INVALID_NAME,
   createBigWhiteLoader,
   checkCamOnce,
+  probeDelayMs,
   youtubeStreamEnd,
   PUBLISHED_STREAM_HOURS,
   OPEN_GRACE_MINUTES,
@@ -1070,6 +1072,173 @@ const endedCheck = (streamEndedAt, youtubeReason = YOUTUBE_ENDED) => ({
 });
 const at = (iso) => new Date(iso);
 const counts = (check, embed, iso) => countsTowardDisable(check, SUNRISE_LAT, at(iso), publishedHoursFor(embed));
+
+// Synthetic player data for the Jan 1 checks. A new broadcast has a scheduled
+// end in the future, even though the watch page already says "offline".
+const scheduleId = "TestBase001";
+const watchUrl = `https://www.youtube.com/watch?v=${scheduleId}`;
+function scheduledPlayer(day = "2027-01-01", nextDay = "2027-01-02") {
+  return {
+    playabilityStatus: { status: "LIVE_STREAM_OFFLINE", playableInEmbed: true },
+    videoDetails: { videoId: scheduleId, isLiveContent: true, isPrivate: false, isUpcoming: true },
+    microformat: { playerMicroformatRenderer: { liveBroadcastDetails: {
+      isLiveNow: false,
+      startTimestamp: `${day}T13:30:00+00:00`,
+      endTimestamp: `${nextDay}T01:30:00+00:00`,
+    } } },
+  };
+}
+const watchPage = (player) => `<script>var ytInitialPlayerResponse = ${JSON.stringify(player)};</script>`;
+
+async function checkSchedule(t, {
+  embed = BASE_EMBED, iso = "2027-01-01T12:00:00Z", html = watchPage(scheduledPlayer()),
+  watch = () => new Response(html), disabled = false,
+} = {}) {
+  const row = Object.freeze(cam({
+    embed_type: "iframe", embed_url: embed, is_active: !disabled, auto_disabled: disabled,
+    consecutive_failures: disabled ? 3 : 2, last_probe_ok: false,
+  }));
+  const requests = [];
+  const fetchImpl = async (url, options) => {
+    requests.push([url, options.method ?? "GET"]);
+    if (url === embed) return new Response(`<iframe src="https://www.youtube.com/embed/${scheduleId}"></iframe>`);
+    if (url === watchUrl) return watch();
+    throw new Error("Unexpected URL");
+  };
+  const network = t.mock.method(globalThis, "fetch", () => { throw new Error("Unexpected network request"); });
+  try {
+    const check = await checkCamOnce(row, 1000, { fetchImpl, now: () => at(iso) });
+    assert.strictEqual(network.mock.callCount(), 0);
+    assert.deepStrictEqual(requests, [[embed, "GET"], [watchUrl, "GET"]]);
+    return check;
+  } finally {
+    network.mock.restore();
+  }
+}
+
+for (const [name, embed, iso] of [
+  ["Base", BASE_EMBED, "2027-01-01T12:09:47Z"],
+  ["Peak", PEAK_EMBED, "2027-01-01T12:12:57Z"],
+]) {
+  test(`Sunrise ${name} scheduled for opening is neutral before opening with two prior failures`, async (t) => {
+    const check = await checkSchedule(t, { embed, iso });
+    assert.strictEqual(check.ok, false);
+    assert.strictEqual(counts(check, embed, iso), false, "scheduled broadcast must not add a third strike");
+    assert.strictEqual(check.inconclusive, true);
+    assert.strictEqual(check.retryable, false);
+    assert.strictEqual(check.youtubeProbed, true);
+    assert.match(check.error, /scheduled before opening/);
+  });
+}
+
+test("Sunrise skip does not recover a disabled camera and preserves YouTube pacing", async (t) => {
+  const check = await checkSchedule(t, { disabled: true });
+  assert.strictEqual(check.inconclusive, true);
+  assert.strictEqual(check.ok, false);
+  assert.strictEqual(probeDelayMs(check), 1000);
+  assert.strictEqual(probeDelayMs({ inconclusive: true }), 150);
+});
+
+// The CLI owns the database write. Check the loop without launching it.
+test("inconclusive probes leave the loop iteration before the camera update", () => {
+  const src = readFileSync(new URL("./cam-health-check.mjs", import.meta.url), "utf8");
+  const main = src.slice(src.indexOf("async function main()"));
+  const beforeUpdate = main.slice(0, main.indexOf("updateCamStatus("));
+  assert.strictEqual(main.match(/updateCamStatus\(/g)?.length, 1);
+  assert.match(beforeUpdate, /if \(check\.inconclusive\) \{[\s\S]*?await sleep\(probeDelayMs\(check\)\);\s*continue;\s*\}/);
+  assert.doesNotMatch(beforeUpdate, /method:\s*["']PATCH["']/);
+});
+
+test("an early stop counts even if the next probe finds a new scheduled broadcast", async (t) => {
+  const ended = await checkSchedule(t, { html: SUNRISE.peakEndedEarly, embed: PEAK_EMBED, iso: "2026-12-10T12:00:00Z" });
+  assert.strictEqual(counts(ended, PEAK_EMBED, "2026-12-10T12:00:00Z"), true);
+  const scheduled = await checkSchedule(t, {
+    embed: PEAK_EMBED, iso: "2026-12-10T12:05:00Z", html: watchPage(scheduledPlayer("2026-12-10", "2026-12-11")),
+  });
+  assert.strictEqual(scheduled.inconclusive, true);
+  assert.strictEqual(scheduled.ok, false);
+});
+
+test("Sunrise upcoming checks use today's Arizona month and stop exactly at opening", async (t) => {
+  for (const [iso, day, nextDay, skip] of [
+    ["2027-01-01T13:29:59.999Z", "2027-01-01", "2027-01-02", true],
+    ["2027-01-01T13:30:00Z", "2027-01-01", "2027-01-02", false],
+    ["2027-01-01T15:00:00Z", "2027-01-01", "2027-01-02", false],
+    ["2027-01-01T12:00:00Z", "2027-01-02", "2027-01-03", false],
+    ["2027-01-01T12:00:00Z", "2026-12-30", "2026-12-31", false],
+    ["2027-01-02T03:00:00Z", "2027-01-02", "2027-01-03", false], // 20:00 the prior evening
+    ["2027-04-30T11:00:00Z", "2027-04-30", "2027-05-01", true], // 04:00 in Arizona
+    ["2027-05-01T11:00:00Z", "2027-05-01", "2027-05-02", false],
+    ["2027-11-01T11:00:00Z", "2027-11-01", "2027-11-02", true],
+  ]) {
+    const check = await checkSchedule(t, { iso, html: watchPage(scheduledPlayer(day, nextDay)) });
+    assert.strictEqual(check.ok, false);
+    assert.strictEqual(!!check.inconclusive, skip, iso);
+    assert.strictEqual(counts(check, BASE_EMBED, iso), !skip, iso);
+  }
+});
+
+test("Sunrise skip requires one matching public, embeddable, upcoming player with exact hours", async (t) => {
+  const good = watchPage(scheduledPlayer());
+  const pages = [
+    good + '<script>window["ytInitialPlayerResponse"] = {};</script>',
+    good + good, good + '<script>var ytInitialPlayerResponse={};</script>',
+    good.replace("var ytInitialPlayerResponse", "unrelated"), good.replace("};", ";"),
+    good.replace("TestBase001", "TestPeak001"), good.replace('"isUpcoming":true', '"isUpcoming":false'),
+    good.replace('"isUpcoming":true', '"other":true') + '"isUpcoming":true',
+    good.replace('"isUpcoming":true', '"isUpcoming":true,"isLive":true'),
+    good.replace('"isLiveNow":false', '"isLiveNow":true'), good.replace('"isLiveContent":true', '"isLiveContent":false'),
+    good.replace('"isPrivate":false', '"isPrivate":true'), good.replace('"isPrivate":false,', ""),
+    good.replace('"playableInEmbed":true', '"playableInEmbed":false'),
+    good.replace("LIVE_STREAM_OFFLINE", "ERROR"), good.replace("LIVE_STREAM_OFFLINE", "LOGIN_REQUIRED"),
+    good.replace("LIVE_STREAM_OFFLINE", "UNPLAYABLE"), good.replace("13:30:00", "13:31:00"),
+    good.replace("01:30:00", "01:29:59"), good.replace("+00:00", "-07:00"), good.replace("+00:00", ""),
+    good.replace("startTimestamp", "missing"), good.replace("endTimestamp", "missing"),
+    good.replace("2027-01-01", "invalid"), good.replace("13:30:00", "13:30:00.0001"),
+  ];
+  for (const html of pages) {
+    const check = await checkSchedule(t, { html });
+    assert.strictEqual(check.youtubeDead, true, html);
+    assert.strictEqual(counts(check, BASE_EMBED, "2027-01-01T12:00:00Z"), true, html);
+  }
+  const other = "https://camstreamer.com/embed/someOtherCam";
+  assert.strictEqual((await checkSchedule(t, { embed: other })).youtubeDead, true);
+});
+
+test("Sunrise compares instants across explicit offsets and rejects rolled-over dates", async (t) => {
+  const iso = "2027-03-01T12:00:00Z";
+  const good = watchPage(scheduledPlayer("2027-03-01", "2027-03-02"));
+  const local = good.replace("13:30:00+00:00", "06:30:00-07:00").replace("01:30:00+00:00", "01:30:00.000Z");
+  assert.strictEqual((await checkSchedule(t, { iso, html: local })).inconclusive, true);
+  const invalid = good.replace("2027-03-01", "2027-02-29");
+  assert.strictEqual((await checkSchedule(t, { iso, html: invalid })).youtubeDead, true);
+});
+
+test("a direct YouTube row stays dead even with a matching Sunrise schedule", async (t) => {
+  const fake = t.mock.method(globalThis, "fetch", async () => new Response(watchPage(scheduledPlayer())));
+  const check = await checkCamOnce(cam({ embed_type: "youtube", youtube_id: scheduleId }), 1000, {
+    now: () => at("2027-01-01T12:00:00Z"),
+  });
+  assert.deepStrictEqual(fake.mock.calls.map((call) => call.arguments[0]), [watchUrl]);
+  assert.strictEqual(check.youtubeDead, true);
+  assert.strictEqual(counts(check, null, "2027-01-01T12:00:00Z"), true);
+});
+
+test("camstreamer preserves live, ended and unknown watch results", async (t) => {
+  const live = await checkSchedule(t, { html: SUNRISE.baseLive });
+  assert.deepStrictEqual(live, { ok: true, status: 200, youtubeProbed: true });
+  const ended = await checkSchedule(t, { html: SUNRISE.baseEndedAtClose, iso: "2026-12-15T12:00:00Z" });
+  assert.strictEqual(ended.youtubeDead, true);
+  assert.strictEqual(counts(ended, BASE_EMBED, "2026-12-15T12:00:00Z"), false);
+  for (const watch of [
+    () => { throw new Error("timeout"); },
+    () => new Response("unavailable", { status: 503 }),
+    () => new Response('{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Sign in to confirm you are not a bot"}}'),
+  ]) {
+    const unknown = await checkSchedule(t, { watch });
+    assert.deepStrictEqual(unknown, { ok: true, status: 200, youtubeProbed: true, livenessUnknown: true });
+  }
+});
 
 test("youtubeStreamEnd: the end of a finished stream; null while broadcasting or when absent", () => {
   assert.strictEqual(youtubeStreamEnd(SUNRISE.baseEndedAtClose), "2026-12-15T01:30:09+00:00");
