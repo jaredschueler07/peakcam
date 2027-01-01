@@ -239,7 +239,7 @@ value below zero. The site and the API call a checked row `live` at `0` unless `
 |---|---|---|
 | `youtube` | the watch page says playable, embeddable and live now | `youtube: stream ended`, `youtube: unavailable`, `youtube: login required`, `youtube: not embeddable`, `youtube: not a live stream` |
 | `image` | HTTP 2xx, the body starts with JPEG/PNG/GIF/WebP bytes (or is `image/*` and not markup), and `Last-Modified`, when sent, is at most 5 days old (`IMAGE_STALE_DAYS`) | `image: not an image (<content type>)`, `image: frame N days old`, or the HTTP/TLS error |
-| camstreamer `…/embed/<id>` | the YouTube stream the embed page currently serves is live (outside an embed's published hours, see below) | `camstreamer → youtube: …` |
+| camstreamer `…/embed/<id>` | the current YouTube stream is live | `camstreamer → youtube: …`. See the last-close and pre-opening rules below. |
 | ipcamlive player | the provider's stream-state endpoint reports a stream | `ipcamlive: no stream` |
 | Brownrice player (`player.brownrice.com`, `liveN.brownrice.com`) | the snapshot `player.brownrice.com/snapshot/<stream>` is not the provider's "Invalid webcam name." page, and the player page answers below 400 | `brownrice: invalid webcam name`, or the HTTP/TLS error |
 | Brownrice exceptions `apache`, `mtrosesummit` and `couloir` | the player must supply a recognized HLS playlist with media | A missing playlist marks the view offline while preserving the retry or resort link. An inconclusive check leaves the previous result intact. |
@@ -266,21 +266,34 @@ value below zero. The site and the API call a checked row `live` at `0` unless `
   A dead YouTube id counts in any season because the id never returns. A restarted stream gets a new one.
   The site and `/api/v1/status` count a failed seasonal probe as offline until a successful
   probe. The 90% live-ratio threshold may therefore report degraded coverage in summer.
-- **Published stream hours.** Some operators stream only part of the day and publish the hours.
-  `PUBLISHED_STREAM_HOURS` in the script lists them per camstreamer embed, with the operator's
-  page and the date it was read (today: Sunrise Park Base and Peak, 06:30–18:30
-  `America/Phoenix`, November to April). Outside those hours a camstreamer `stream ended` is
-  recorded but not counted, and leaves `last_probe_ok` as it was, **only** when the served stream ended at the most recent scheduled
-  close (within 20 minutes; the first 15 minutes after opening still count as closed). A stream
-  that stopped mid-day, a skipped day, a removed/private/unembeddable stream, a missing end
-  time, a month not listed and any check inside the hours all count as before. The job's
-  schedule is unchanged: 06:00 Central is 05:00 in Arizona in winter and 04:00 under daylight
-  saving time, which is why the daily run only ever saw Sunrise Base's ended overnight stream
-  and disabled it (2026-12-13..15) though it streamed every day. Limitation: an uncounted check
-  never recovers an auto-disabled row, and the daily run is always outside these hours, so a
-  row disabled this way stays off until someone re-enables it (setting `last_probe_ok` to null too, or `camLive()` keeps it hidden) or an in-hours run sees it live.
-  To add an embed: read the operator's own page, confirm on the channel that streams end at the
-  stated close, and add an entry with its `source`.
+- **Published stream hours.** `PUBLISHED_STREAM_HOURS` lists the two camstreamer embeds for
+  [Sunrise Park Base and Peak](https://sunrise.ski/winter/trails-and-camera/), 06:30–18:30
+  `America/Phoenix`, November through April. The checker distinguishes two overnight results.
+  - **Ended at the last close.** Record the check time and preserve the counter, switches and
+    `last_probe_ok` for a stream that ended within 20 minutes of the most recent scheduled
+    close. A mid-day stop or an older close after a skipped day still counts. This rule
+    uses the closing day's month and extends 15 minutes past opening.
+  - **Scheduled for today.** Before 06:30 Arizona time, log `SKIP` and write nothing when the
+    primary YouTube player identifies the same upcoming public, embeddable live broadcast
+    with both times matching today's opening and closing exactly. The opening grace period
+    does not apply. A late start, tomorrow's schedule after closing, missing evidence for
+    an otherwise dead stream or a different embed receives no new exemption. A removed,
+    private or blocked stream still counts under the usual rules.
+  - **Coverage gap.** The 06:00 Central job always runs before opening (05:00 Arizona in
+    winter or 04:00 during Central daylight time). Repeated skips leave these cameras
+    without an automated check of daytime operation. A skip neither clears a previous
+    failure nor recovers an auto-disabled row. The site can keep showing an earlier
+    failure and the old check time. Verify both streams during published hours. A healthy
+    in-hours check can clear failures. Any manual recovery requires production approval.
+    Re-enabling alone leaves earlier failures visible. For an approved reset to unchecked,
+    preserve the previous evidence, clear auto-disable and the failure count, and set both
+    `last_probe_ok` and `last_checked_at` to null. If the old timestamp remains,
+    `camLive()` can infer a pass from zero failures. Prefer a verified in-hours check.
+  - **Unknown watch page.** A successful camstreamer HTTP response with an unreadable
+    watch page still follows the existing `livenessUnknown` fallback. It can clear failures
+    without confirming playback. Distinguish it from a scheduled skip in the log.
+  - Before adding another embed, confirm the hours on the operator's page and the channel,
+    then record the source in the table.
 - **Why (2026-11-20).** oEmbed answers 200 for any video that still exists, so 92 of 264 active
   YouTube rows were ended streams shown as live; 21 active image rows had a frame between 10
   days and 11 months old; three returned an HTML page with status 200.
